@@ -110,12 +110,6 @@ def _instance_groups(sch: dict) -> list[dict]:
         for d in (sch.get("subcircuits") or {}).values()]
 
 
-def _has_sky130_fet(sch: dict) -> bool:
-    """Any SKY130 FET on the canvas or inside a subcircuit definition."""
-    return any((CATALOG.get(i.get("type"), {}).get("sky130") or {}).get("kind")
-               == "fet" for g in _instance_groups(sch) for i in g.values())
-
-
 def with_global_ui(sch: dict) -> dict:
     """Pattern sources take their unit interval from the schematic's global
     baud rate (``globals.baud``): fill ``settings.ui = 1/baud`` wherever a
@@ -141,9 +135,9 @@ def with_global_ui(sch: dict) -> dict:
 
 
 def sch_corners(sch: dict) -> tuple[str, ...]:
-    """The SKY130 process corner(s) a schematic runs at (``sch["corner"]``,
+    """The common process corner(s) a schematic runs at (``sch["corner"]``,
     or the GUI's ``globals.corner``: one corner, a comma list, or ``"all"``;
-    default ``tt``). A schematic without SKY130 FETs is corner-independent,
+    default ``tt``). A schematic without PDK FETs is corner-independent,
     so several corners collapse to one run instead of N identical ones."""
     from photonflux.corners import parse_corners
 
@@ -152,7 +146,22 @@ def sch_corners(sch: dict) -> tuple[str, ...]:
         corners = parse_corners(spec)
     except ValueError as exc:
         raise NetlistError(str(exc)) from None
-    if len(corners) > 1 and not _has_sky130_fet(sch):
+    from photonflux import pdks
+
+    has_fet = False
+    for group in _instance_groups(sch):
+        for inst in group.values():
+            entry = CATALOG.get(inst.get("type"), {})
+            if entry.get("pdk"):
+                has_fet = True
+                pdk = pdks.PDKS[entry["pdk"]]
+                if isinstance(spec, str) and spec.strip().lower() == "all":
+                    corners = tuple(c for c in corners if c in pdk.corners)
+                elif not set(corners).issubset(pdk.corners):
+                    raise NetlistError(f"{pdk.title} supports {', '.join(pdk.corners)}")
+            elif entry.get("sky130", {}).get("kind") == "fet":
+                has_fet = True
+    if not has_fet:
         return corners[:1]
     return corners
 
@@ -265,6 +274,7 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
     noisy: dict[str, tuple] = {}        # model key -> (kind, bank, dt_n)
     noise_insts: list[str] = []         # instances taking a seed_idx param
     has_osdi = False
+    pdk_geoms: dict[str, dict] = {}
 
     def _make_noisy(name: str, kind: str) -> str:
         import wavesrc
@@ -320,9 +330,14 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
         # catalog._rx_eq_buffer); record their tap count + adaptation rate so
         # the link report can equalize the received probe in post-processing.
         if entry.get("eq"):
-            rx_eq[name] = {"kind": entry["eq"],
-                           "n_taps": int(float(settings.get("n_taps", 0))),
-                           "adapt_rate": float(settings.get("adapt_rate", 0.0))}
+            rx_eq[name] = (
+                {"kind": "adc", **{k: float(settings[k]) for k in
+                                   ("n_bits", "vfs", "noise_rms",
+                                    "jitter_rms")}}
+                if entry["eq"] == "adc" else
+                {"kind": entry["eq"],
+                 "n_taps": int(float(settings.get("n_taps", 0))),
+                 "adapt_rate": float(settings.get("adapt_rate", 0.0))})
         if entry.get("ami") == "rx":
             # electrically a unity buffer; the model runs in the link report
             ami_rx[name] = {"model": settings.pop("model", "pf_rx"),
@@ -439,15 +454,28 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
             elif (noise_cfg and ctype == "tia"
                   and float(settings.get("in_noise", 0.0)) > 0):
                 cx_instances[name] = {"component": _make_noisy(name, "tian")}
+            elif entry.get("pdk"):
+                has_osdi = True
+                geom = {p["name"].removesuffix("_um"): float(settings[p["name"]])
+                        for p in entry["params"]}
+                dimensions = "x".join(map(str, geom.values()))
+                model_key = f"{ctype}:{dimensions}@{corner}"
+                pdk_geoms[model_key] = dict(pdk=entry["pdk"], device=entry["device"],
+                                            corner=corner, **geom)
+                cx_instances[name] = {"component": model_key}
+                settings = {}
             elif sky and sky["kind"] == "fet":
                 has_osdi = True
                 w = float(settings.pop("w_um"))
                 length = float(settings.pop("l_um"))
+                mult = float(settings.pop("m"))
+                if not 0 < mult < math.inf:
+                    raise NetlistError(f"{name}: m must be > 0")
                 model_key = f"{ctype}:{w:g}x{length:g}@{corner}"
                 cx_instances[name] = {"component": model_key,
                                       "_geom": (sky["device"], w, length,
                                                 corner)}
-                settings = {}
+                settings = {"$mfactor": mult}
             elif sky:  # res/cap: value measured from the PDK, ideal element
                 w = float(settings.pop("w_um", 0.0))
                 length = float(settings.pop("l_um"))
@@ -606,6 +634,7 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
             "spectrum_windows": spectrum_windows,
             "wdm_max_offset_hz": max_off,
             "param_root": param_root, "sky130_geoms": geoms,
+            "pdk_geoms": pdk_geoms,
             "types": {n: i["type"] for n, i in instances.items()},
             "probe_at": {p["name"]: p["at"] for p in probes},
             "extracted": extracted, "is_complex": any_optical,
@@ -639,11 +668,12 @@ def _va_stamp() -> str:
 
 
 def _get_circuit(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
-                 noise_cfg: dict | None = None
+                 noise_cfg: dict | None = None, *, osdi_reduction: bool = True
                  ) -> tuple[Any, dict, list[str]]:
     log: list[str] = []
     key = hashlib.sha256(
-        (json.dumps(sch, sort_keys=True, default=str) + f"|{wave_span:g}"
+        (json.dumps(sch, sort_keys=True, default=str)
+         + f"|{wave_span:g}|{osdi_reduction}"
          + f"|{json.dumps(noise_cfg, sort_keys=True)}|{_va_stamp()}")
         .encode()
     ).hexdigest()
@@ -656,7 +686,8 @@ def _get_circuit(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
                 circuit, meta = _CIRCUIT_CACHE[key]
                 log.append("compile: cache hit")
             else:
-                circuit, meta = _build_circuit(sch, wave_span, noise_cfg, log)
+                circuit, meta = _build_circuit(
+                    sch, wave_span, noise_cfg, log, osdi_reduction)
                 _CIRCUIT_CACHE[key] = (circuit, meta)
                 if len(_CIRCUIT_CACHE) > 16:
                     _CIRCUIT_CACHE.pop(next(iter(_CIRCUIT_CACHE)))
@@ -682,7 +713,7 @@ def _note_structure(structure: str, log: list[str]) -> None:
         _LIVE_STRUCTURES.add(structure)
 
 
-def _build_circuit(sch, wave_span, noise_cfg, log):
+def _build_circuit(sch, wave_span, noise_cfg, log, osdi_reduction):
     t0 = time.perf_counter()
     net, meta = schematic_to_netlist(sch, wave_span, noise_cfg)
     for pname, (kind, val) in meta["extracted"].items():
@@ -703,9 +734,11 @@ def _build_circuit(sch, wave_span, noise_cfg, log):
     if meta["noisy"]:
         mkey += "|" + json.dumps(noise_cfg, sort_keys=True)
     if mkey not in _MODELS_CACHE:
+        _prewarm_sky130_geoms(meta["sky130_geoms"], log)
         _MODELS_CACHE[mkey] = build_models(meta["sky130_geoms"],
                                            meta["waveforms"], meta["noisy"],
-                                           meta["ltis"], needed=set(needed))
+                                           meta["ltis"], needed=set(needed),
+                                           pdk_geoms=meta["pdk_geoms"])
         # waveform/noise closures hold arrays; keep every live structure's
         if len(_MODELS_CACHE) > max(8, _MAX_LIVE_STRUCTURES + 2):
             _MODELS_CACHE.pop(next(iter(_MODELS_CACHE)))
@@ -714,12 +747,13 @@ def _build_circuit(sch, wave_span, noise_cfg, log):
     # a compiled program depends on the models too (noise banks key by
     # instance name, not by their settings)
     meta["structure"] = hashlib.sha256(
-        f"{meta['structure']}|{mkey}".encode()).hexdigest()
+        f"{meta['structure']}|{mkey}|{osdi_reduction}".encode()).hexdigest()
 
     from circulax import compile_circuit
 
     t0 = time.perf_counter()
     circuit = compile_circuit(net, models, backend="dense",
+                              osdi_reduction=osdi_reduction,
                               is_complex=meta["is_complex"], max_steps=300)
     kind = "complex" if meta["is_complex"] else "real"
     log.append(
@@ -748,10 +782,12 @@ def _param_path(instance: str, param: str, meta: dict) -> tuple[str, float]:
     """-> (circulax param path, scale to apply to swept values)."""
     ctype = meta["types"].get(instance)
     entry = CATALOG.get(ctype, {})
-    if entry.get("sky130") and param in ("w_um", "l_um"):
+    if entry.get("pdk") or (entry.get("sky130") and param in ("w_um", "l_um")):
         raise NetlistError(
             f"{instance}.{param} is baked into the extracted PDK model and "
             "cannot be swept — edit the value and re-run instead.")
+    if (entry.get("sky130") or {}).get("kind") == "fet" and param == "m":
+        return f"{instance}.$mfactor", 1.0
     scale = 1.0
     for p in entry.get("params", []):
         if p["name"] == param and p.get("map"):
@@ -850,7 +886,8 @@ def _run_dcsweep(circuit, meta, analysis, log) -> dict:
         paths = []
         for iname, ctype in meta["types"].items():
             entry = CATALOG.get(ctype, {})
-            if entry.get("wave") or entry.get("lti") or entry.get("sky130"):
+            if (entry.get("wave") or entry.get("lti") or entry.get("pdk")
+                    or (entry.get("sky130") and param != "m")):
                 continue
             if any(p["name"] == param for p in entry.get("params", [])):
                 paths.append(_param_path(iname, param, meta))
@@ -861,6 +898,8 @@ def _run_dcsweep(circuit, meta, analysis, log) -> dict:
     else:
         paths = [_param_path(inst, param, meta)]
     path, scale = paths[0]
+    if param == "m" and not np.all((x > 0) & np.isfinite(x)):
+        raise NetlistError(f"{inst}: m must be > 0")
 
     # optional stepped second parameter (SPICE .step): one solve for the
     # whole family — the sweep is tiled per step value and solved vectorized
@@ -869,6 +908,8 @@ def _run_dcsweep(circuit, meta, analysis, log) -> dict:
     if step_inst and svals:
         step_param = analysis["step_param"]
         spath, sscale = _param_path(step_inst, step_param, meta)
+        if step_param == "m" and not all(0 < v < math.inf for v in svals):
+            raise NetlistError(f"{step_inst}: m must be > 0")
         xx = np.tile(x, len(svals))
         ss = np.repeat(np.asarray(svals, float), points)
         t0 = time.perf_counter()
@@ -1273,7 +1314,7 @@ def _jit_assembly(name: str):
 
 def _linearize(circuit, *, quadratures=False) -> dict:
     """(G, C) of the circuit at its DC operating point -> dict(G, C, gnd, n,
-    n_dead).
+    n_dead, y_dc).
 
     An optical (complex field-envelope) circuit needs ``quadratures``: the
     full 2N real-DOF (re/im) system. Detected power depends on electrode
@@ -1312,7 +1353,8 @@ def _linearize(circuit, *, quadratures=False) -> dict:
     G[dead, dead] = 1.0
     G[np.arange(n), np.arange(n)] += float(
         getattr(circuit.solver, "g_leak", 1e-9))
-    return {"G": G, "C": C, "gnd": gnd, "n": n, "n_dead": int(dead.sum())}
+    return {"G": G, "C": C, "gnd": gnd, "n": n, "n_dead": int(dead.sum()),
+            "y_dc": y_dc}
 
 
 def _ac_Y(sysm, f):
@@ -1325,32 +1367,73 @@ def _ac_Y(sysm, f):
     return Y
 
 
+# BSIM4 OSDI node order: d g s b, then the internal di si gi gm bi sb db ...
+_FET_DRAIN, _FET_SOURCE = (0, 4), (2, 5)
+
+
+def _fet_noise_sources(circuit, y, kT4, sky130_keys) -> list[tuple]:
+    """Channel thermal noise of every SKY130 FET at the operating point:
+    S_id = 4kT (gm + gds + gmb) between the internal drain and source, the
+    conductances read off the device Jacobian. It holds from triode
+    (S_id = 4kT gds) into saturation; against ngspice's BSIM4 noise it reads
+    within +14 / -21 % in PSD for L = 0.15 um at moderate and strong
+    inversion, and low by up to ~40 % for L = 0.5 um. Only BSIM4 SKY130
+    groups (listed in ``sky130_keys``) are evaluated so other OSDI device
+    models (e.g. PSP 103 / BSIM-CMG) with different node orders are skipped."""
+    import numpy as np
+    from circulax.osdi_topology import gather
+    from circulax.solvers.assembly import _is_osdi
+    from osdi_jax import osdi_eval, osdi_eval_with_handle
+
+    out = []
+    for name, group in circuit.groups.items():
+        if name not in sky130_keys or not _is_osdi(group):
+            continue
+        v = gather(group, y)
+        cond = (osdi_eval_with_handle(group.handle, v, group.states)
+                if group.handle is not None else
+                osdi_eval(group.model_id, v, group.params, group.states))[1]
+        n = group.num_nodes
+        i_d = np.asarray(cond).reshape(-1, n, n)[:, _FET_DRAIN, :].sum(axis=1)
+        # KCL: the source column is minus the sum of the others, so the total
+        # gm + gds + gmb is the source column's magnitude ...
+        g_fwd = np.abs(i_d[:, _FET_SOURCE].sum(axis=1))
+        # ... unless the terminals are swapped (Vds < 0): then the drain's
+        g_rev = np.abs(i_d[:, _FET_DRAIN].sum(axis=1))
+        vi = np.asarray(group.var_indices)
+        for k in range(vi.shape[0]):
+            out.append(("FET channel", int(vi[k, 4]), int(vi[k, 5]),
+                        kT4 * float(max(g_fwd[k], g_rev[k]))))
+    return out
+
+
 def _run_noise(circuit, meta, analysis, log) -> dict:
     """Small-signal output noise: adjoint transfer x per-source PSDs.
 
     For each frequency one transposed solve z = Y^T \\ e_out gives the
     transfer from a current injection at any node pair to V(out); the output
     PSD is the sum of |z_p - z_n|^2 * S_i over sources. Included: resistor
-    thermal 4kT/R (ideal + PDK-measured), TIA input-referred current noise,
-    diode shot 2qId at the operating point. FET channel noise and optical
-    (PIN photodiode / APD) noise are not included here — the optical chain is
-    complex-valued, so its shot noise (incl. the APD's M^2 F(M) excess noise)
-    rides the transient noise seeds instead.
+    thermal 4kT/R (ideal + PDK-measured), SKY130 FET channel thermal noise
+    (see _fet_noise_sources), TIA input-referred current noise, diode shot
+    2qId and PIN photodiode shot 2q(R P + Idk) at the operating point. Not
+    included: FET flicker noise, laser RIN, ASE and the APD's excess noise
+    (the optical ones ride the transient noise seeds).
     """
     import numpy as np
 
-    if meta["is_complex"]:
-        raise NetlistError(
-            "noise analysis handles electrical-only circuits — for optical "
-            "links use transient noise (seeds) instead")
+    optical = meta["is_complex"]
     probe = analysis.get("probe") or next(iter(meta["probe_domains"]))
     if probe not in meta["probe_domains"]:
         raise NetlistError(f"noise analysis: no probe named {probe!r}")
+    if meta["probe_domains"][probe] == "optical":
+        raise NetlistError(f"noise analysis: {probe!r} is an optical probe — "
+                           "pick an electrical output (optical noise runs "
+                           "as transient noise seeds)")
     out_node = circuit._resolve_port_node(probe)
     if out_node == 0:
         raise NetlistError("the noise output probe sits on ground")
     freqs = _ac_freqs(analysis)
-    sysm = _linearize(circuit)
+    sysm = _linearize(circuit, quadratures=optical)
     if sysm["n_dead"]:
         log.append(f"noise: pinned {sysm['n_dead']} collapsed internal nodes")
 
@@ -1371,9 +1454,27 @@ def _run_noise(circuit, meta, analysis, log) -> dict:
             if inz > 0:
                 sources.append(("TIA input", int(vi[i, 0]), 0,
                                 float(inz) ** 2))
+    # the electrical unknowns: an optical circuit's solution is [re, im]
+    y_dc = np.asarray(sysm["y_dc"])
+    if optical:
+        n_half = sysm["n"] // 2
+        field = y_dc[:n_half] + 1j * y_dc[n_half:]
+        y_dc = y_dc[:n_half]
+        grp = circuit.groups.get("photodiode")
+        if grp is not None:
+            for v, resp, idk in zip(np.asarray(grp.var_indices),
+                                    np.asarray(grp.params.R),
+                                    np.asarray(grp.params.Idk)):
+                iph = resp * abs(field[v[0]] - field[v[1]]) ** 2 + idk
+                # Inject into the x1 equation, like _photodiode_noisy, so
+                # transit-time poles and soft saturation also filter shot noise.
+                sources.append(("PD shot", int(v[4]), 0,
+                                q2 * max(float(iph), 0.0)))
+    if meta["sky130_geoms"]:
+        sources += _fet_noise_sources(
+            circuit, y_dc, kT4, set(meta["sky130_geoms"]))
     grp = circuit.groups.get("diode")
     if grp is not None:
-        y_dc = np.asarray(solvers.dc(circuit)).real
         vi = np.asarray(grp.var_indices)
         Is = np.asarray(grp.params.Is)
         nid = np.asarray(grp.params.n)
@@ -1386,10 +1487,13 @@ def _run_noise(circuit, meta, analysis, log) -> dict:
     if not sources:
         raise NetlistError(
             "no noise sources found — noise comes from resistors "
-            "(incl. PDK), TIA in_noise, and diodes")
-    if meta["has_osdi"]:
-        log.append("noise: note — SKY130 FET channel/flicker noise is not "
-                   "modelled yet; resistors/TIA/diodes only")
+            "(incl. PDK), SKY130 FETs, TIA in_noise, photodiodes and diodes")
+    if meta["sky130_geoms"]:
+        log.append("noise: SKY130 FETs contribute channel thermal noise; "
+                   "flicker noise is not modelled")
+    if meta["pdk_geoms"]:
+        log.append("noise: note — open-PDK FET channel/flicker noise is not "
+                   "modelled yet")
 
     e = np.zeros(sysm["n"])
     e[out_node] = 1.0
@@ -1405,7 +1509,7 @@ def _run_noise(circuit, meta, analysis, log) -> dict:
     log.append(f"noise: {len(sources)} sources; integrated output noise "
                f"over [{freqs[0]:.3g}, {freqs[-1]:.3g}] Hz = {vrms:.4g} Vrms")
 
-    palette = ["#f08fb0", "#8fd18f", "#9fa8ff", "#e6c86e"]
+    palette = ["#f08fb0", "#8fd18f", "#9fa8ff", "#e6c86e", "#72d5c8"]
     traces = [{"name": f"onoise({probe})", "domain": "derived",
                "unit": "V/rtHz", "values": np.sqrt(total).tolist()}]
     if len(labels) > 1:
@@ -1415,26 +1519,83 @@ def _run_noise(circuit, meta, analysis, log) -> dict:
                            "color": palette[i % len(palette)]})
     return {"kind": "noise", "x": freqs.tolist(),
             "xlabel": "frequency [Hz]", "xlog": True, "traces": traces,
-            "rms": vrms}
+            "rms": vrms,
+            "scalars": [{"name": "vn_rms", "value": vrms, "unit": "V"}]}
 
 
-def _src_isrc_index(circuit, meta, probe_name):
-    """i_src (branch-current) index of the vdc instance a probe sits on."""
+def _src_row(circuit, meta, probe_name, kind="vdc"):
+    """Solution-vector indices [p1, p2(, i_src)] of the DC source a probe
+    sits on."""
     import numpy as np
 
     inst = meta["probe_at"][probe_name].split(",")[0]
     node = circuit._resolve_port_node(probe_name)
-    group = circuit.groups.get("vdc")
+    group = circuit.groups.get(kind)
     if group is None:
         raise NetlistError("direct AC drive needs DC-voltage (vdc) sources")
-    vi = np.asarray(group.var_indices)          # rows: [p1, p2, i_src]
+    vi = np.asarray(group.var_indices)          # rows: [p1, p2(, i_src)]
     hits = np.where((vi[:, 0] == node) | (vi[:, 1] == node))[0]
-    if len(hits) != 1:
+    if len(hits) != 1 or node == 0:
         raise NetlistError(
             f"probe {probe_name!r}: cannot uniquely identify source {inst!r} "
-            f"by its probed terminal ({len(hits)} candidates) — probe the p1 "
-            "terminal, and give each measured device its own source.")
-    return int(vi[hits[0], 2])
+            f"by its probed terminal ({len(hits)} candidates) — probe the "
+            "non-grounded terminal, and give each measured device its own "
+            "source.")
+    return [int(v) for v in vi[hits[0]]]
+
+
+def _src_isrc_index(circuit, meta, probe_name):
+    """i_src (branch-current) index of the vdc instance a probe sits on."""
+    return _src_row(circuit, meta, probe_name)[2]
+
+
+def _probe_type(meta, probe_name):
+    return meta["types"].get(meta["probe_at"][probe_name].split(",")[0])
+
+
+def _transfer_pairs(meta) -> tuple[list, list]:
+    """Probe pairs split into (transfers, others). A transfer has in_<x> on a
+    DC source (vdc or idc) and out_<x> on a circuit node: the response is
+    V(out) per volt or per ampere of drive, with no test fixture."""
+    transfer, other = [], []
+    for pr in _ac_pairs(list(meta["probe_domains"])):
+        t_in, t_out = _probe_type(meta, pr[1]), _probe_type(meta, pr[2])
+        (transfer if t_in in ("idc", "vdc") and t_out != "vdc"
+         else other).append(pr)
+    return transfer, other
+
+
+def _ac_transfer(circuit, sysm, meta, pairs, freqs) -> list:
+    """[(suffix, out_probe, drive type, complex H(f)), ...] for pairs driven
+    by 1 V AC on a vdc source or 1 A AC into the node of an idc source."""
+    import numpy as np
+
+    B = np.zeros((sysm["n"], len(pairs)), complex)
+    outs = []
+    for j, (suffix, p_in, p_out) in enumerate(pairs):
+        node = circuit._resolve_port_node(p_out)
+        if node == 0:
+            raise NetlistError(f"AC pair {suffix!r}: {p_out} sits on the "
+                               "ground net — move it to a signal node")
+        outs.append(node)
+        kind = _probe_type(meta, p_in)
+        if kind == "idc":
+            if meta["probe_domains"][p_out] == "optical":
+                raise NetlistError(
+                    f"AC pair {suffix!r}: transimpedance needs an electrical "
+                    f"output — move {p_out} to a voltage node")
+            p1, p2 = _src_row(circuit, meta, p_in, "idc")[:2]
+            # +1 A into the probed node, whichever way the source points
+            sign = 1.0 if circuit._resolve_port_node(p_in) == p1 else -1.0
+            B[p1, j], B[p2, j] = sign, -sign
+        else:
+            B[_src_isrc_index(circuit, meta, p_in), j] = 1.0
+    H = np.empty((len(pairs), len(freqs)), complex)
+    for k, f in enumerate(freqs):
+        X = np.linalg.solve(_ac_Y(sysm, f), B)
+        H[:, k] = X[outs, np.arange(len(pairs))]
+    return [(sfx, p_out, _probe_type(meta, p_in), H[j])
+            for j, (sfx, p_in, p_out) in enumerate(pairs)]
 
 
 def _ac_direct(circuit, sysm, meta, pairs, freqs):
@@ -1510,31 +1671,25 @@ def _ac_sparam(circuit, sysm, pairs, freqs, z0):
     return out
 
 
-def _measure_ac(circuit, meta, freqs, z0, log):
-    """Classify probe pairs and measure each with the right method.
+def _measure_ac(circuit, sysm, meta, pairs, freqs, z0, log):
+    """Classify two-port probe pairs and measure each with the right method.
 
     A pair whose in_/out_ probes both sit on ``vdc`` source terminals is
     measured fixture-free (direct source drive / branch-current sense); pairs
     on plain circuit nodes get the z0-terminated S-parameter fixture.
     """
-    pairs = _ac_pairs(list(meta["probe_domains"]))
     direct, sparam = [], []
     for pr in pairs:
         _suffix, p_in, p_out = pr
-        kinds = [meta["types"].get(meta["probe_at"][p].split(",")[0]) == "vdc"
-                 for p in (p_in, p_out)]
-        if all(kinds):
+        if _probe_type(meta, p_in) == "vdc":
             direct.append(pr)
-        elif not any(kinds):
+        elif _probe_type(meta, p_out) != "vdc":
             sparam.append(pr)
         else:
             raise NetlistError(
-                f"AC pair {_suffix!r}: put both probes on DC-source terminals "
-                "(fixture-free h21) or both on circuit nodes (S-parameters) — "
-                "not one of each.")
-    sysm = _linearize(circuit)
-    if sysm["n_dead"]:
-        log.append(f"AC: pinned {sysm['n_dead']} collapsed internal nodes")
+                f"AC pair {_suffix!r}: the response probe {p_out} sits on a "
+                "DC source (an AC short) — move it to a circuit node, or "
+                "drive from a source too (fixture-free h21).")
     results = []
     if direct:
         results += _ac_direct(circuit, sysm, meta, direct, freqs)
@@ -1579,89 +1734,80 @@ def _bw_3db(freqs, mag_db):
     return None
 
 
-def _measure_ac_optical(circuit, meta, freqs, log):
-    """Small-signal EO/OE transfer H(f) = V(out_<x>) per volt on the in_<x>
-    drive source, for optical (complex) circuits.
+def _transfer_traces(results, freqs, optical, log) -> list[dict]:
+    """Magnitude and phase traces of the _ac_transfer responses.
 
-    ``in_<x>`` must sit on a DC-voltage (vdc) source terminal — the electrode
-    bias source, driven with 1 V AC — and ``out_<x>`` on any signal node (the
-    detected output). The full 2N field-DOF system carries the electro-optic
-    coupling, so |H(f)| rolls off at the modulator's EO bandwidth exactly as a
-    network analyser measures it. Returns [(suffix, out_probe, H_complex), ...].
-    """
+    A vdc drive gives the voltage gain [dB], an idc drive the transimpedance
+    [dBOhm]. In an optical circuit the vdc drive is a modulator electrode:
+    that response is the EO |H(f)|, normalised to its passband (0 dB at the
+    lowest sweep frequency) as a network analyser shows it."""
     import numpy as np
 
-    pairs = _ac_pairs(list(meta["probe_domains"]))
-    sysm = _linearize(circuit, quadratures=True)
-    if sysm["n_dead"]:
-        log.append(f"AC: pinned {sysm['n_dead']} collapsed field DOFs")
-
-    drives = []   # (suffix, p_out, i_src_drive, out_node)
-    for suffix, p_in, p_out in pairs:
-        out_node = circuit._resolve_port_node(p_out)
-        if out_node == 0:
-            raise NetlistError(f"AC pair {suffix!r}: out_{suffix} sits on the "
-                               "ground net — move it to a signal node")
-        drives.append((suffix, p_out,
-                       _src_isrc_index(circuit, meta, p_in), out_node))
-
-    drive_idx = sorted({d[2] for d in drives})
-    col = {ix: k for k, ix in enumerate(drive_idx)}
-    B = np.zeros((sysm["n"], len(drive_idx)), complex)
-    for ix in drive_idx:
-        B[ix, col[ix]] = 1.0          # 1 V AC on that source's constraint row
-    H = {d[0]: np.empty(len(freqs), complex) for d in drives}
-    for k, f in enumerate(freqs):
-        X = np.linalg.solve(_ac_Y(sysm, f), B)
-        for suffix, _p_out, i_drv, out_node in drives:
-            H[suffix][k] = X[out_node, col[i_drv]]
-    return [(suffix, p_out, H[suffix]) for suffix, p_out, _i, _o in drives]
-
-
-def _run_ac_optical(circuit, meta, freqs, log) -> dict:
-    """EO-bandwidth AC for optical circuits: |H(f)| of each in_/out_ pair,
-    normalised to its passband (0 dB at the lowest sweep frequency)."""
-    import numpy as np
-
-    t0 = time.perf_counter()
-    results = _measure_ac_optical(circuit, meta, freqs, log)
-    log.append(f"EO AC sweep ({len(freqs)} freqs) in "
-               f"{time.perf_counter() - t0:.2f}s")
     traces = []
-    for suffix, p_out, H in results:
-        floor = 1e-18
-        mag_db = 20.0 * np.log10(np.maximum(np.abs(H), floor))
-        mag_db -= mag_db[0]                            # 0 dB in the passband
+    for suffix, p_out, kind, H in results:
+        mag_db = 20.0 * np.log10(np.maximum(np.abs(H), 1e-18))
+        eo = optical and kind == "vdc"
         bw = _bw_3db(freqs, mag_db)
+        if eo:
+            mag_db -= mag_db[0]
+        tag = "EO |H|" if eo else "ZT" if kind == "idc" else "gain"
         if bw:
-            log.append(f"EO -3 dB bandwidth({suffix}) = {bw / 1e9:.2f} GHz")
-        bw_tag = f"  (-3dB {bw / 1e9:.1f}G)" if bw else ""
-        traces.append({"name": f"EO |H| {suffix}{bw_tag}", "domain": "electrical",
-                       "unit": "dB", "values": mag_db.tolist(),
+            prefix = "EO " if eo else ""
+            log.append(f"{prefix}-3 dB bandwidth({suffix}) = "
+                       f"{bw / 1e9:.2f} GHz" if bw >= 1e8 else
+                       f"{prefix}-3 dB bandwidth({suffix}) = {bw / 1e6:.4g} MHz")
+        if not eo:
+            log.append(f"{tag}({suffix}) = {mag_db[0]:.2f} "
+                       f"{'dBOhm' if kind == 'idc' else 'dB'} at "
+                       f"{freqs[0]:.3g} Hz, peak {mag_db.max():.2f}")
+        bw_tag = f"  (-3dB {bw / 1e9:.1f}G)" if bw and bw >= 1e8 else ""
+        traces.append({"name": f"{tag} {suffix}{bw_tag}",
+                       "domain": "electrical",
+                       "unit": "dBOhm" if kind == "idc" else "dB",
+                       "values": mag_db.tolist(),
                        "probe": p_out, "step_frac": 1.0})
-    return {"kind": "ac", "x": freqs.tolist(), "xlabel": "frequency [Hz]",
-            "xlog": True, "traces": traces}
+        if not eo:
+            traces.append({"name": f"phase_{suffix}", "domain": "derived",
+                           "unit": "deg", "values": np.degrees(
+                               np.unwrap(np.angle(H))).tolist()})
+    return traces
 
 
 def _run_ac(circuit, meta, analysis, log) -> dict:
     """AC sweep; probe pairs named ``in_<x>`` / ``out_<x>``.
 
-    Optical (complex) circuits measure the EO/OE transfer |H(f)| = V(out) per
-    volt of electrode drive (the network-analyser bandwidth of a modulator).
-    Electrical circuits: pairs probed on ``vdc`` source terminals give the
-    fixture-free |h21| (small-signal current gain; its 0 dB crossing is f_T);
-    pairs on plain nodes give the z0 S-parameter fixture (|S21| + |h21|).
+    ``in_<x>`` on a DC source and ``out_<x>`` on a circuit node measure the
+    transfer V(out) per volt (vdc: gain, or a modulator's EO response in an
+    optical circuit) or per ampere (idc: transimpedance). Electrical circuits
+    also measure two-ports: both probes on ``vdc`` terminals give the
+    fixture-free |h21| (its 0 dB crossing is f_T); both on plain nodes give
+    the z0 S-parameter fixture (|S21| + |h21|).
     """
     freqs = _ac_freqs(analysis)
-    if meta["is_complex"]:
-        return _run_ac_optical(circuit, meta, freqs, log)
+    optical = meta["is_complex"]
     z0 = float(analysis.get("z0", 50.0))
 
     t0 = time.perf_counter()
-    results = _measure_ac(circuit, meta, freqs, z0, log)
+    transfer, two_port = _transfer_pairs(meta)
+    if optical and two_port:
+        raise NetlistError(
+            f"AC pair {two_port[0][0]!r}: in an optical circuit put in_<x> on "
+            "a DC voltage source (modulator electrode) or DC current source, "
+            "and out_<x> on a circuit node")
+    # an optical circuit needs the full 2N field-DOF system: it carries the
+    # electro-optic coupling
+    sysm = _linearize(circuit, quadratures=optical)
+    if sysm["n_dead"]:
+        log.append(f"AC: pinned {sysm['n_dead']} collapsed internal nodes")
+    traces = []
+    if transfer:
+        traces += _transfer_traces(
+            _ac_transfer(circuit, sysm, meta, transfer, freqs), freqs,
+            optical, log)
+    results = (_measure_ac(circuit, sysm, meta, two_port, freqs, z0, log)
+               if two_port else [])
     log.append(f"AC sweep ({len(freqs)} freqs) in {time.perf_counter() - t0:.2f}s")
 
-    traces = []
     for suffix, p_out, h21_db, s21_db in results:
         ft = _ft_from_h21(h21_db, freqs)
         if ft:
@@ -1729,12 +1875,21 @@ def _run_ac_sweep(sch: dict, analysis: dict) -> dict:
         sch2 = copy.deepcopy(sch)
         sch2["instances"][inst].setdefault("settings", {})[param] = val
         circuit, meta, _clog = _get_circuit(sch2)
-        if meta["is_complex"]:
-            raise NetlistError("AC analysis supports electrical-only circuits.")
-        results = _measure_ac(circuit, meta, freqs, z0,
-                              log if vi == 0 else [])
         frac = vi / max(1, len(values) - 1)
         vlabel = f"{_fmt_si(val)}{unit}"
+        transfer, two_port = _transfer_pairs(meta)
+        if meta["is_complex"] or transfer:
+            rlog: list[str] = []
+            for tr in _run_ac(circuit, meta, analysis, rlog)["traces"]:
+                if tr["unit"] == "deg":
+                    continue
+                traces.append({**tr, "name": f"{tr['name']} @ {param}={vlabel}",
+                               "step_frac": frac})
+            ft_log += [f"{param}={vlabel}: {line}" for line in rlog
+                       if " = " in line]
+            continue
+        results = _measure_ac(circuit, _linearize(circuit), meta, two_port,
+                              freqs, z0, log if vi == 0 else [])
         many = len(results) > 1
         for suffix, p_out, h21_db, _s21_db in results:
             ft = _ft_from_h21(h21_db, freqs)
@@ -1797,7 +1952,8 @@ def _patch_point(sch: dict, inst: str, param: str, val: float) -> None:
         hit = False
         for node in insts.values():
             entry = CATALOG.get(node.get("type"), {})
-            if entry.get("wave") or entry.get("lti") or entry.get("sky130"):
+            if (entry.get("wave") or entry.get("lti") or entry.get("pdk")
+                    or (entry.get("sky130") and param != "m")):
                 continue
             if any(p["name"] == param for p in entry.get("params", [])):
                 node.setdefault("settings", {})[param] = val
@@ -1810,6 +1966,29 @@ def _patch_point(sch: dict, inst: str, param: str, val: float) -> None:
         raise NetlistError(f"sweep: no such instance {inst!r}")
     else:
         insts[inst].setdefault("settings", {})[param] = val
+
+
+def _prewarm_sky130_geoms(geoms: dict, log: list) -> None:
+    """Extract a netlist's uncached FET cards in one library parse (each is
+    otherwise its own ~30-80 s parse). Best-effort: cx.sky130_fet extracts
+    whatever is still missing, one by one."""
+    by_corner: dict[str, list] = {}
+    for device, w, length, corner in geoms.values():
+        by_corner.setdefault(corner, []).append((device, w, length))
+    for corner, gs in by_corner.items():
+        if len(gs) < 2:
+            continue
+        try:
+            import sky130_cards
+
+            t0 = time.perf_counter()
+            n_new = sky130_cards.prewarm(gs, corner)
+            if n_new:
+                log.append(f"extracted {n_new} new SKY130 card(s) in one "
+                           f"library parse ({time.perf_counter() - t0:.1f}s)")
+        except Exception as exc:  # noqa: BLE001 — the per-FET path still runs
+            log.append(f"batch card extraction skipped "
+                       f"({type(exc).__name__}: {exc})")
 
 
 def _prewarm_sky130_for_sweep(sch: dict, axes: list, log: list) -> None:
@@ -1834,12 +2013,12 @@ def _prewarm_sky130_for_sweep(sch: dict, axes: list, log: list) -> None:
                      (insts[inst].get("settings") or {}).items()
                      if k in ("w_um", "l_um")})
         vals = [float(v) for v in (ax.get("values") or [])]
-        geoms = [((v, base["l_um"]) if param == "w_um" else (base["w_um"], v))
-                 for v in vals]
+        geoms = [(sky["device"], *((v, base["l_um"]) if param == "w_um"
+                                   else (base["w_um"], v))) for v in vals]
         try:
             import sky130_cards
             t0 = time.perf_counter()
-            n_new = sum(sky130_cards.prewarm(sky["device"], geoms, c)
+            n_new = sum(sky130_cards.prewarm(geoms, c)
                         for c in sch_corners(sch))
             if n_new:
                 log.append(
@@ -2026,7 +2205,7 @@ def _run_sweep_overlay(payload: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 def _link_cfg_with_eq(link: dict, meta: dict, log: list) -> dict:
-    """Fold placed Rx FFE/DFE blocks into the link-report config.
+    """Fold placed Rx ADC/FFE/DFE blocks into the link-report config.
 
     Receiver equalization is configured by dropping Rx FFE / Rx DFE blocks on
     the schematic (each carries a tap count + adaptation rate); the link
@@ -2046,6 +2225,12 @@ def _link_cfg_with_eq(link: dict, meta: dict, log: list) -> dict:
         if len(blocks) > 1:
             log.append(f"link report: {len(blocks)} Rx {kind.upper()} blocks "
                        f"placed — using {name} ({eq['n_taps']} taps)")
+    adcs = [(n, e) for n, e in rx_eq.items() if e["kind"] == "adc"]
+    if adcs:
+        cfg["adc"] = adcs[0][1]
+        if len(adcs) > 1:
+            log.append(f"link report: {len(adcs)} Rx ADC blocks placed — "
+                       f"using {adcs[0][0]}")
     return cfg
 
 
@@ -2130,7 +2315,12 @@ def _run_inner(payload: dict) -> dict:
                 "settings", {})
             pulse_levels = 4 if pat_settings.get("mode") == "pam4" else 2
             pat_settings["mode"] = "pulse"
-        circuit, meta, log = _get_circuit(sch, wave_span, noise_cfg)
+        # Traced OSDI parameter updates require full node allocation. Keep
+        # the compact topology for all other analyses, including flow runs.
+        sweep_m = mode == "dcsweep" and "m" in (
+            analysis.get("param"), analysis.get("step_param"))
+        circuit, meta, log = _get_circuit(
+            sch, wave_span, noise_cfg, osdi_reduction=not sweep_m)
         if mode == "dc":
             result = _run_dc(circuit, meta, log)
         elif mode == "dcsweep":

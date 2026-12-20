@@ -689,22 +689,19 @@ def sky130_fet(
     Returns an ``OsdiModelDescriptor`` — exact BSIM4.8 physics evaluated
     natively; pass it in ``models_map`` like any component.
     """
-    from bosdi.circulax.osdi_component import osdi_component
+    card = sky130_card(device, w=w, l=l, corner=corner)
+    return bsim4_component(card, pmos=device.startswith("p"), w=w, l=l)
 
+
+def bsim4_component(card: dict[str, float], *, pmos: bool, w: float, l: float):  # noqa: E741
+    """A BSIM4 model card at ``w``/``l`` (**um**) as a circulax component."""
     if not BSIM4_VA.exists():
         raise FileNotFoundError(
             f"{BSIM4_VA} not found — the BSIM4.8 Verilog-A source (cogenda "
             "VA-BSIM48 port) is vendored under vendor/BSIM4/"
         )
-    card = sky130_card(device, w=w, l=l, corner=corner)
-    osdi_path = _bsim4_osdi()
-    cache_key = f"{device}|{osdi_path}|{w:.6g}|{l:.6g}|{_hash(json.dumps(card, sort_keys=True))}"
-    if cache_key in _OSDI_DESCRIPTORS:
-        return _OSDI_DESCRIPTORS[cache_key]
-
     params: dict[str, float] = {
-        "$mfactor": 1.0,  # one device in parallel
-        "type": -1.0 if device.startswith("p") else 1.0,
+        "type": -1.0 if pmos else 1.0,
         "w": w * 1e-6,
         "l": l * 1e-6,
         "nf": 1.0,
@@ -716,12 +713,25 @@ def sky130_fet(
     # card values win; anything not given stays "not given" inside OSDI, which
     # runs the VA's own default resolution (exactly like ngspice's model setup)
     params.update({k: v for k, v in card.items() if not k.endswith("_max")})
+    return osdi_device(_bsim4_osdi(), params, ("d", "g", "s", "b"))
 
-    desc = osdi_component(osdi_path=str(osdi_path), ports=("d", "g", "s", "b"))
-    # ngspice reports some card entries the VA does not declare
+
+def osdi_device(osdi_path: Path, params: dict[str, float], ports: tuple[str, ...]):
+    """An OSDI compact model with ``params`` as its instance defaults (cached).
+
+    Entries the model does not declare are dropped: simulator-side card keys
+    such as ``version``, or ones ngspice reports but the Verilog-A lacks.
+    """
+    from bosdi.circulax.osdi_component import osdi_component
+
+    cache_key = _hash(str(osdi_path), repr(ports), json.dumps(params, sort_keys=True))
+    if cache_key in _OSDI_DESCRIPTORS:
+        return _OSDI_DESCRIPTORS[cache_key]
+    desc = osdi_component(osdi_path=str(osdi_path), ports=ports)
     known = {n.lower() for n in desc.param_names}
     desc.default_params = desc.make_instance(
-        {k: v for k, v in params.items() if k.lower() in known})
+        {"$mfactor": 1.0,  # one device in parallel
+         **{k: v for k, v in params.items() if k.lower() in known}})
     _OSDI_DESCRIPTORS[cache_key] = desc
     return desc
 
@@ -751,26 +761,38 @@ def _require_openvaf(binary: Path) -> Path:
 
 
 def _bsim4_osdi() -> Path:
-    """Compile bsim4.va to OSDI with the fork binary (content-hash cached)."""
-    import subprocess
-
+    """Compile bsim4.va to OSDI with the fork binary (content-hash cached).
+    The desktop app ships it prebuilt as bin/bsim4.osdi."""
     bundled = toolchain.REPO / "bin" / "bsim4.osdi"
     if bundled.is_file():
         return bundled
+    return compile_osdi(BSIM4_VA)
+
+
+def compile_osdi(va: Path, sources: tuple[Path, ...] = ()) -> Path:
+    """Compile ``va`` to OSDI with the fork binary. The result is cached on the
+    content of ``va`` and of ``sources``, the files it includes."""
+    import subprocess
+    from tempfile import TemporaryDirectory
+
     binary = _require_openvaf(openvaf_ir_path())
-    key = _hash(BSIM4_VA.read_text(), str(binary.stat().st_mtime_ns))
-    out = CACHE_DIR / f"bsim4_{key}.osdi"
+    key = _hash(va.read_text(), *(p.read_text() for p in sources),
+                str(binary.stat().st_mtime_ns))
+    out = CACHE_DIR / f"{va.stem}_{key}.osdi"
     if not out.exists():
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        proc = subprocess.run(
-            [str(binary), str(BSIM4_VA), "-o", str(out)],
-            capture_output=True, text=True,
-        )
-        if proc.returncode or not out.exists():
-            raise RuntimeError(
-                f"{binary.name} did not produce {out.name} (exit {proc.returncode}):\n"
-                f"{proc.stdout[-2000:]}{proc.stderr[-2000:]}"
+        with TemporaryDirectory(dir=CACHE_DIR) as tmp:
+            target = Path(tmp) / out.name
+            proc = subprocess.run(
+                [str(binary), str(va), "-o", str(target)],
+                capture_output=True, text=True,
             )
+            if proc.returncode or not target.exists():
+                raise RuntimeError(
+                    f"{binary.name} did not produce {out.name} (exit {proc.returncode}):\n"
+                    f"{proc.stdout[-2000:]}{proc.stderr[-2000:]}"
+                )
+            target.replace(out)
     return out
 
 

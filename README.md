@@ -42,16 +42,16 @@ All four drop into circulax netlists as ordinary components.
 
 ## Architecture
 
-There is **one simulator: circulax**. Verilog-A models and SKY130 transistors
+There is **one simulator: circulax**. Verilog-A models and PDK transistors
 are compiled to OSDI, lowered to JAX by [`photonflux/cx.py`](photonflux/cx.py),
 and everything user-facing — the examples, the web app, the tests — solves
-through it. `libngspice` is present only so that ngspice can resolve the SKY130
-PDK and hand back BSIM4 model cards; it never simulates a circuit.
+through it. Photonflux uses `libngspice` to resolve BSIM4 model cards for
+SKY130, GF180MCU and FreePDK45.
 
 ```mermaid
 flowchart TD
   VA["models/*.va<br/>photonic device physics"] --> IR["bin/openvaf-ir<br/>Verilog-A → OSDI"]
-  BSIM["vendor/BSIM4 + SKY130 PDK<br/>transistor physics"] --> IR
+  BSIM["BSIM4 / BSIM-CMG / PSP + PDK cards<br/>transistor physics"] --> IR
   NG["libngspice<br/>PDK card extraction only"] -. cards .-> CX
   IR --> CX["photonflux/cx.py — the core tool<br/>circulax bridge (JAX)<br/>cx.va · cx.sky130_fet · cx.cw_laser · cx.mzm<br/>Newton DC · Diffrax transient · AC · jax.grad"]
   CX --> EX["examples/<br/>standalone benches → out/*.png"]
@@ -102,6 +102,36 @@ scripts/build-openvaf.sh                             # needs Rust + LLVM 18-21
 > `scripts/build-openvaf.sh`. A checkout built before the switch to the cdaunt
 > fork must rerun it: `python -m photonflux doctor` flags the old build. It is gitignored because it is a native,
 > arch-specific binary the container rebuilds for Linux.
+
+## Optional transistor PDKs
+
+Install one kit by name or use `all` to run the [NMOS DC sweep](examples/pdk_sweep.py)
+across all four kits. These devices work independently of the SKY130 installation.
+
+```bash
+.venv-circulax/bin/python -m photonflux pdk install gf180
+.venv-circulax/bin/python -m photonflux pdk install all
+.venv-circulax/bin/python -m photonflux pdk list
+.venv-circulax/bin/python examples/pdk_sweep.py
+```
+
+The installer checks downloads against [pinned SHA-256 hashes](photonflux/pdk_sources.json)
+and reuses matching files under `~/.photonflux/pdks`. Set `PHOTONFLUX_PDKS` in
+both the installer and simulator environment to use a different directory.
+
+| Kit | Model | Example circulax component |
+| --- | --- | --- |
+| GF180MCU | BSIM4 | `pdks.fet("gf180", "nfet_03v3", w=10, l=0.28)` |
+| FreePDK45 (predictive) | BSIM4 | `pdks.fet("freepdk45", "nmos_vtg", w=1, l=0.05)` |
+| IHP SG13G2 | PSP 103 | `pdks.fet("sg13g2", "sg13_lv_nmos", w=1, l=0.13, ng=1)` |
+| ASAP7 (predictive) | BSIM-CMG 107 | `pdks.fet("asap7", "nmos_rvt", nfin=3)` |
+
+Use `from photonflux import pdks`. Each component has ports `d, g, s, b`.
+Widths and lengths are in µm. SG13G2 splits the total width across `ng`
+fingers. ASAP7 uses a fin count and a fixed 20 nm instance length for the
+reference sweep, overriding the card’s 21 nm default. The default corner is `tt`. Inspect
+`pdks.PDKS["asap7"].devices` and `pdks.corners("asap7")` for device names,
+default geometries and available corners.
 
 ## Browser app — `webapp/` ([webapp/README.md](webapp/README.md))
 
@@ -171,7 +201,7 @@ the design notes.
 ## Desktop releases
 
 [Desktop](.github/workflows/desktop.yml) builds the Mac app. Run it manually
-for a test build without publishing. Pushing a version tag such as `v0.2.0`
+for a test build without publishing. Pushing a version tag such as `v0.2.1`
 creates a GitHub Release once the packaged app passes its photonics, SKY130
 and IBIS-AMI simulations. See [desktop/README.md](desktop/README.md).
 
@@ -242,7 +272,8 @@ circulax's single complex-field nodes. Everything is content-hash cached under
 photonflux/       Python package — the circulax bridge (the only simulator)
   cx.py           cx.va / cx.sky130_fet / cx.cw_laser / cx.mzm (+ emitted-code repairs)
   toolchain.py    openvaf-ir / VA-include / SKY130-PDK discovery + `doctor`
-  _ngspice.py     ctypes binding to libngspice — SKY130 card extraction only
+  _ngspice.py     ctypes binding to libngspice for BSIM4 card extraction
+  pdks.py         optional PDK installer and transistor components
   signals.py      PRBS bit patterns (engine-agnostic stimulus)
   ibisami.py      IBIS-AMI models: PyAMI parsing, in-process / container execution
   ami_build.py    builds the IBIS-AMI models for this machine
@@ -274,7 +305,7 @@ Native arm64 for local dev; the container rebuilds the native pieces for Linux.
 | component | role | source |
 |---|---|---|
 | `bin/openvaf-ir` | Verilog-A front end for bosdi (`--dump-json`) and Verilog-A → OSDI (BSIM4-correct) | [cdaunt/OpenVAF](https://github.com/cdaunt/OpenVAF) @ `89a1f79` |
-| `libngspice` | SKY130 PDK card extraction only (no simulation) | Homebrew (apt in the container) |
+| `libngspice` | SKY130, GF180MCU and FreePDK45 card extraction | Homebrew (apt in the container) |
 | SKY130 PDK | CMOS transistors | volare (`~/.volare/sky130A`) |
 | `.venv-circulax` | circulax 0.2.7 + bosdi 0.1.11 + JAX (pins in `pyproject.toml`) | pip |
 

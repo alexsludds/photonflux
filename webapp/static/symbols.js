@@ -1008,6 +1008,17 @@ S.mod_driver = {
     <text x="16" y="22" style="font-size:7px">DRV</text>`,
 };
 
+S.rx_adc = {
+  w: 80, h: 50,
+  pins: { inp: [0, 25], out: [80, 25] },
+  label: [20, -6], pinLabels: true,
+  draw: () => `
+    <rect class="${EL} body-fill" x="12" y="4" width="56" height="42" rx="5"/>
+    <path class="${EL}" d="M0 25 h12 M68 25 h12 M20 36 h10 v-5 h10 v-5 h10 v-5 h10"
+      fill="none" stroke-width="1.3"/>
+    <text x="22" y="16" style="font-size:8px">ADC</text>`,
+};
+
 S.rx_ffe = {
   w: 80, h: 50,
   pins: { inp: [0, 25], out: [80, 25] },
@@ -1083,7 +1094,7 @@ const HEADLINE_PARAM = {
   photodiode: "R", apd: "M", vdc: "V", vpulse: "v2", vsin: "V", idc: "I",
   resistor: "R", capacitor: "C", inductor: "L", diode: "Is",
   nmos: "W", pmos: "W", opamp: "A", tia: "gain_ohm", ctle: "peaking_db",
-  rx_ffe: "n_taps", rx_dfe: "n_taps", ami_rx: "model",
+  rx_adc: "n_bits", rx_ffe: "n_taps", rx_dfe: "n_taps", ami_rx: "model",
   mod_driver: "peaking_db", pcb_link: "loss_db",
   channel: "loss_db", s2p_channel: "z0", fiber_cd: "length_km",
   fiber_nl: "gamma_per_W_km",

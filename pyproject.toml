@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "photonflux"
-version = "0.2.0"
+version = "0.2.1"
 description = "Differentiable photonic + analog co-simulation in Python: Verilog-A (OpenVAF/OSDI) photonics + SKY130 electronics in one JAX/circulax system"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -36,6 +36,9 @@ photonflux = "photonflux.cli:main"
 
 [tool.setuptools]
 packages = ["photonflux"]
+
+[tool.setuptools.package-data]
+photonflux = ["pdk_sources.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

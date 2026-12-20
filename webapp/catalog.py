@@ -12,7 +12,7 @@ models. Each entry declares:
            field<->re/im adapters around the Verilog-A core
 
 ``build_models()`` returns the models_map for ``circulax.compile_circuit``.
-Heavyweight imports (jax, circulax, photonflux) happen lazily inside it so
+Heavyweight imports (jax, circulax) happen lazily inside it so
 the catalog itself can be served instantly.
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from photonflux import toolchain
+from photonflux import pdks, toolchain
 
 # repo root (webapp/'s parent) — built-in Verilog-A sources live under models/
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1600,6 +1600,29 @@ CATALOG: dict[str, dict] = {
         ],
         "eq": "dfe",
     },
+    "rx_adc": {
+        "label": "Rx ADC",
+        "category": "Amplifiers & EQ",
+        "doc": "Baud-rate ADC in front of a DSP receiver. Drop it inline on "
+               "the receive path: during the transient it is an ideal unity "
+               "buffer, like the Rx FFE / DFE blocks. The Link BER report "
+               "takes one sample per UI of the selected \u201cBER vs\u201d "
+               "probe, adds noise_rms of white Gaussian noise (the front "
+               "end's integrated output noise, e.g. from a noise analysis) "
+               "and aperture jitter, and quantizes to n_bits (integer, 1–16) over vfs "
+               "(peak-to-peak, centred on the signal mean; samples beyond it "
+               "clip). vfs = 0 ranges the ADC on the second half of the record, "
+               "like a converged AGC. The Rx FFE / DFE blocks then equalize "
+               "the quantized samples.",
+        "ports": _ports("inp:e out:e"),
+        "params": [
+            _p("n_bits", 6, "", "Resolution (bits)"),
+            _p("vfs", 0.0, "V", "Full scale p-p (0 = auto)"),
+            _p("noise_rms", 0.0, "V", "Input noise (rms)"),
+            _p("jitter_rms", 0.0, "s", "Aperture jitter (rms)"),
+        ],
+        "eq": "adc",
+    },
     "ami_rx": {
         "label": "IBIS-AMI Rx",
         "category": "Amplifiers & EQ",
@@ -1839,6 +1862,31 @@ CATALOG: dict[str, dict] = {
 }
 
 
+def _pdk_fets():
+    labels = {"w": "Width", "l": "Length", "ng": "Gate fingers", "nfin": "Fins"}
+    for pdk in pdks.PDKS.values():
+        for name, device in pdk.devices.items():
+            if device.kind not in ("nfet", "pfet"):
+                continue
+            params = []
+            for key, default in device.geom.items():
+                unit = "um" if key in ("w", "l") else ""
+                params.append(_p(key + ("_um" if unit else ""), default, unit,
+                                 labels[key], rebuild=True))
+            yield f"{pdk.name}_{name}", {
+                "label": f"{pdk.title} {device.label}",
+                "category": f"{pdk.title} FETs",
+                "doc": f"{name} via OSDI. Corners: {', '.join(pdk.corners)}. "
+                       f"Install on the server with python -m photonflux pdk install {pdk.name}.",
+                "ports": _ports("d:e g:e s:e b:e"),
+                "params": params,
+                "pdk": pdk.name, "device": name, "kind": device.kind,
+            }
+
+
+CATALOG.update(_pdk_fets())
+
+
 def _sky130_fet_entry(device: str, label: str, doc: str,
                       w: float, l: float) -> dict:  # noqa: E741
     return {
@@ -1847,11 +1895,14 @@ def _sky130_fet_entry(device: str, label: str, doc: str,
         "doc": f"Real sky130_fd_pr__{device}, BSIM4.8 via OSDI — exact PDK "
                f"physics. {doc} Transient auto-switches to the fixed-step "
                "BDF2 solver. First use of a new geometry extracts + compiles "
-               "the model card (slow once, cached forever).",
+               "the model card (slow once, cached forever). `m` puts that "
+               "many identical devices in parallel (fractions allowed): it "
+               "needs no new card, so it is the width knob to optimize.",
         "ports": _ports("d:e g:e s:e b:e"),
         "params": [
             _p("w_um", w, "um", "Width", rebuild=True),
             _p("l_um", l, "um", "Length", rebuild=True),
+            _p("m", 1.0, "", "Parallel devices"),
         ],
         "sky130": {"kind": "fet", "device": device},
     }
@@ -2370,14 +2421,14 @@ def _mod_driver():
 
 
 def _rx_eq_buffer():
-    """Rx FFE / DFE placeholder: an ideal unity buffer.
+    """Rx ADC / FFE / DFE placeholder: an ideal unity buffer.
 
     The receive-side equalizers are *measurement-time* post-processing (see
     linkpost.py) rather than a filter in the transient solve, so the inline
     schematic block is electrically transparent: a high-impedance input
     (draws no current, does not load the channel) driving an output held at
-    the input voltage. ``n_taps``/``adapt_rate`` are read by the Link BER
-    report, not by this model — they are accepted here only because every
+    the input voltage. The Link BER report reads the block's settings.
+    They are accepted here only because every
     catalog param is passed through as a component setting.
     """
     from circulax.components.base_component import Signals, States, component
@@ -2388,6 +2439,10 @@ def _rx_eq_buffer():
         s: States,
         n_taps: float = 7.0,
         adapt_rate: float = 0.0,
+        n_bits: float = 6.0,
+        vfs: float = 0.0,
+        noise_rms: float = 0.0,
+        jitter_rms: float = 0.0,
     ) -> tuple[dict, dict]:
         vin = signals.inp.real
         return {
@@ -3532,6 +3587,7 @@ def _builtin_factories() -> dict[str, Any]:
         "mod_driver": _mod_driver,
         "rx_ffe": _rx_eq_buffer,
         "rx_dfe": _rx_eq_buffer,
+        "rx_adc": _rx_eq_buffer,
         "ami_rx": _rx_eq_buffer,
         "opt_f2p": _field_to_power,
         "opt_p2f": _power_to_field,
@@ -3543,7 +3599,7 @@ def build_models(sky130_geoms: dict[str, tuple[str, float, float, str]] | None =
                  waveforms: dict[str, tuple] | None = None,
                  noisy: dict[str, tuple] | None = None,
                  ltis: dict[str, dict] | None = None,
-                 needed=None) -> dict:
+                 needed=None, pdk_geoms: dict[str, dict] | None = None) -> dict:
     """models_map for compile_circuit.
 
     ``sky130_geoms`` maps a model key (e.g. ``"sky130_nfet:1x0.15@tt"``) to
@@ -3571,6 +3627,8 @@ def build_models(sky130_geoms: dict[str, tuple[str, float, float, str]] | None =
             models[key] = cx.va(USER_VA_DIR / f"{entry['user_va']}.va")
     for key, (device, w_um, l_um, corner) in (sky130_geoms or {}).items():
         models[key] = cx.sky130_fet(device, w=w_um, l=l_um, corner=corner)
+    for key, spec in (pdk_geoms or {}).items():
+        models[key] = pdks.fet(**spec)
     for key, (wt, wv) in (waveforms or {}).items():
         models[key] = _waveform_source(wt, wv)
     for key, (kind, bank, dt_n) in (noisy or {}).items():

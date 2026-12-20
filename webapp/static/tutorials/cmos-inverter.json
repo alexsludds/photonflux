@@ -1,6 +1,6 @@
 {
  "id": "cmos-inverter",
- "title": "The CMOS inverter, from the transfer curve up",
+ "title": "CMOS inverter transfer curve",
  "example": "26_cmos_inverter_vtc",
  "slides": [
   {

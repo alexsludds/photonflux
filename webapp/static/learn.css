@@ -400,3 +400,27 @@ body.present .ls-plot, body.present .ls-figure { max-width: 560px; }
 .le-draft span { font-size: 10.5px; color: var(--text-dim); }
 .learn-edit { float: right; color: var(--text-dim); padding: 0 3px; border-radius: 4px; font-weight: 400; }
 .learn-edit:hover { color: var(--text); background: var(--bg); }
+
+/* learn catalog: collapsible chapters with one-line lesson rows */
+#learn:not(:has(.ls-top)):not(:has(.le-top)) { padding-top: 8px; }
+.learn-chap { margin-bottom: 4px; border-radius: 7px; }
+.learn-chap > summary {
+  display: flex; align-items: center; gap: 8px; padding: 8px 6px; cursor: pointer;
+  font-weight: 600; font-size: 12.5px; list-style: none; border-radius: 7px;
+}
+.learn-chap > summary::-webkit-details-marker { display: none; }
+.learn-chap > summary::after { content: "▸"; margin-left: 4px; color: var(--text-dim); font-size: 10px; transition: transform .15s; }
+.learn-chap[open] > summary::after { transform: rotate(90deg); }
+.learn-chap > summary:hover { background: var(--panel2); }
+.learn-chap-n { margin-left: auto; color: var(--text-dim); font-weight: 400; font-size: 11px; }
+.learn-row {
+  display: flex; align-items: center; gap: 6px; width: 100%; margin: 0 0 3px; padding: 7px 10px 7px 22px;
+  background: none; border: 1px solid transparent; border-radius: 6px; color: var(--text);
+  font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.learn-row:hover { background: var(--panel2); border-color: var(--border); }
+.learn-row-t { flex: 1; }
+.learn-row .learn-done { margin-left: 0; }
+.learn-row .learn-edit { float: none; opacity: 0; }
+.learn-row:hover .learn-edit { opacity: 1; }
+.le-cat { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }

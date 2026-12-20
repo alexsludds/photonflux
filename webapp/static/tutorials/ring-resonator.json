@@ -1,6 +1,6 @@
 {
  "id": "ring-resonator",
- "title": "Ring resonators: a photonic tuning fork",
+ "title": "Ring resonators and coupling",
  "example": "32_ring_allpass_coupling",
  "slides": [
   {

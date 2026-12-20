@@ -709,8 +709,7 @@ function catalogHtml() {
   const groups = new Map();
   for (const e of ex) { if (!groups.has(e.group)) groups.set(e.group, []); groups.get(e.group).push(e); }
   return `
-  <div class="learn-track le-cat">
-    <div class="learn-track-h"><span class="learn-track-dot" style="background:var(--text-dim)"></span>Make your own</div>
+  <div class="le-cat">
     ${creating ? `<div class="le-new">
       <label class="le-f"><span>Lesson title</span><input id="le-new-title" placeholder="e.g. Why rings need heaters"></label>
       <label class="le-f"><span>Testbench</span><select id="le-new-src">

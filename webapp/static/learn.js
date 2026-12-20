@@ -152,48 +152,24 @@ function renderLearn() {
     return;
   }
   document.body.classList.remove("lesson-wide");
-  const resumeId = progress._last && INDEX.lessons?.[progress._last.id] ? progress._last : null;
-  let html = `
-    <div class="learn-hero">
-      <div class="learn-kicker">Learn</div>
-      <h2>Interactive lessons</h2>
-      <p>Each lesson opens a live testbench and walks through it: slides with the
-        physics, parts spotlit on the canvas, knobs that re-run the simulation,
-        the textbook formula plotted beside the result, and a design challenge
-        graded against your run.</p>
-    </div>`;
-  if (resumeId) {
-    const m = INDEX.lessons[resumeId.id];
-    html += `<button type="button" class="learn-resume" data-lesson="${escapeHtml(resumeId.id)}">
-      <span class="learn-resume-k">Continue</span>
-      <span class="learn-resume-t">${escapeHtml(m.title)}</span>
-      <span class="learn-resume-s">slide ${resumeId.slide + 1}</span></button>`;
-  }
+  // chapters start collapsed; which ones are open is remembered
+  const open = new Set(progress._open || []);
+  let html = "";
   for (const tr of INDEX.tracks || []) {
-    html += `<div class="learn-track"><div class="learn-track-h">
-      <span class="learn-track-dot" style="background:${escapeHtml(tr.color || "var(--accent)")}"></span>
-      ${escapeHtml(tr.title)}</div>
-      ${tr.blurb ? `<div class="learn-track-b">${escapeHtml(tr.blurb)}</div>` : ""}`;
+    html += `<details class="learn-chap" data-chap="${escapeHtml(tr.id || tr.title)}" ${open.has(tr.id || tr.title) ? "open" : ""}>
+      <summary><span class="learn-track-dot" style="background:${escapeHtml(tr.color || "var(--accent)")}"></span>
+      ${escapeHtml(tr.title)}<span class="learn-chap-n">${tr.lessons.length}</span></summary>`;
     for (const id of tr.lessons) {
       const m = INDEX.lessons[id];
       if (!m) continue;
-      const p = progress[id];
-      const n = m.slides || 0;
-      const seen = p ? new Set(p.seen).size : 0;
-      const pct = n ? Math.min(100, Math.round(100 * seen / n)) : 0;
-      html += `<button type="button" class="learn-card${p?.done ? " done" : ""}" data-lesson="${escapeHtml(id)}">
-        <div class="learn-card-t">${escapeHtml(m.title)}${canSave
-          ? `<span class="learn-edit" data-edit="${escapeHtml(id)}" title="Edit this lesson">&#9998;</span>` : ""}</div>
-        <div class="learn-card-s">${escapeHtml(m.summary || "")}</div>
-        <div class="learn-card-m">
-          <span class="chip chip-${escapeHtml(m.level || "intro")}">${escapeHtml(m.level || "intro")}</span>
-          <span>${m.minutes || "?"} min</span><span>${n} slides</span>
-          ${p?.done ? `<span class="learn-done">&#10003; done</span>` : ""}
-        </div>
-        <div class="learn-bar"><span style="width:${p?.done ? 100 : pct}%"></span></div>
+      const done = progress[id]?.done;
+      html += `<button type="button" class="learn-row${done ? " done" : ""}" data-lesson="${escapeHtml(id)}">
+        <span class="learn-row-t">${escapeHtml(m.title)}</span>
+        ${done ? `<span class="learn-done" title="Completed">&#10003;</span>` : ""}
+        ${canSave ? `<span class="learn-edit" data-edit="${escapeHtml(id)}" title="Edit this lesson">&#9998;</span>` : ""}
       </button>`;
     }
-    html += `</div>`;
+    html += `</details>`;
   }
   html += window.pfEditor ? window.pfEditor.catalogHtml() : "";
   pane.innerHTML = html;
@@ -202,6 +178,12 @@ function renderLearn() {
       if (ev.target.closest("[data-edit]")) return;
       startLesson(b.dataset.lesson);
     }));
+  pane.querySelectorAll("details.learn-chap").forEach((d) => d.addEventListener("toggle", () => {
+    const set = new Set(progress._open || []);
+    if (d.open) set.add(d.dataset.chap); else set.delete(d.dataset.chap);
+    progress._open = [...set];
+    saveProgress();
+  }));
   window.pfEditor?.wireCatalog(pane);
 }
 

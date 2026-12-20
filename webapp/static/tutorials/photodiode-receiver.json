@@ -1,6 +1,6 @@
 {
  "id": "photodiode-receiver",
- "title": "From photons to volts: the optical receiver",
+ "title": "Photodiode and TIA receiver",
  "example": "01_photodiode_tia",
  "slides": [
   {

@@ -2,66 +2,63 @@
  "tracks": [
   {
    "id": "photonics",
-   "title": "Photonics foundations",
+   "title": "Chapter 1. Photonics",
    "color": "#fbbf24",
-   "blurb": "Passive building blocks: how light behaves in waveguides, couplers and resonators.",
    "lessons": [
     "ring-resonator"
    ]
   },
   {
-   "id": "links",
-   "title": "Optical links",
-   "color": "#6ecbf5",
-   "blurb": "Transmitter to receiver: modulation, detection and signal quality.",
+   "id": "electronics",
+   "title": "Chapter 2. Electronics",
+   "color": "#f472d0",
    "lessons": [
-    "photodiode-receiver",
-    "eye-diagram"
+    "cmos-inverter"
    ]
   },
   {
-   "id": "electronics",
-   "title": "Electronics primer",
-   "color": "#f472d0",
-   "blurb": "The transistor circuits that drive and read the photonics.",
+   "id": "communications",
+   "title": "Chapter 3. Communications",
+   "color": "#6ecbf5",
    "lessons": [
-    "cmos-inverter"
+    "photodiode-receiver",
+    "eye-diagram"
    ]
   }
  ],
  "lessons": {
   "ring-resonator": {
-   "title": "Ring resonators: a photonic tuning fork",
+   "title": "Ring resonators and coupling",
    "example": "32_ring_allpass_coupling",
    "slides": 7,
-   "track": "Photonics foundations",
+   "track": "Chapter 1. Photonics",
    "level": "intro",
    "minutes": 12,
    "summary": "Resonance, FSR and critical coupling, with a knob on the coupler and the textbook curve beside the simulation."
   },
   "eye-diagram": {
-   "title": "Anatomy of an eye diagram",
+   "title": "Reading an eye diagram",
    "example": "10_prbs_mzm_eye",
    "slides": 7,
-   "track": "Optical links",
+   "track": "Chapter 3. Communications",
    "level": "core",
    "minutes": 15,
    "summary": "MZM bias, extinction ratio and jitter, read off a live eye. Rescue a drifted modulator."
   },
   "photodiode-receiver": {
-   "title": "From photons to volts: the optical receiver",
+   "title": "Photodiode and TIA receiver",
    "example": "01_photodiode_tia",
    "slides": 6,
-   "track": "Optical links",
+   "track": "Chapter 3. Communications",
    "level": "intro",
    "minutes": 10,
    "summary": "Responsivity, link budgets and why receivers use a TIA. Then size one to hit a target level."
   },
   "cmos-inverter": {
-   "title": "The CMOS inverter, from the transfer curve up",
+   "title": "CMOS inverter transfer curve",
    "example": "26_cmos_inverter_vtc",
    "slides": 5,
-   "track": "Electronics primer",
+   "track": "Chapter 2. Electronics",
    "level": "intro",
    "minutes": 10,
    "summary": "Read a VTC, derive the switching threshold, and size a PMOS to trip at 1.40 V."

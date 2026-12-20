@@ -1,0 +1,149 @@
+{
+ "id": "cmos-inverter",
+ "title": "The CMOS inverter, from the transfer curve up",
+ "example": "26_cmos_inverter_vtc",
+ "slides": [
+  {
+   "title": "Two switches, one output",
+   "focus": {
+    "MP": "PMOS pull-up",
+    "MN": "NMOS pull-down",
+    "VIN": "input, swept 0 → 3.3 V",
+    "VDD": "3.3 V supply"
+   },
+   "body": "\nThe CMOS inverter is the atom of digital logic: a PMOS to pull the output up, an NMOS to pull it down, with their gates tied together. Low in gives high out, high in gives low out, and in either steady state almost no current flows.\n\nThe testbench sweeps the input and overlays three PMOS widths. Run it.",
+   "actions": [
+    {
+     "label": "▶ Run",
+     "run": true,
+     "tab": "plots"
+    }
+   ]
+  },
+  {
+   "title": "Reading the transfer curve",
+   "body": "\nWalk along the VTC from left to right:\n\n1. $V_\\text{in} < V_{tn}$: NMOS off, PMOS on, so the output sits at $V_{DD}$.\n2. The NMOS turns on and starts fighting the PMOS, and the output begins to fall.\n3. **The steep middle**: both devices are on, and a small input change swings the output a lot. This is where the gain is.\n4. $V_\\text{in} > V_{DD} + V_{tp}$: PMOS off, so the output sits at 0.",
+   "quiz": {
+    "kind": "Check",
+    "q": "At the switching threshold $V_M$ (where $V_\\text{out} = V_\\text{in}$), the two transistors are...",
+    "options": [
+     "both in saturation",
+     "both in the linear (triode) region",
+     "one off, one on"
+    ],
+    "answer": 0,
+    "explain": "At $V_M$ both are saturated, so each acts as a current source with high output resistance. That is why the gain peaks there."
+   }
+  },
+  {
+   "title": "Balancing the inverter",
+   "enter": {
+    "analysis": {
+     "mode": "dcsweep",
+     "instance": "VIN",
+     "param": "V",
+     "start": 0,
+     "stop": 3.3,
+     "points": 331
+    }
+   },
+   "focus": {
+    "MP": "drag its width"
+   },
+   "body": "\nIn saturation, setting the NMOS current equal to the PMOS current gives the switching threshold:\n\n$$V_M = \\frac{V_{DD} + V_{tp} + V_{tn}\\,r}{1 + r}, \\qquad r = \\sqrt{\\frac{k_n}{k_p}},\\ \\ k = K_p\\frac{W}{L}$$\n\nHoles are slower than electrons ($K_{p,p} = K_{p,n}/2$ here), so the PMOS needs **twice the width** to balance. At $W_p = 20\\ \\mu$m, $V_M = V_{DD}/2$.",
+   "plot": {
+    "x": [
+     2,
+     60
+    ],
+    "vars": {
+     "kn": "MN.Kp * MN.W / MN.L"
+    },
+    "expr": "(VDD.V + MP.Vth + MN.Vth*sqrt(kn/(MP.Kp*x*1e-6/MP.L))) / (1 + sqrt(kn/(MP.Kp*x*1e-6/MP.L)))",
+    "marker": "MP.W * 1e6",
+    "hline": 1.65,
+    "xlabel": "PMOS width W_p [µm]",
+    "ylabel": "V_M [V]",
+    "caption": "square-law $V_M$ vs PMOS width; dashed line is $V_{DD}/2$"
+   },
+   "knobs": [
+    {
+     "label": "PMOS width",
+     "param": "MP.W",
+     "min": 2,
+     "max": 60,
+     "step": 0.25,
+     "scale": 1e-06,
+     "unit": "µm",
+     "digits": 2
+    }
+   ]
+  },
+  {
+   "title": "Challenge: a low-threshold inverter",
+   "enter": {
+    "analysis": {
+     "mode": "dcsweep",
+     "instance": "VIN",
+     "param": "V",
+     "start": 0,
+     "stop": 3.3,
+     "points": 331
+    },
+    "set": {
+     "MP.W": 2e-05
+    }
+   },
+   "body": "\nA level shifter needs an inverter that trips **early**, at $V_M = 1.40$ V, to catch a weak '1' from another supply domain. Size the PMOS. Use the formula first, then check it with the circuit.",
+   "plot": {
+    "x": [
+     2,
+     60
+    ],
+    "vars": {
+     "kn": "MN.Kp * MN.W / MN.L"
+    },
+    "expr": "(VDD.V + MP.Vth + MN.Vth*sqrt(kn/(MP.Kp*x*1e-6/MP.L))) / (1 + sqrt(kn/(MP.Kp*x*1e-6/MP.L)))",
+    "marker": "MP.W * 1e6",
+    "hline": 1.4,
+    "xlabel": "PMOS width W_p [µm]",
+    "ylabel": "V_M [V]",
+    "caption": "target $V_M$ = 1.40 V (dashed)"
+   },
+   "knobs": [
+    {
+     "label": "PMOS width",
+     "param": "MP.W",
+     "min": 2,
+     "max": 60,
+     "step": 0.25,
+     "scale": 1e-06,
+     "unit": "µm",
+     "digits": 2
+    }
+   ],
+   "check": {
+    "text": "Make `vout` cross $V_{DD}/2 = 1.65$ V at an input of **1.40 ± 0.03 V**.",
+    "probe": "vout",
+    "stat": "xcross",
+    "level": 1.65,
+    "op": "within",
+    "value": 1.4,
+    "tol": 0.03,
+    "unit": "V",
+    "hint": "Solve $1.4 = (2.3 + r)/(1 + r)$ for $r$, then $k_p = k_n/r^2$.",
+    "success": "Around 4 µm. A weaker PMOS lets the NMOS win sooner. The cost is a slower rising edge, since the PMOS now has less current to charge the load."
+   }
+  },
+  {
+   "title": "What you've got",
+   "body": "\n- The VTC has two flat rails and a steep, high-gain middle where both devices are saturated.\n- $V_M$ follows the strength ratio $k_n/k_p$, and the hole/electron mobility gap means a balanced inverter needs a wider PMOS.\n- Skewing $V_M$ trades noise margin on one side for speed or level-shifting.\n\n### Where next\n- **Ring oscillator** (Library 29): an odd number of these in a loop.\n- **Schmitt trigger** (31): hysteresis with two thresholds.\n- **SR latch** (28): two inverters (as NAND/NOR) holding a bit.",
+   "actions": [
+    {
+     "label": "Reset the testbench",
+     "reset": true
+    }
+   ]
+  }
+ ]
+}

@@ -58,6 +58,7 @@ def _tdecq_report(t, values, pattern: dict, ui: float, cfg: dict,
     """
     try:
         from photonflux import tdec
+        from photonflux.ref_equalizer import common_family
     except ImportError as exc:
         log.append(f"link report: TDECQ needs stateye ({exc})")
         return None
@@ -84,12 +85,8 @@ def _tdecq_report(t, values, pattern: dict, ui: float, cfg: dict,
                    f"({type(exc).__name__}: {exc})")
         return None
 
-    def pick(m):
-        v = m.get("tdecq_outer", np.nan)
-        return (float(v), "outer") if np.isfinite(v) else \
-            (float(m.get("tdecq_xp", np.nan)), "xp")
-
-    (v_eq, fam), (v_raw, _) = pick(eq), pick(raw)
+    fam = common_family(raw, eq)
+    v_eq, v_raw = (float(m.get(f"tdecq_{fam}", np.nan)) for m in (eq, raw))
     if not np.isfinite(v_eq):
         log.append("link report: TDECQ undefined (eye closed)")
         return None
@@ -97,12 +94,15 @@ def _tdecq_report(t, values, pattern: dict, ui: float, cfg: dict,
     log.append(f"link report: TDECQ {v_eq:.3f} dB with the {ref['standard']} "
                f"reference equalizer ({len(eq['ffe_taps'])}-tap FFE"
                + (f" + DFE b {b[0]:.3f}" if b else "")
-               + f", C_eq {eq['ceq']:.3f}), {v_raw:.3f} dB unequalized"
+               + f", C_eq {eq['ceq']:.3f}), "
+               + (f"{v_raw:.3f} dB unequalized" if np.isfinite(v_raw)
+                  else "unequalized eye closed")
                + ("" if fam == "outer" else
                   "; OMA_outer needs runs of 7 threes and 6 zeros (set the "
                   "PRBS source's sequence to prbs+oma), so this is TDECQ on "
                   "the crossing-point OMA"))
-    return {"tdecq_db": v_eq, "tdecq_raw_db": v_raw, "family": fam,
+    return {"tdecq_db": v_eq, "tdecq_raw_db": v_raw if np.isfinite(v_raw) else None,
+            "family": fam,
             "s_noise_mw": s_noise, "ser": kw["ser"],
             "ceq": eq["ceq"], "ffe_taps": eq["ffe_taps"], "dfe_b": b,
             "standard": ref["standard"],

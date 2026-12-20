@@ -11,29 +11,21 @@ from real Verilog-A:
   ``cx.sky130_fet("nfet_01v8", w=1.0, l=0.15)``
       a real SKY130 PDK transistor. The volare model card is resolved by
       ngspice itself (``.lib`` + bin selection + `{expression}` evaluation via
-      ``showmod``). Two backends:
-
-      * ``backend="osdi"`` (default): the BSIM4.8 Verilog-A compiled to an
-        OSDI binary by the cdaunt openvaf fork (``bin/openvaf-ir``) and
-        evaluated natively inside circulax's Newton loop — the same physics
-        ngspice would run, exact to the card. Not differentiable through the
-        FET's own parameters (the photonics still are).
-      * ``backend="jax"`` (experimental): pure-JAX lowering via bosdi. Fully
-        differentiable, but bosdi 0.1.5's optimized-MIR ingestion miscompiles
-        BSIM4's nested conditionals (its docs say as much): the nfet is a few
-        % off in strong inversion with a broken subthreshold region, and the
-        pfet is unusable. Kept for when the fixed ingestion path ships.
+      ``showmod``); the BSIM4.8 Verilog-A is compiled to an OSDI binary by the
+      cdaunt openvaf fork (``bin/openvaf-ir``) and evaluated natively inside
+      circulax's Newton loop: the same physics ngspice would run, exact to the
+      card. Not differentiable through the FET's own parameters (the photonics
+      still are).
 
 Everything is content-hash cached under ``models/__jax__/``.
 
 Physics note: ngspice solves sky130 with its builtin BSIM4v5 (the cards say
 ``version=4.5``); this bridge feeds the same card to a BSIM4.8 implementation,
-so small version-skew differences vs ngspice-with-sky130 are expected even on
-the osdi backend. The unit tests pin the agreement envelope.
+so small version-skew differences vs ngspice-with-sky130 are expected. The
+unit tests pin the agreement envelope.
 """
 from __future__ import annotations
 
-import ast
 import hashlib
 import json
 import re
@@ -51,20 +43,6 @@ __all__ = ["va", "sky130_fet", "sky130_card", "cw_laser", "mzm", "attenuator",
 
 CACHE_DIR = toolchain.MODELS_DIR / "__jax__"
 BSIM4_VA = toolchain.REPO / "vendor" / "BSIM4" / "bsim4.va"
-
-# The cogenda BSIM4.8 VA marks "parameter not given" with the in-band sentinel
-# -12345789 and resolves defaults at runtime (model-setup mutates the param).
-# bosdi lowers openvaf's *split* functions, and later functions re-read the raw
-# parameter input, so a baked sentinel leaks into live arithmetic (0**-1.3 ->
-# inf). Never bake sentinels: parameters the card doesn't give are baked with
-# ngspice's own resolved BSIM4 defaults (a bare level=54 model, read back with
-# showmod), which is the same default resolution the C code applies.
-# Instance (geometry) parameters that stay runtime-settable on the component.
-# "as" is missing on purpose: it is a Python keyword, so it must be baked
-# static (bosdi's emitter would otherwise produce invalid Python). "nrd"/"nrs"
-# are baked too: with rdsmod=0 the d/di and s/si nodes are collapsed (exactly
-# like ngspice), which shorts the rsh*nrd sheet resistors those params feed.
-_SKY130_RUNTIME = ("w", "l", "nf", "ad", "pd", "ps", "sa", "sb", "sd", "delvto")
 
 
 # ---------------------------------------------------------------------------
@@ -107,14 +85,7 @@ def va(
         src = flat
     _check_va_support(src)
     cls = class_name or _camel(src.stem)
-    module = _lower_cached(
-        va_path=src,
-        class_name=cls,
-        static_params=static_params or {},
-        differentiable_params=differentiable_params,
-        allow_analog_in_cond=False,
-    )
-    return module[cls]
+    return _lower_cached(src, cls, static_params or {}, differentiable_params)
 
 
 # ---------------------------------------------------------------------------
@@ -699,29 +670,12 @@ Vg g 0 0
     )
 
 
-def _bsim4_defaults() -> dict[str, float]:
-    """ngspice's resolved defaults for a bare BSIM4 (level=54) model."""
-    return _showmod_card(
-        """.title bare bsim4 defaults
-.model mdef nmos level=54 version=4.8
-M1 d g 0 0 mdef w=1u l=0.15u
-Vd d 0 0
-Vg g 0 0
-.end
-""",
-        "m1",
-        "bsim4_defaults.json",
-    )
-
-
 def sky130_fet(
     device: str,
     *,
     w: float,
     l: float,  # noqa: E741
     corner: str = "tt",
-    backend: str = "osdi",
-    differentiable_params: tuple[str, ...] | None = (),
 ):
     """A real SKY130 transistor for circulax (cached).
 
@@ -732,66 +686,47 @@ def sky130_fet(
     SKY130 process corner (``tt``/``ss``/``ff``/``sf``/``fs``, see
     :mod:`photonflux.corners`); each corner is its own card and descriptor.
 
-    ``backend="osdi"`` (default) returns an ``OsdiModelDescriptor`` — exact
-    BSIM4.8 physics evaluated natively; pass it in ``models_map`` like any
-    component. ``backend="jax"`` returns an experimental pure-JAX component
-    class (see module docstring for its accuracy caveats);
-    ``differentiable_params`` applies only there.
+    Returns an ``OsdiModelDescriptor`` — exact BSIM4.8 physics evaluated
+    natively; pass it in ``models_map`` like any component.
     """
+    from bosdi.circulax.osdi_component import osdi_component
+
     if not BSIM4_VA.exists():
         raise FileNotFoundError(
             f"{BSIM4_VA} not found — the BSIM4.8 Verilog-A source (cogenda "
             "VA-BSIM48 port) is vendored under vendor/BSIM4/"
         )
     card = sky130_card(device, w=w, l=l, corner=corner)
-    if backend == "osdi":
-        return _sky130_fet_osdi(device, card, w=w, l=l)
-    if backend != "jax":
-        raise ValueError(f"backend must be 'osdi' or 'jax', got {backend!r}")
-    defaults = _bsim4_defaults()
+    osdi_path = _bsim4_osdi()
+    cache_key = f"{device}|{osdi_path}|{w:.6g}|{l:.6g}|{_hash(json.dumps(card, sort_keys=True))}"
+    if cache_key in _OSDI_DESCRIPTORS:
+        return _OSDI_DESCRIPTORS[cache_key]
 
-    static: dict[str, float] = {}
-    missing: list[str] = []
-    for name in _bsim4_param_names():
-        # harness params (_temperature, _ckt_gmin, _mfactor, _min) and `off`
-        # are solver-owned runtime inputs, never model-card values
-        if name in _SKY130_RUNTIME or name.startswith("_") or name == "off":
-            continue
-        if name in card:
-            static[name] = card[name]
-        elif name in ("as", "nrd", "nrs"):
-            static[name] = 0.0  # sky130 subckt defaults (see _SKY130_RUNTIME)
-        elif name == "type":
-            static[name] = -1.0 if device.startswith("p") else 1.0
-        elif name in defaults:
-            static[name] = defaults[name]
-        else:
-            missing.append(name)
-    if missing:
-        import warnings
+    params: dict[str, float] = {
+        "$mfactor": 1.0,  # one device in parallel
+        "type": -1.0 if device.startswith("p") else 1.0,
+        "w": w * 1e-6,
+        "l": l * 1e-6,
+        "nf": 1.0,
+        "_ckt_gmin": 1e-12,
+    }
+    params.update(dict.fromkeys(
+        ("ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd", "delvto"), 0.0
+    ))
+    # card values win; anything not given stays "not given" inside OSDI, which
+    # runs the VA's own default resolution (exactly like ngspice's model setup)
+    params.update({k: v for k, v in card.items() if not k.endswith("_max")})
 
-        warnings.warn(
-            f"sky130_fet({device}): {len(missing)} BSIM4 VA params have no "
-            f"card value and no ngspice default, baked as 0.0: {missing}",
-            stacklevel=2,
-        )
-        static.update(dict.fromkeys(missing, 0.0))
+    desc = osdi_component(osdi_path=str(osdi_path), ports=("d", "g", "s", "b"))
+    # ngspice reports some card entries the VA does not declare
+    known = {n.lower() for n in desc.param_names}
+    desc.default_params = desc.make_instance(
+        {k: v for k, v in params.items() if k.lower() in known})
+    _OSDI_DESCRIPTORS[cache_key] = desc
+    return desc
 
-    # runtime defaults: requested geometry in meters, sky130 subckt zeros
-    runtime_defaults = {p: 0.0 for p in _SKY130_RUNTIME}
-    runtime_defaults.update({"w": w * 1e-6, "l": l * 1e-6, "nf": 1.0})
 
-    cls = f"SKY130_{device}_{corner}".upper()
-    module = _lower_cached(
-        va_path=BSIM4_VA,
-        class_name=cls,
-        static_params=static,
-        differentiable_params=differentiable_params,
-        allow_analog_in_cond=True,
-        runtime_defaults=runtime_defaults,
-        collapse_pairs=_bsim4_collapse_pairs(static),
-    )
-    return module[cls]
+_OSDI_DESCRIPTORS: dict[str, Any] = {}
 
 
 def openvaf_ir_path() -> Path:
@@ -802,20 +737,24 @@ def openvaf_ir_path() -> Path:
     return toolchain.openvaf_ir_path()
 
 
-def _bsim4_osdi() -> Path:
-    """Compile bsim4.va to OSDI with the fork binary (content-hash cached)."""
-    import subprocess
-
-    binary = openvaf_ir_path()
+def _require_openvaf(binary: Path) -> Path:
     if not binary.exists():
         raise FileNotFoundError(
-            f"{binary} not found — the SKY130 FET path needs the cdaunt "
-            "openvaf fork (github.com/cdaunt/OpenVAF). Build "
-            "and install it in one step:\n"
+            f"{binary} not found — Verilog-A models and SKY130 FETs need the "
+            "cdaunt openvaf fork (github.com/cdaunt/OpenVAF). Build and "
+            "install it in one step:\n"
             "    scripts/build-openvaf.sh\n"
             "then check the toolchain with `python -m photonflux doctor`. To "
             "use a binary elsewhere, set PHOTONFLUX_OPENVAF_IR to its path."
         )
+    return binary
+
+
+def _bsim4_osdi() -> Path:
+    """Compile bsim4.va to OSDI with the fork binary (content-hash cached)."""
+    import subprocess
+
+    binary = _require_openvaf(openvaf_ir_path())
     key = _hash(BSIM4_VA.read_text(), str(binary.stat().st_mtime_ns))
     out = CACHE_DIR / f"bsim4_{key}.osdi"
     if not out.exists():
@@ -830,75 +769,6 @@ def _bsim4_osdi() -> Path:
                 f"{proc.stdout[-2000:]}{proc.stderr[-2000:]}"
             )
     return out
-
-
-_OSDI_DESCRIPTORS: dict[str, Any] = {}
-
-
-def _sky130_fet_osdi(device: str, card: dict[str, float], *, w: float, l: float):  # noqa: E741
-    """OSDI-backed SKY130 FET: exact BSIM4.8, evaluated natively in circulax."""
-    from bosdi.circulax.osdi_component import osdi_component
-
-    osdi_path = _bsim4_osdi()
-    cache_key = f"{device}|{osdi_path}|{w:.6g}|{l:.6g}|{_hash(json.dumps(card, sort_keys=True))}"
-    if cache_key in _OSDI_DESCRIPTORS:
-        return _OSDI_DESCRIPTORS[cache_key]
-
-    params: dict[str, float] = {
-        "$mfactor": 1.0,  # make_instance defaults it to 0.0 -> all currents scale to 0
-        "type": -1.0 if device.startswith("p") else 1.0,
-        "w": w * 1e-6,
-        "l": l * 1e-6,
-        "nf": 1.0,
-        "_ckt_gmin": 1e-12,
-    }
-    params.update(dict.fromkeys(
-        ("ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd", "delvto"), 0.0
-    ))
-    # card values win; anything not given stays NaN-defaulted inside OSDI,
-    # which runs the VA's own $param_given default resolution (exactly like
-    # ngspice's model setup)
-    params.update({k: v for k, v in card.items() if not k.endswith("_max")})
-
-    desc = osdi_component(
-        osdi_path=str(osdi_path),
-        ports=("d", "g", "s", "b"),
-        default_params={},
-    )
-    # osdi_component zero-fills parameters we don't name, but 0.0 means
-    # "given as zero". NaN is the OSDI runtime's "not given" marker — it runs
-    # the VA's own $param_given default resolution, exactly like ngspice —
-    # so build the full vector ourselves: NaN everywhere, card values on top.
-    full = dict.fromkeys(desc.param_names, float("nan"))
-    for k, v in params.items():
-        idx = desc._name_to_idx.get(k.lower())
-        if idx is not None:
-            full[desc.param_names[idx]] = v
-    desc.default_params = full
-    _OSDI_DESCRIPTORS[cache_key] = desc
-    return desc
-
-
-def _bsim4_collapse_pairs(static: dict[str, float]) -> frozenset[frozenset[str]]:
-    """Which internal-node collapses are live under the card's mode flags.
-
-    OpenVAF emits a CollapseHint for every conditional ``V(a,b) <+ 0`` in the
-    VA; whether it fires depends on the resistance-mode flags, which ngspice
-    evaluates at setup (rdsmod=0 merges d/di and s/si, rgatemod=0 merges
-    g/gm/gi, rbodymod=0 merges the substrate network into b). bosdi 0.1.5
-    applies *all* hints unconditionally, which with rbodymod=1 would short the
-    live substrate network — so we filter the hints to the ones ngspice would
-    actually apply for this card.
-    """
-    pairs: set[frozenset[str]] = set()
-    if static.get("rdsmod", 0.0) == 0.0:
-        pairs |= {frozenset(("d", "di")), frozenset(("s", "si"))}
-    if static.get("rgatemod", 0.0) == 0.0:
-        pairs |= {frozenset(("g", "gm")), frozenset(("gm", "gi"))}
-    if static.get("rbodymod", 0.0) == 0.0:
-        pairs |= {frozenset(("sbulk", "b")), frozenset(("b", "bi")),
-                  frozenset(("b", "dbulk"))}
-    return frozenset(pairs)
 
 
 # ---------------------------------------------------------------------------
@@ -917,72 +787,6 @@ def _hash(*parts: str) -> str:
     return h.hexdigest()[:16]
 
 
-def _bosdi_openvaf() -> Path | None:
-    """The OpenVAF binary bosdi's VA front end runs: $OPENVAF_IR, else our
-    bin/openvaf-ir (the cdaunt fork whose --dump-json bosdi targets), else
-    bosdi's own fallback, openvaf-r on PATH."""
-    import os
-    import shutil
-
-    if os.environ.get("OPENVAF_IR"):
-        return Path(os.environ["OPENVAF_IR"])
-    if openvaf_ir_path().exists():
-        return openvaf_ir_path()
-    found = shutil.which("openvaf-r")
-    return Path(found) if found else None
-
-
-def _compile_va(va_path: Path, **kwargs: Any) -> Any:
-    """bosdi's VA front end. Since 0.1.7 it shells out to an OpenVAF binary
-    (no more openvaf-py binding), found via $OPENVAF_IR."""
-    import os
-
-    from bosdi.va import compile_va
-
-    binary = _bosdi_openvaf()
-    if binary is None:
-        raise FileNotFoundError(
-            f"{openvaf_ir_path()} not found — bosdi lowers Verilog-A with the "
-            "cdaunt openvaf fork. Build and install it in one step:\n"
-            "    scripts/build-openvaf.sh\n"
-            "or set PHOTONFLUX_OPENVAF_IR (or OPENVAF_IR) to its path."
-        )
-    os.environ.setdefault("OPENVAF_IR", str(binary))
-    return compile_va(str(va_path), **kwargs)
-
-
-def _bsim4_param_names() -> frozenset[str]:
-    """All BSIM4 VA parameter names, from a cached bare lowering."""
-    cache = CACHE_DIR / f"bsim4_params_{_hash(BSIM4_VA.read_text())}.json"
-    if cache.exists():
-        return frozenset(json.loads(cache.read_text()))
-    from bosdi.va import lower
-
-    dump = _compile_va(BSIM4_VA, allow_analog_in_cond=True)
-    dev = lower(dump.modules[0], class_name="Probe")
-    names = sorted({p[0] for p in dev.params})
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(names))
-    return frozenset(names)
-
-
-class _FilteredCollapseRe:
-    """Drop-in for bosdi's collapse-decl regex that hides filtered-out pairs.
-
-    ``_collapse_trivial_nodes`` only calls ``.search`` on it; returning None
-    for a disallowed pair makes bosdi treat that CollapseHint as absent.
-    """
-
-    def __init__(self, orig: Any, allowed: frozenset[frozenset[str]]):
-        self._orig, self._allowed = orig, allowed
-
-    def search(self, raw: str):
-        m = self._orig.search(raw)
-        if m is not None and frozenset(m.groups()) not in self._allowed:
-            return None
-        return m
-
-
 _CODE_LINE_RE = re.compile(r"^\s*//.*$", re.M)
 
 
@@ -991,8 +795,7 @@ def _check_va_support(src: Path) -> None:
 
     * ``absdelay()`` needs solver-side signal history that neither the bosdi
       lowering nor circulax's integrators provide — without this check it
-      dies much later inside the emitted-source repair with a cryptic
-      branch-alias error. Model transport delay as poles (mzm_tw's walk-off
+      dies much later with a cryptic lowering error. Model transport delay as poles (mzm_tw's walk-off
       pole) or use the webapp's vector-fitted LTI blocks (channel/fiber_cd),
       which realise delay-like responses with state-space poles.
     * ``white_noise()``/``flicker_noise()`` parse, but openvaf's MIR keeps
@@ -1030,7 +833,7 @@ _VA_PARAM_RE = re.compile(
 def _va_literal_defaults(va_text: str) -> dict[str, float]:
     """``(local)parameter real NAME = <literal>`` defaults, suffixes resolved.
 
-    bosdi 0.1.5's ``parse_va_defaults`` misses two legal VA spellings — it
+    bosdi's ``parse_va_defaults`` misses two legal VA spellings — it
     drops ``localparam`` declarations entirely and reads scale-suffixed
     literals (``2n``, ``50p``, ``4m``) as 0.0. Either way the emitted
     component bakes a silent zero: a localparam can never be overridden at
@@ -1047,31 +850,18 @@ def _va_literal_defaults(va_text: str) -> dict[str, float]:
 
 
 def _lower_cached(
-    *,
     va_path: Path,
     class_name: str,
     static_params: dict[str, float],
     differentiable_params: tuple[str, ...] | None,
-    allow_analog_in_cond: bool,
-    runtime_defaults: dict[str, float] | None = None,
-    collapse_pairs: frozenset[frozenset[str]] | None = None,
-) -> dict[str, Any]:
+) -> Any:
     """bosdi compile+lower+emit with an on-disk source cache; returns the
-    exec'd module namespace. ``collapse_pairs`` enables node collapse
-    restricted to the given node pairs (None disables collapse entirely).
+    component class."""
+    import os
+    from importlib.metadata import version
 
-    NB the cache key covers the VA text and lowering inputs but NOT this
-    module's emitted-source repairs (_fix_branch_aliases/_harden_emitted):
-    after changing repair logic, delete the affected models/__jax__/*.py."""
-    from importlib.metadata import PackageNotFoundError, version
-
-    try:
-        bosdi_version = version("bosdi")  # bosdi has no __version__
-    except PackageNotFoundError:  # a source tree on sys.path
-        bosdi_version = "?"
-    # the front end's MIR shapes the emitted code too; key on the binary like
-    # _bsim4_osdi does, so rebuilding openvaf-ir invalidates the cache
-    binary = _bosdi_openvaf()
+    # bosdi's front end runs $OPENVAF_IR; point it at ours unless the user did
+    binary = Path(os.environ.setdefault("OPENVAF_IR", str(openvaf_ir_path())))
     va_text = va_path.read_text()
     literal_defaults = _va_literal_defaults(va_text)
     key = _hash(
@@ -1079,375 +869,98 @@ def _lower_cached(
         class_name,
         json.dumps(static_params, sort_keys=True),
         repr(differentiable_params),
-        json.dumps(runtime_defaults or {}, sort_keys=True),
         json.dumps(literal_defaults, sort_keys=True),
-        repr(sorted(sorted(p) for p in collapse_pairs) if collapse_pairs else None),
-        bosdi_version,
-        str(binary.stat().st_mtime_ns) if binary and binary.exists() else "",
+        version("bosdi"),
+        # the front end's MIR shapes the emitted code too
+        str(binary.stat().st_mtime_ns) if binary.exists() else "",
     )
     cache = CACHE_DIR / f"{class_name.lower()}_{key}.py"
-    if not cache.exists():
-        import bosdi.va.lowering as _lowering
-        from bosdi.va import emit_source, lower
-        from bosdi.va.va_defaults import ParamSpec, parse_va_defaults
-
-        dump = _compile_va(va_path, allow_analog_in_cond=allow_analog_in_cond)
-        cm = dump.modules[0]
-        defaults = parse_va_defaults(va_text)
-        # repair bosdi's missed localparams / scale-suffixed literals first;
-        # the caller's explicit runtime_defaults still win below
-        for pname, pval in literal_defaults.items():
-            spec = defaults.get(pname)
-            if spec is None or getattr(spec, "default", None) != pval:
-                defaults[pname] = ParamSpec(type_="float", default=pval)
-        for pname, pval in (runtime_defaults or {}).items():
-            defaults[pname] = ParamSpec(type_="float", default=pval)
-
-        orig_re = _lowering._COLLAPSE_DECL_RE
-        try:
-            if collapse_pairs:
-                _lowering._COLLAPSE_DECL_RE = _FilteredCollapseRe(orig_re, collapse_pairs)
-            dev = lower(
-                cm,
-                va_defaults=defaults,
-                static_params=static_params or None,
-                differentiable_params=differentiable_params,
-                class_name=class_name,
-                collapse_nodes=bool(collapse_pairs),
-            )
-        finally:
-            _lowering._COLLAPSE_DECL_RE = orig_re
-        src = emit_source([dev])
-        src = _fix_branch_aliases(src, class_name)
-        src = _harden_emitted(src)
-        ast.parse(src)  # fail here, not at import time
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        cache.write_text(src)
-
     if cache in _LOADED:
         return _LOADED[cache]
-    ns: dict[str, Any] = {}
-    # applied at load time (not baked into the cache) so cached models pick
-    # it up without being re-lowered
-    code = compile(_sparse_jacobians(cache.read_text()), str(cache), "exec")
-    exec(code, ns)  # noqa: S102 — our own generated, cached source
-    if class_name not in ns:
-        raise RuntimeError(f"emitted module {cache} does not define {class_name}")
-    _LOADED[cache] = ns
-    return ns
+    if not cache.exists():
+        from bosdi.va import compile_va, emit_source, lower
+        from bosdi.va.va_defaults import ParamSpec, parse_va_defaults
 
-
-# Exec'd model modules by cache file: the file name carries the content hash
-# of every lowering input, so a repeat cx.va() / sky130_fet(backend="jax")
-# returns the same class instead of re-parsing, rewriting and re-exec'ing
-# the emitted source (~50 ms per model, and a new class each time).
-_LOADED: dict[Path, dict[str, Any]] = {}
-
-
-# ---------------------------------------------------------------------------
-# emitted-source repair: numerical hardening
-# ---------------------------------------------------------------------------
-#
-# Three artifacts of bosdi 0.1.5's emitter produce inf/NaN in the *Jacobian*
-# even where the residual is finite (JAX evaluates both sides of jnp.where):
-#
-#   1. safe-divide guards are emitted as ``x / where(c, 1e-300, y)`` — when the
-#      guard fires (y == 0, a branch the VA never takes), the division blows up
-#      to ~1e300/inf instead of returning a don't-care. We rewrite to
-#      ``where(c, 0.0, x / where(c, 1.0, y))``: identical when y is healthy,
-#      harmless when it isn't.
-#   2. node collapse leaves ``(signals.d - signals.d)`` self-differences.
-#   3. SCCP occasionally folds a dead conductance to a literal ``float("inf")``
-#      which then multiplies one of those zeros: inf * 0 = NaN.
-#
-# Folding self-differences to 0.0 and then pruning multiplications by that
-# literal zero eliminates 2 and 3; the where-rewrite eliminates 1.
-
-
-class _Hardener(ast.NodeTransformer):
-    @staticmethod
-    def _is_zero(node: ast.AST) -> bool:
-        return isinstance(node, ast.Constant) and node.value == 0.0
-
-    @staticmethod
-    def _same_ref(a: ast.AST, b: ast.AST) -> bool:
-        return (
-            isinstance(a, ast.Attribute) and isinstance(b, ast.Attribute)
-            and a.attr == b.attr
-            and isinstance(a.value, ast.Name) and isinstance(b.value, ast.Name)
-            and a.value.id == b.value.id
+        _require_openvaf(binary)
+        defaults = parse_va_defaults(va_text) | {
+            name: ParamSpec(type_="float", default=str(value))
+            for name, value in literal_defaults.items()}
+        dev = lower(
+            compile_va(str(va_path)).modules[0],
+            va_defaults=defaults,
+            static_params=static_params or None,
+            differentiable_params=differentiable_params,
+            class_name=class_name,
+            # a dead branch's x/0 becomes 0, not the ~1e300 that turns into
+            # inf/NaN in the Jacobian (JAX evaluates both sides of a where)
+            safe_divide_mode="mask",
         )
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        cache.write_text(emit_source([dev]))
 
-    def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
-        self.generic_visit(node)
-        if isinstance(node.op, ast.Sub) and self._same_ref(node.left, node.right):
-            return ast.copy_location(ast.Constant(0.0), node)
-        if isinstance(node.op, ast.Mult) and (
-            self._is_zero(node.left) or self._is_zero(node.right)
-        ):
-            return ast.copy_location(ast.Constant(0.0), node)
-        return node
-
-    def visit_Call(self, node: ast.Call) -> ast.AST:
-        self.generic_visit(node)
-        # jnp.clip(x, lo, hi) — bosdi's exp()-overflow guard. jnp.clip
-        # rejects complex input, but circulax's complex assembly evaluates
-        # the physics at complex y (real-2N partials), so rewrite to
-        #     (x - x.real) + jnp.clip(x.real, lo, hi)
-        # identical for real x; clips only the (overflow-relevant) real part
-        # of a complex x and passes the imaginary part through.
-        if (
-            isinstance(node.func, ast.Attribute) and node.func.attr == "clip"
-            and len(node.args) == 3
-        ):
-            x, lo, hi = node.args
-            x_real = ast.Attribute(value=x, attr="real", ctx=ast.Load())
-            clipped = ast.Call(func=node.func, args=[x_real, lo, hi], keywords=[])
-            out = ast.BinOp(
-                left=ast.BinOp(left=x, op=ast.Sub(),
-                               right=ast.Attribute(value=x, attr="real",
-                                                   ctx=ast.Load())),
-                op=ast.Add(), right=clipped,
-            )
-            return ast.copy_location(ast.fix_missing_locations(out), node)
-        # jnp.divide(num, jnp.where(cond, 1e-300, den))
-        if not (
-            isinstance(node.func, ast.Attribute) and node.func.attr == "divide"
-            and len(node.args) == 2 and isinstance(node.args[1], ast.Call)
-        ):
-            return node
-        guard = node.args[1]
-        if not (
-            isinstance(guard.func, ast.Attribute) and guard.func.attr == "where"
-            and len(guard.args) == 3
-            and isinstance(guard.args[1], ast.Constant)
-            and guard.args[1].value == 1e-300
-        ):
-            return node
-        cond, den = guard.args[0], guard.args[2]
-        jnp_where = ast.Attribute(
-            value=ast.Name(id="jnp", ctx=ast.Load()), attr="where", ctx=ast.Load()
-        )
-        safe_den = ast.Call(
-            func=jnp_where, args=[cond, ast.Constant(1.0), den], keywords=[]
-        )
-        div = ast.Call(func=node.func, args=[node.args[0], safe_den], keywords=[])
-        out = ast.Call(func=jnp_where, args=[cond, ast.Constant(0.0), div], keywords=[])
-        return ast.copy_location(ast.fix_missing_locations(out), node)
+    src = cache.read_text()
+    for old, new in _EMITTED_REWRITES:
+        src = src.replace(old, new)
+    ns: dict[str, Any] = {"_pf_clip": _pf_clip, "_pf_matrix": _pf_matrix}
+    exec(compile(src, str(cache), "exec"), ns)  # noqa: S102 — our own cached source
+    cls = ns[class_name]
+    # circulax >= 0.2.4 passes a delay history as a 4th argument that bosdi's
+    # wrapper does not take; lowered Verilog-A has no delays, so drop it.
+    physics = cls._fast_physics
+    cls._fast_physics = staticmethod(
+        lambda y, args, t, hist=None: physics(y, args, t))
+    _LOADED[cache] = cls
+    return cls
 
 
-def _harden_emitted(src: str) -> str:
-    tree = _Hardener().visit(ast.parse(src))
-    return ast.unparse(ast.fix_missing_locations(tree))
+# Component classes by cache file: the file name carries the content hash of
+# every lowering input, so a repeat cx.va() returns the same class instead of
+# re-exec'ing the emitted source (~50 ms per model, and a new class each time).
+_LOADED: dict[Path, Any] = {}
 
 
 # ---------------------------------------------------------------------------
-# emitted-source rewrite: device Jacobians as one scatter
+# helpers substituted into bosdi's emitted source at load time
 # ---------------------------------------------------------------------------
-#
-# bosdi emits each device's Jacobian as a dense nested list,
-#     j_resist = jnp.array([[0.0, 0.0, v12, ...], ...])
-# mostly literal zeros (21 x 21 = 441 entries for the Kerr ring). Every entry
-# becomes its own constant + conversion in the traced program, which makes
-# tracing, lowering and XLA compilation of each circuit several times slower
-# (JAX 0.7 also hashes those scalar literals into one bucket while lowering,
-# so the cost is quadratic). The rewrite keeps the constants in one numpy
-# array and scatters only the computed entries: the same matrix, element for
-# element.
 
-_SPARSE_HELPER = '''
-import numpy as _pf_np
+_EMITTED_REWRITES = (
+    ("jnp.clip(", "_pf_clip("),
+    ("j_resist = jnp.array(", "j_resist = _pf_matrix("),
+    ("j_react = jnp.array(", "j_react = _pf_matrix("),
+)
 
 
-def _pf_matrix(base, rows, cols, vals):
-    """jnp.array(nested list) with the constant entries pre-filled."""
-    base = _pf_np.asarray(base, dtype=float)
+def _pf_clip(x: Any, lo: float, hi: float) -> Any:
+    """bosdi's exp()-overflow guard for complex ``x``, which jnp.clip rejects
+    and circulax's complex assembly passes: clips the real part only."""
+    import jax.numpy as jnp
+
+    clipped = jnp.clip(jnp.real(x), lo, hi)
+    return clipped + 1j * jnp.imag(x) if jnp.iscomplexobj(x) else clipped
+
+
+def _pf_matrix(rows: list[list[Any]]) -> Any:
+    """``jnp.array(rows)`` for a device Jacobian that is mostly literal zeros.
+
+    Traced entry by entry (21 x 21 = 441 for the Kerr ring), every literal
+    becomes its own constant + conversion, which makes compiling a circuit
+    several times slower. Keep the constants in one numpy array and scatter
+    only the computed entries: the same matrix, element for element.
+    """
+    import jax.numpy as jnp
+    import numpy as np
+
+    base = np.zeros((len(rows), len(rows[0])))
+    at, vals = [], []
+    for i, row in enumerate(rows):
+        for j, e in enumerate(row):
+            if isinstance(e, (int, float)):
+                base[i, j] = e
+            else:
+                at.append((i, j))
+                vals.append(jnp.asarray(e))
     if not vals:
         return jnp.asarray(base)
-    v = jnp.stack([jnp.asarray(x) for x in vals])
+    v = jnp.stack(vals)
     out = jnp.asarray(base, dtype=jnp.result_type(base.dtype, v.dtype))
-    return out.at[_pf_np.asarray(rows), _pf_np.asarray(cols)].set(v)
-'''
-
-
-def _const_value(node: ast.AST) -> float | None:
-    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        return float(node.value)
-    if (isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd))
-            and isinstance(node.operand, ast.Constant)
-            and type(node.operand.value) in (int, float)):
-        v = float(node.operand.value)
-        return -v if isinstance(node.op, ast.USub) else v
-    return None
-
-
-class _SparseJacobian(ast.NodeTransformer):
-    def __init__(self) -> None:
-        self.changed = False
-
-    def visit_Call(self, node: ast.Call) -> ast.AST:
-        self.generic_visit(node)
-        f = node.func
-        if not (isinstance(f, ast.Attribute) and f.attr == "array"
-                and isinstance(f.value, ast.Name) and f.value.id == "jnp"
-                and len(node.args) == 1 and not node.keywords
-                and isinstance(node.args[0], ast.List) and node.args[0].elts
-                and all(isinstance(r, ast.List) for r in node.args[0].elts)):
-            return node
-        mat = node.args[0].elts
-        width = len(mat[0].elts)
-        if width == 0 or any(len(r.elts) != width for r in mat):
-            return node
-        base, rows, cols, vals = [], [], [], []
-        for i, r in enumerate(mat):
-            line = []
-            for j, e in enumerate(r.elts):
-                c = _const_value(e)
-                if c is None:
-                    rows.append(i)
-                    cols.append(j)
-                    vals.append(e)
-                    c = 0.0
-                line.append(c)
-            base.append(line)
-        self.changed = True
-        lit = ast.parse(repr(base), mode="eval").body
-        out = ast.Call(
-            func=ast.Name(id="_pf_matrix", ctx=ast.Load()),
-            args=[lit, ast.Tuple(elts=[ast.Constant(v) for v in rows],
-                                 ctx=ast.Load()),
-                  ast.Tuple(elts=[ast.Constant(v) for v in cols],
-                            ctx=ast.Load()),
-                  ast.Tuple(elts=vals, ctx=ast.Load())],
-            keywords=[])
-        return ast.copy_location(ast.fix_missing_locations(out), node)
-
-
-def _sparse_jacobians(src: str) -> str:
-    """Rewrite emitted ``jnp.array(<nested list>)`` matrices as a constant
-    array plus one scatter of the computed entries (see above)."""
-    tr = _SparseJacobian()
-    tree = tr.visit(ast.parse(src))
-    if not tr.changed:
-        return src
-    # the helper goes after the module's imports (it uses jnp)
-    body = tree.body
-    at = next((i for i, n in enumerate(body)
-               if not isinstance(n, (ast.Import, ast.ImportFrom, ast.Expr))),
-              len(body))
-    tree.body = body[:at] + ast.parse(_SPARSE_HELPER).body + body[at:]
-    return ast.unparse(ast.fix_missing_locations(tree))
-
-
-# ---------------------------------------------------------------------------
-# emitted-source repair: branch-current alias collisions
-# ---------------------------------------------------------------------------
-#
-# bosdi 0.1.5 names implicit branch-current states two different ways: the
-# DAE/state side falls back to "i_br<id>" while probe reads inside the same
-# function resolve to "i_<hi-node>" — and several branches can share a hi node
-# (BSIM4's substrate network hangs RBSB and RBPS off the same node), so the
-# emitted body references states that don't exist (`s.i_sbulk`). The repair is
-# purely structural: every branch-definition row "i_brNN": (hi - lo)*g - s.X
-# tells us NN's true (hi, lo); in any other row (a KCL sum for node K), an
-# aliased current can only be one of the alias's branches incident to K, and
-# same-alias branches share their hi node so the assignment order inside a sum
-# is immaterial.
-
-def _fix_branch_aliases(src: str, class_name: str) -> str:
-    tree = ast.parse(src)
-
-    # declared states from the @va_component(states=(...)) decorator
-    states: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "va_component":
-            for kw in node.keywords:
-                if kw.arg == "states" and isinstance(kw.value, ast.Tuple):
-                    states = {ast.literal_eval(e) for e in kw.value.elts}
-    if not states:
-        return src
-
-    combined = next(
-        (n for n in ast.walk(tree)
-         if isinstance(n, ast.FunctionDef) and n.name == f"_{class_name}_combined"),
-        None,
-    )
-    if combined is None:
-        return src
-
-    ret = next(n for n in ast.walk(combined) if isinstance(n, ast.Return))
-    if not isinstance(ret.value, ast.Tuple) or not isinstance(ret.value.elts[0], ast.Dict):
-        return src
-    f_dict = ret.value.elts[0]
-
-    def s_attrs(node: ast.AST) -> list[ast.Attribute]:
-        return [
-            n for n in ast.walk(node)
-            if isinstance(n, ast.Attribute)
-            and isinstance(n.value, ast.Name) and n.value.id == "s"
-        ]
-
-    aliased = [a for a in s_attrs(f_dict) if a.attr not in states]
-    if not aliased:
-        return src
-
-    def node_key(attr: ast.Attribute) -> str:
-        # s.v_bi -> "v_bi" row; signals.b -> "b" row
-        return attr.attr
-
-    # branch rows: "i_brNN": ((hi - lo) * g) - s.alias   (resistive branch), or
-    #              "i_brNN": ((hi - lo)) - expr           (voltage constraint —
-    #              no self-current term; its unknown is aliased "i_<hi>")
-    branches: dict[str, tuple[str, str, str]] = {}  # br -> (alias, hi, lo)
-    for k, v in zip(f_dict.keys, f_dict.values):
-        key = ast.literal_eval(k) if isinstance(k, ast.Constant) else None
-        if not (isinstance(key, str) and key in states and key.startswith("i_br")):
-            continue
-        bad = [a for a in s_attrs(v) if a.attr not in states]
-        subs = [
-            n for n in ast.walk(v)
-            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub)
-            and isinstance(n.left, ast.Attribute) and isinstance(n.right, ast.Attribute)
-        ]
-        if len(bad) > 1 or not subs:
-            continue
-        hi, lo = node_key(subs[0].left), node_key(subs[0].right)
-        alias = bad[0].attr if bad else f"i_{hi.removeprefix('v_')}"
-        branches[key] = (alias, hi, lo)
-        if bad:
-            bad[0].attr = key  # the row's own current: s.alias -> s.i_brNN
-
-    # KCL rows: assign each alias occurrence a distinct incident branch
-    for k, v in zip(f_dict.keys, f_dict.values):
-        key = ast.literal_eval(k) if isinstance(k, ast.Constant) else None
-        if not isinstance(key, str) or key in branches:
-            continue
-        # row keys line up with the attr spelling on both sides: internal
-        # nodes are "v_x" (s.v_x), ports are bare names (signals.x)
-        row_node = key
-        remaining = {a.attr for a in s_attrs(v) if a.attr not in states}
-        for alias in remaining:
-            occurrences = [a for a in s_attrs(v) if a.attr == alias]
-            candidates = [
-                br for br, (al, hi, lo) in branches.items()
-                if al == alias and row_node in (hi, lo)
-            ]
-            if len(candidates) != len(occurrences):
-                raise RuntimeError(
-                    f"branch-alias repair failed for {class_name}: row {key!r} has "
-                    f"{len(occurrences)}x s.{alias} but {len(candidates)} candidate "
-                    f"branches {candidates}"
-                )
-            for attr, br in zip(occurrences, candidates):
-                attr.attr = br
-
-    leftovers = {
-        a.attr
-        for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)
-        for a in s_attrs(fn) if a.attr not in states
-    }
-    if leftovers:
-        raise RuntimeError(
-            f"branch-alias repair incomplete for {class_name}: unresolved {sorted(leftovers)}"
-        )
-    return ast.unparse(tree)
+    return out.at[tuple(np.transpose(at))].set(v)

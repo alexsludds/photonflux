@@ -7,25 +7,27 @@ name = "photonflux"
 version = "0.2.0"
 description = "Differentiable photonic + analog co-simulation in Python: Verilog-A (OpenVAF/OSDI) photonics + SKY130 electronics in one JAX/circulax system"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "numpy",
     "matplotlib",
     "scipy",
+    # Pinned together: photonflux uses some of circulax's solver internals
+    # (photonflux/solvers.py, webapp/simulate.py), and photonflux/cx.py rewrites
+    # parts of the source bosdi emits and adapts it to circulax's delay argument.
+    "circulax[verilog-a]==0.2.7",
+    "bosdi==0.1.11",
     # IBIS-AMI (photonflux.ibisami): PyAMI parses .ibs / .ami files and AMI
-    # parameter strings. Pinned to a commit of its main branch, the first to
-    # split the IBIS/AMI parsers from the GUI stack (#95/#96): the PyPI
-    # release (9.3.1) still requires Chaco, TraitsUI, Jupyter and ReportLab.
-    "pyibis-ami @ git+https://github.com/capn-freako/PyAMI@e00a010a70fdb4df1ef2a2aa42cbded771179dfd",
+    # parameter strings.
+    "pyibis-ami>=10.1,<11",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest"]
-# Eye-diagram / TDEC / TDECQ measurement (photonflux.tdec). DerekK44's fork is
-# stateye 1.8 (adds PAM-4 + TDECQ). Like upstream it does not build on NumPy 2
-# and has no pyproject.toml; apply docs/patches/stateye-modern-toolchain.patch
-# (see docs/stateye-integration-plan.md section 2) until that lands.
-eye = ["stateye @ git+https://github.com/DerekK44/stateye"]
+# Eye-diagram / TDEC / TDECQ measurement (photonflux.tdec): stateye 1.9 of
+# DerekK44's fork, which adds PAM-4 and TDECQ. It is not on PyPI and has no
+# wheels, so installing it needs a C compiler.
+eye = ["stateye @ git+https://github.com/DerekK44/stateye@db947b27f76b0f6a8bcf09dbee73a541ac530331"]
 # Bayesian optimization for the webapp flow Optimize step (webapp/bayesopt.py)
 bo = ["botorch>=0.14"]
 

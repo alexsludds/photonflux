@@ -89,9 +89,7 @@ in this directory is the interactive tour of the bridge itself.
 ## Setup
 
 ```bash
-python3 -m venv .venv-circulax
-.venv-circulax/bin/pip install "circulax[verilog-a]"
-# then the pinned bosdi build — see "Quick start" in the top-level README
-.venv-circulax/bin/pip install -e .           # photonflux (for cx)
+python3.12 -m venv .venv-circulax
+.venv-circulax/bin/pip install -e .           # see "Quick start" in the top-level README
 .venv-circulax/bin/python examples/photodiode_tia.py
 ```

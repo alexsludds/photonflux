@@ -182,8 +182,7 @@ def test_sky130_nfet_transfer(sky130_available):
     y = c.dc(params={"VG.V": jnp.asarray(vg)})
     id_cx = np.asarray((c.port(y, "vdd") - c.port(y, "d")).real / RS)
 
-    # off-state at gmin (not the sign-flipped tens of nA the broken jax
-    # backend produces), monotone transfer, physical on-current at 1.8 V
+    # off-state at gmin, monotone transfer, physical on-current at 1.8 V
     assert abs(id_cx[0]) < 1e-10
     assert np.all(np.diff(id_cx) > 0)
     assert 200e-6 < id_cx[-1] < 800e-6

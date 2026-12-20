@@ -27,11 +27,8 @@ parameter trees (`AMIParamConfigurator`, `AMIParameter`) and the
 `AMI_parameters_out` strings models return (`ami_parse`). photonflux adds:
 
 * **Parameter values**. `AmiParams` starts from each parameter's own
-  default (PyAMI's trait default skips `(Default …)` for `List` parameters
-  with `List_Tip`), validates against `Range` / `List`, and builds the
-  `AMI_parameters_in` string itself. That string carries reserved `In`
-  parameters such as `Modulation`, and integer tap names exactly as the
-  `.ami` file writes them (PyAMI renames them `pre1` / `post0`).
+  default, validates against `Range` / `List`, and adds reserved `In`
+  parameters such as `Modulation` to the `AMI_parameters_in` string.
 * **Execution**. `AmiModel.getwave` reads each call's clock ticks up to the
   `-1` terminator and records `AMI_parameters_out` per call: the adaptation
   trace. `AmiModel.pyami_model()` still hands back a PyAMI `AMIModel` for

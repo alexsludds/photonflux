@@ -67,12 +67,6 @@ shows up in `python -m photonflux ami list` as `vendor.<folder>.<model>`.
 
 ## What the public models taught us
 
-* PyAMI (as of `e00a010`) gives a `List` parameter with `List_Tip` its first
-  list entry, not its `(Default …)` (it compares the raw default string to
-  the parsed integers). It also renames integer tap nodes (`-1` to `pre1`,
-  `0` to `post0`) in the parameter string it builds for `AMI_Init`, and
-  SiSoft's parser hangs on those names. `photonflux.ibisami` resolves
-  defaults itself and sends each `.ami` file's own names.
 * `pyibisami.ami.model.AMIModel.getWave` concatenates every call's whole
   clock buffer, padding included, so recovered clock times drift out of step
   after the first call. photonflux reads each call's ticks up to the `-1`

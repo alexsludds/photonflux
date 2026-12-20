@@ -13,7 +13,7 @@ repos; nothing there is an estimate.
 
 | Phase | Status | Landed as |
 |---|---|---|
-| 0 — stateye packaging (B1–B6) | **done**, needs upstreaming | [`docs/patches/stateye-modern-toolchain.patch`](patches/stateye-modern-toolchain.patch) |
+| 0 — stateye packaging (B1–B6) | **done**, upstream | [`DerekK44/stateye`](https://github.com/DerekK44/stateye) 1.9 (the `eye` extra) |
 | 1 — PRBS-13 generator | **done** | [`photonflux/signals.py`](../photonflux/signals.py), [`tests/test_signals.py`](../tests/test_signals.py) |
 | 1 — stateye bridge, OMA−TDEC | **done** | [`photonflux/tdec.py`](../photonflux/tdec.py), [`tests/test_tdec.py`](../tests/test_tdec.py) |
 | 2 — gap → κ² map | **done** | [`photonflux/coupler.py`](../photonflux/coupler.py), [`tests/test_coupler.py`](../tests/test_coupler.py) |
@@ -255,35 +255,26 @@ Upstream to stateye, independent of everything else:
 Exit criterion: `pip install git+https://github.com/AyarLabs/stateye` succeeds in a
 fresh venv and `python -m pytest tests/` passes.
 
-### Update: photonflux now tracks `DerekK44/stateye` (v1.8)
+### Update: photonflux tracks `DerekK44/stateye` (1.9)
 
 [`DerekK44/stateye`](https://github.com/DerekK44/stateye) is a fork of upstream that
 adds PAM-4 waveform/histogram analysis and TDECQ (`tdecq_outer`, `tdecq_xp`). The
-`eye` extra points there, and `photonflux.tdec.measure_pam4` exposes TDECQ. The fork
-still has B1, B2 and B6, and adds three regressions of its own. All are fixed in
-[`patches/stateye-modern-toolchain.patch`](patches/stateye-modern-toolchain.patch),
-which is written against the fork's `main`:
+`eye` extra points there, and `photonflux.tdec.measure_pam4` exposes TDECQ. Version
+1.9 builds on NumPy 2 and fixes everything photonflux used to patch (B1, B2, B4, B6
+and the fork's own NRZ-bathtub, PAM-4 threshold and `CustomEye` bugs), so there is no
+patch any more. It also computes TDECQ's error ratio exactly per symbol, trims the
+sub-eye thresholds by up to 2 % of OMA and sweeps the sampling phase, as Clause 180
+specifies. TDECQ therefore reads 0.1-0.2 dB lower than with 1.8 on equalized eyes, and
+a fully closed eye has no TDECQ (NaN) instead of an extrapolated one.
 
-```bash
-git clone https://github.com/DerekK44/stateye && cd stateye
-git apply /path/to/photonflux/docs/patches/stateye-modern-toolchain.patch
-pip install --no-deps .
-```
-
-| Fork bug | Effect | Fix |
-|---|---|---|
-| NRZ path passes the new `(nx, ny, n_thresholds)` bathtub into 2-D stats code | every NRZ `eye_height_*` / `eye_width_*` is 0, `vecp_*` is missing, `vertical_ber` becomes an array | pass `self.bathtub[:, :, 0]` |
-| PAM-4 threshold refinement assigns `threshold_lower` to `threshold_upper` | upper threshold is overwritten with the lower one after the first waveform | assign to `threshold_lower` |
-| `CustomEye` sets the NRZ "before" default but checks PAM-4 for "after" | `CustomEye(format="NRZ")` raises | mirror `IdealEye`'s defaults |
-
-With the patch, every NRZ metric (101 of them on PRBS-13 / PRBS-9 test waveforms) is
-bit-identical to v1.7, and the fork's suite passes 17 of 19 tests. The two failures
-(`test_eye` HDF5 save and `test_slicer_sensitivity`) fail the same way on upstream v1.7.
+stateye has no reference equalizer. That part is
+[`photonflux/ref_equalizer.py`](../photonflux/ref_equalizer.py): the FFE/DFE designs,
+the 802.3dj coefficient limits and the OMA reference at the equalizer input.
 
 PAM-4 pattern gotcha: OMA_outer needs a run of 7 threes and a run of 6 zeros. PRBS-13Q
 has one of each, and the zeros are the last 6 symbols of the period, so feed a
-*rotated* PRBS-13Q or every `_outer` metric is NaN. stateye scores TDECQ without the
-802.3 reference FFE, so treat it as an upper bound on the compliant value.
+*rotated* PRBS-13Q or every `_outer` metric is NaN. stateye scores the waveform
+it is given; `measure_pam4` runs the 802.3 reference equalizer first.
 
 ---
 

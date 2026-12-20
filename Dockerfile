@@ -22,45 +22,18 @@ ARG PY_VER=3.12
 ARG OPENVAF_IR_URL=https://github.com/alexsludds/photonflux/releases/download/openvaf-ir/openvaf-ir-linux-x86_64
 # SKY130 PDK pin — matches the local dev box (open_pdks commit).
 ARG SKY130_PDK_COMMIT=c6d73a35f524070e85faff4a6a9eef49553ebc2b
-# bosdi pin: the head of gdsfactory/bosdi#34 (va_component accepts circulax
-# 0.2.4's delay-history argument). Unreleased, so it is built from source
-# below; switch back to a PyPI "bosdi==" pin once a release includes it.
-ARG BOSDI_REF=0327afb0855715a670165cdbc871ddd290226250
-# stateye pin: DerekK44/stateye (v1.8, PAM-4 + TDECQ). Flows and the Eye tab
-# score TDECQ with it (photonflux.tdec); without it every eye step that asks
-# for tdecq() fails. It does not build on NumPy 2 as published, so the stage
-# below applies docs/patches/stateye-modern-toolchain.patch.
-ARG STATEYE_REF=be599f15d92badc3277c3d6db5c66445c6a23622
 
 # ===========================================================================
-# stateye wheel: the fork + the repo's toolchain patch (Cython extensions)
+# stateye wheel (Cython extensions): flows and the Eye tab score TDECQ with it
+# (photonflux.tdec). Built at the commit pyproject.toml's `eye` extra pins.
 # ===========================================================================
 FROM python:${PY_VER}-slim AS stateye-wheel
-ARG STATEYE_REF
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY docs/patches/stateye-modern-toolchain.patch /tmp/stateye.patch
-RUN git init -q /src/stateye && cd /src/stateye \
-    && git fetch -q --depth 1 https://github.com/DerekK44/stateye ${STATEYE_REF} \
-    && git checkout -q FETCH_HEAD && git apply /tmp/stateye.patch \
-    && pip wheel --no-cache-dir --no-deps -w /wheels .
-
-# ===========================================================================
-# bosdi wheel: Rust static lib + nanobind C++ shim, built from BOSDI_REF
-# ===========================================================================
-FROM python:${PY_VER}-slim AS bosdi-wheel
-ARG BOSDI_REF
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential curl git ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh \
-    && sh /tmp/rustup.sh -y --profile minimal && rm /tmp/rustup.sh
-ENV PATH=/root/.cargo/bin:$PATH
-# The fork lacks bosdi's release tags, so pin the version setuptools-scm reports.
-RUN SETUPTOOLS_SCM_PRETEND_VERSION_FOR_BOSDI="0.1.9.dev0+g${BOSDI_REF}" \
-    pip wheel --no-cache-dir --no-deps -w /wheels \
-      "bosdi @ git+https://github.com/alexsludds/bosdi@${BOSDI_REF}"
+COPY pyproject.toml /src/pyproject.toml
+RUN pip wheel --no-cache-dir --no-deps -w /wheels \
+      "$(python -c "import tomllib; print(tomllib.load(open('/src/pyproject.toml','rb'))['project']['optional-dependencies']['eye'][0])")"
 
 # ===========================================================================
 # IBIS-AMI models for Linux: photonflux's pf_tx / pf_rx (C99), capn-freako's
@@ -101,22 +74,19 @@ ENV HOME=/home/user
 WORKDIR /app
 
 # --- Python deps -----------------------------------------------------------
-# circulax (pure-python) pulls jax/jaxlib/diffrax/klujax (all manylinux) from
-# PyPI; bosdi comes from the wheel stage above (it no longer needs the
-# openvaf-py binding). stateye goes in --no-deps: its requirements.txt lists
-# black/pre-commit/pytest as runtime deps, so its real runtime needs (h5py,
-# Pint, tqdm, colorama, scipy) are named here instead.
+# The versions come from pyproject.toml. circulax (pure-python) pulls
+# jax/jaxlib/diffrax/klujax and bosdi (all manylinux) from PyPI; stateye comes
+# from the wheel stage above.
 # BoTorch runs the flow Optimize step's Bayesian method. torch comes first
 # from PyTorch's CPU index: the PyPI Linux wheel drags in ~2.5 GB of CUDA.
-# Its own layer, ahead of the wheel COPYs, so a bosdi/stateye rebuild keeps it.
+# Its own layer, ahead of the others, so a version bump keeps it.
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
     && pip install --no-cache-dir "botorch>=0.14"
-COPY --from=bosdi-wheel /wheels /tmp/wheels
+COPY pyproject.toml /tmp/pyproject.toml
 COPY --from=stateye-wheel /wheels /tmp/wheels
-RUN pip install --no-cache-dir /tmp/wheels/bosdi-*.whl \
-      "circulax==0.2.4" volare numpy matplotlib scipy h5py Pint tqdm colorama \
-    && pip install --no-cache-dir --no-deps /tmp/wheels/stateye-*.whl \
-    && rm -rf /tmp/wheels
+RUN python -c "import tomllib; print(*tomllib.load(open('/tmp/pyproject.toml','rb'))['project']['dependencies'], sep='\n')" > /tmp/requirements.txt \
+    && pip install --no-cache-dir -r /tmp/requirements.txt volare /tmp/wheels/*.whl \
+    && rm -rf /tmp/wheels /tmp/requirements.txt /tmp/pyproject.toml
 
 # --- app source + Linux openvaf-ir (overwrites the vendored Mac binary) -----
 COPY . /app

@@ -8,7 +8,7 @@ them:
 
   * **Parsing** is PyAMI's: ``.ibs`` files through
     :class:`pyibisami.ibis.file.IBISModel`, ``.ami`` parameter trees through
-    :class:`pyibisami.ami.parser.AMIParamConfigurator`, and the
+    :class:`pyibisami.ami.configurator.AMIParamConfigurator`, and the
     ``AMI_parameters_out`` strings a model returns through
     :func:`pyibisami.ami.parser.ami_parse`.
   * **Parameters** (:class:`AmiParams`) start from the ``.ami`` defaults and
@@ -39,10 +39,8 @@ third-party kits under ``examples/ibis_ami/public`` and anything dropped into
 from __future__ import annotations
 
 import ctypes
-import importlib
 import os
 import platform
-import re
 import select
 import shutil
 import struct
@@ -69,16 +67,6 @@ __all__ = [
 
 class AmiError(RuntimeError):
     """A model could not be loaded or returned failure."""
-
-
-def _pyami():
-    try:
-        importlib.import_module("pyibisami")
-    except ImportError as exc:  # pragma: no cover - dependency is declared
-        raise ImportError(
-            "IBIS-AMI support needs PyAMI: pip install "
-            "'pyibis-ami @ git+https://github.com/capn-freako/PyAMI'"
-        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -174,23 +162,10 @@ def _coerce(value: Any, ptype: str) -> Any:
 
 
 def _default_value(param: Any) -> Any:
-    """A parameter's starting value. PyAMI's own trait default skips a
-    ``List`` parameter's ``Default`` when ``List_Tip`` is present (it compares
-    the raw default string to the parsed list), so resolve it here."""
-    fmt, ptype = param.pformat, param.ptype
-    if fmt == "List":
-        vals = [_coerce(v, ptype) for v in param.pvalue]
-        if param.pdefault is not None:
-            d = _coerce(param.pdefault, ptype)
-            if d in vals:
-                return d
-        return vals[0]
-    if fmt == "Corner":
-        return _coerce(param.pvalue[0], ptype)
-    if param.pdefault is not None and fmt == "Range":
-        return _coerce(param.pdefault, ptype)
-    return _coerce(param.pvalue, ptype) if not isinstance(param.pvalue, list) \
-        else param.pvalue
+    """A parameter's starting value, as PyAMI read it from the .ami file."""
+    if param.pformat == "List":    # pvalue is the list of legal values
+        return param.pvalue[0] if param.pdefault is None else param.pdefault
+    return param.pvalue
 
 
 class AmiParams:
@@ -202,14 +177,10 @@ class AmiParams:
     """
 
     def __init__(self, ami_text: str):
-        _pyami()
-        from pyibisami.ami.parser import AMIParamConfigurator
+        from pyibisami.ami.configurator import AMIParamConfigurator
 
         self.cfg = AMIParamConfigurator(ami_text)
         self.root = self.cfg.root_name
-        # PyAMI renames integer node names (tap positions): "-1" -> "pre1",
-        # "0"/"+1" -> "post0"/"post1". Models expect the file's own names.
-        self._numeric = set(re.findall(r"\(\s*([-+]?\d+)\s", ami_text))
         self.description = getattr(self.cfg, "_description", "") or ""
         self.reserved: dict[str, Any] = dict(self.cfg.info_ami_params)
         self.specific: dict[str, Any] = dict(self.cfg.model_specific_dict)
@@ -235,10 +206,7 @@ class AmiParams:
 
     # -- lookup ------------------------------------------------------------
     def _path(self, key: str) -> tuple[str, ...]:
-        from pyibisami.ami.parser import int2tap
-
-        parts = tuple(int2tap(k) if re.fullmatch(r"[-+]?\d+", k) else k
-                      for k in key.split("."))
+        parts = tuple(key.split("."))
         if parts in self.values:
             return parts
         hits = [p for p in self.values if p[-len(parts):] == parts]
@@ -267,10 +235,9 @@ class AmiParams:
                 raise ValueError(f"{self.root}.{key} = {v} is outside its "
                                  f"Range [{prm.pmin}, {prm.pmax}]")
         if prm.pformat == "List":
-            legal = [_coerce(x, prm.ptype) for x in prm.pvalue]
-            if v not in legal:
+            if v not in prm.pvalue:
                 raise ValueError(f"{self.root}.{key} = {v!r} is not in its "
-                                 f"List {legal}")
+                                 f"List {prm.pvalue}")
         self.values[path] = v
 
     def update(self, values: dict[str, Any] | None = None, **kw: Any) -> "AmiParams":
@@ -292,51 +259,24 @@ class AmiParams:
             return default
         if (name,) in self.values:
             return self.values[(name,)]
-        try:
-            return _default_value(prm)
-        except (TypeError, ValueError):
-            return default
+        return _default_value(prm)
 
     # -- serialization -----------------------------------------------------
-    def sexpr(self) -> str:
-        """The ``AMI_parameters_in`` string: ``(root (name value) ...)``."""
-        def atom(v: Any) -> str:
-            if isinstance(v, bool):
-                return "True" if v else "False"
-            if isinstance(v, str):
-                return f'"{v}"'
-            if isinstance(v, float):
-                return repr(v)
-            if isinstance(v, (list, tuple)):
-                return " ".join(atom(x) for x in v)
-            return str(v)
-
-        tree: dict = {}
+    def tree(self) -> dict[str, Any]:
+        """The values as PyAMI's nested parameter dictionary."""
+        out: dict[str, Any] = {"root_name": self.root}
         for path, v in self.values.items():
-            node = tree
+            node = out
             for p in path[:-1]:
                 node = node.setdefault(p, {})
             node[path[-1]] = v
+        return out
 
-        def emit(name: str, node: Any) -> str:
-            name = self.file_name(name)
-            if isinstance(node, dict):
-                return f"({name} " + " ".join(emit(k, x) for k, x in node.items()) + ")"
-            return f"({name} {atom(node)})"
+    def sexpr(self) -> str:
+        """The ``AMI_parameters_in`` string: ``(root (name value) ...)``."""
+        from pyibisami.ami.model import ami_params_string
 
-        return f"({self.root} " + " ".join(emit(k, x) for k, x in tree.items()) + ")"
-
-    def file_name(self, name: str) -> str:
-        """A node's name as written in the .ami file (undoes PyAMI's
-        pre<N>/post<N> renaming of integer tap names)."""
-        m = re.fullmatch(r"(pre|post)(\d+)", name)
-        if not m:
-            return name
-        num = ("-" if m.group(1) == "pre" else "") + m.group(2)
-        for cand in (num, "+" + num if m.group(1) == "post" else num):
-            if cand in self._numeric:
-                return cand
-        return name
+        return ami_params_string(self.tree())
 
     def rows(self) -> list[dict]:
         """Table of every settable parameter (for printing / UIs)."""
@@ -349,7 +289,7 @@ class AmiParams:
             if prm.pformat == "Range":
                 row["min"], row["max"] = prm.pmin, prm.pmax
             elif prm.pformat == "List":
-                row["list"] = [_coerce(x, prm.ptype) for x in prm.pvalue]
+                row["list"] = list(prm.pvalue)
                 if prm.plist_tip:
                     row["tips"] = list(prm.plist_tip)
             out.append(row)
@@ -367,7 +307,6 @@ def parse_params(text: str | bytes | None) -> dict:
         return {}
     if isinstance(text, bytes):
         text = text.decode("utf-8", "replace")
-    _pyami()
     from pyibisami.ami.parser import ami_parse
 
     def val(x: Any) -> Any:
@@ -769,13 +708,8 @@ class AmiModel:
         ``m.initialize(init); m.get_responses()``. In-process only."""
         from pyibisami.ami.model import AMIModel, AMIModelInitializer
 
-        params = {"root_name": self.params.root}
-        for path, v in self.params.values.items():
-            node = params
-            for p in path[:-1]:
-                node = node.setdefault(p, {})
-            node[path[-1]] = v
-        init = AMIModelInitializer(params, info_params=self.params.reserved,
+        init = AMIModelInitializer(self.params.tree(),
+                                   info_params=self.params.reserved,
                                    bit_time=ctypes.c_double(ui),
                                    sample_interval=ctypes.c_double(ts),
                                    row_size=len(impulse))
@@ -822,7 +756,6 @@ class LibraryEntry:
 
 def _ibis_entries(ibs: Path, source: str, prefix: str = "") -> list[LibraryEntry]:
     """Every [Algorithmic Model] executable of an .ibs file that exists."""
-    _pyami()
     import logging
 
     from pyibisami.ibis.parser import parse_ibis_file

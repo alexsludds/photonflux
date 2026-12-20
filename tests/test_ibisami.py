@@ -82,7 +82,6 @@ def test_integer_tap_names_go_out_as_written():
            " (Range 0.0 -1.0 1.0)) (0 (Usage In) (Type Tap) (Range 1.0 -1.0 1.0)))))")
     p = ibisami.AmiParams(ami)
     p["tap_filter.-1"] = -0.2
-    assert p["tap_filter.pre1"] == -0.2           # PyAMI's own name
     assert "(tap_filter (-1 -0.2) (0 1.0))" in p.sexpr()
 
 

@@ -31,9 +31,7 @@ drive levels so the *static* optical levels come out equally spaced.
 
     -> out/mrm_pam4_tdecq.png (unequalized vs equalized eye)
 
-Needs the patched stateye (``pip install -e '.[eye]'`` +
-docs/patches/stateye-modern-toolchain.patch), which carries the PAM-4 / TDECQ
-analysis and the reference equalizer.
+Needs stateye (``pip install -e '.[eye]'``).
 """
 from __future__ import annotations
 

@@ -2540,7 +2540,7 @@ function collectAnalysisBase() {
   const dtmax = parseSI($("an-dtmax").value);
   if (!isNaN(dtmax) && dtmax > 0) a.dtmax = dtmax;
   // "BER vs" probe lives in the Link results tab now; FFE/DFE tap counts come
-  // from Rx FFE / Rx DFE blocks placed on the schematic (read server-side).
+  // from Rx ADC / Rx FFE / Rx DFE blocks placed on the schematic (read server-side).
   const lp = $("link-probe").value;
   if (lp) a.link = { probe: lp };
   // coherent link: auto-wire the report from a probed coherent_rx (I/Q rails)
@@ -3813,6 +3813,11 @@ function renderLink() {
               (rep.tdecq.dfe_b || []).length ? ` + DFE b ${fmtTaps(rep.tdecq.dfe_b)}` : ""}
             <span class="link-hint">(${rep.tdecq.standard ? `${rep.tdecq.standard}; ` : ""}C<sub>eq</sub> ${rep.tdecq.ceq.toFixed(3)};
             BT4 ref Rx at baud/2, SER ${rep.tdecq.ser}, S ${fmtSI(rep.tdecq.s_noise_mw * 1e-3)}W)</span></td></tr>` : ""}
+          ${rep.adc ? `
+          <tr><th>RX ADC</th><td>${rep.adc.n_bits} bits, ${fmtSI(rep.adc.vfs)}V p-p,
+            ${fmtSI(rep.adc.lsb)}V/LSB, ${(rep.adc.clipped * 100).toFixed(2)}% clipped in second half</td></tr>` : ""}
+          ${Number.isFinite(rep.snr_db) ? `
+          <tr><th>Slicer SNR</th><td>${rep.snr_db.toFixed(2)} dB</td></tr>` : ""}
           <tr><th>RX FFE taps</th><td>${fmtTaps(rep.ffe_taps)}${eqMode}</td></tr>
           <tr><th>RX DFE taps</th><td>${fmtTaps(rep.dfe_taps)}</td></tr>
         </table>
@@ -3833,7 +3838,7 @@ function renderLink() {
         ],
         series: [
           { label: "phase" },
-          { label: "bathtub", stroke: "#f08fb0", width: 1.6,
+          { label: rep.adc ? "bathtub (pre-ADC)" : "bathtub", stroke: "#f08fb0", width: 1.6,
             value: (u, v) => v == null ? "" : v.toFixed(2) },
         ],
         cursor: { drag: { x: true, y: false } },

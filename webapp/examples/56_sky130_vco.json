@@ -1,0 +1,479 @@
+{
+  "title": "Cross-coupled LC VCO (SKY130)",
+  "group": "Electronics — analog",
+  "description": "Start a differential LC oscillator with a weak pulse. Tune its MOS varactors and measure frequency from steady-state zero crossings.",
+  "schematic": {
+    "instances": {
+      "VDD": {
+        "type": "vdc",
+        "x": 40,
+        "y": 110,
+        "rot": 0,
+        "settings": {
+          "V": 1.2
+        }
+      },
+      "VT": {
+        "type": "vdc",
+        "x": 1210,
+        "y": 370,
+        "rot": 0,
+        "settings": {
+          "V": 0.9
+        }
+      },
+      "RLA": {
+        "type": "resistor",
+        "x": 440,
+        "y": 130,
+        "rot": 90,
+        "settings": {
+          "R": 6.0
+        }
+      },
+      "LA": {
+        "type": "inductor",
+        "x": 440,
+        "y": 240,
+        "rot": 90,
+        "settings": {
+          "L": 1e-09
+        }
+      },
+      "CA": {
+        "type": "capacitor",
+        "x": 300,
+        "y": 358,
+        "rot": 90,
+        "settings": {
+          "C": 6e-14
+        }
+      },
+      "MXA": {
+        "type": "sky130_nfet",
+        "x": 450,
+        "y": 410,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 4.0
+        },
+        "flip": true
+      },
+      "MVA": {
+        "type": "sky130_nfet",
+        "x": 1030,
+        "y": 280,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 6.0
+        }
+      },
+      "RLB": {
+        "type": "resistor",
+        "x": 740,
+        "y": 130,
+        "rot": 90,
+        "settings": {
+          "R": 6.0
+        }
+      },
+      "LB": {
+        "type": "inductor",
+        "x": 740,
+        "y": 240,
+        "rot": 90,
+        "settings": {
+          "L": 1e-09
+        }
+      },
+      "CB": {
+        "type": "capacitor",
+        "x": 880,
+        "y": 358,
+        "rot": 90,
+        "settings": {
+          "C": 6e-14
+        }
+      },
+      "MXB": {
+        "type": "sky130_nfet",
+        "x": 730,
+        "y": 440,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 4.0
+        }
+      },
+      "MVB": {
+        "type": "sky130_nfet",
+        "x": 1030,
+        "y": 430,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 6.0
+        }
+      },
+      "MT": {
+        "type": "sky130_nfet",
+        "x": 580,
+        "y": 580,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 16
+        }
+      },
+      "IB": {
+        "type": "idc",
+        "x": 180,
+        "y": 110,
+        "rot": 0,
+        "settings": {
+          "I": 6e-05
+        }
+      },
+      "MB": {
+        "type": "sky130_nfet",
+        "x": 180,
+        "y": 580,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 2
+        },
+        "flip": true
+      },
+      "IK": {
+        "type": "vpulse",
+        "x": 20,
+        "y": 340,
+        "rot": 0,
+        "settings": {
+          "v1": 0.0,
+          "v2": 1.0,
+          "td": 1e-10,
+          "tr": 1e-11,
+          "tf": 1e-11,
+          "pw": 1.0,
+          "per": 2.0
+        }
+      },
+      "RK": {
+        "type": "resistor",
+        "x": 130,
+        "y": 330,
+        "rot": 0,
+        "settings": {
+          "R": 100000.0
+        }
+      },
+      "G1": {
+        "type": "ground",
+        "x": 40,
+        "y": 210,
+        "rot": 0,
+        "settings": {}
+      },
+      "G2": {
+        "type": "ground",
+        "x": 110,
+        "y": 660,
+        "rot": 0,
+        "settings": {}
+      },
+      "G3": {
+        "type": "ground",
+        "x": 180,
+        "y": 690,
+        "rot": 0,
+        "settings": {}
+      },
+      "G4": {
+        "type": "ground",
+        "x": 680,
+        "y": 660,
+        "rot": 0,
+        "settings": {}
+      },
+      "G5": {
+        "type": "ground",
+        "x": 600,
+        "y": 690,
+        "rot": 0,
+        "settings": {}
+      },
+      "G6": {
+        "type": "ground",
+        "x": 380,
+        "y": 480,
+        "rot": 0,
+        "settings": {}
+      },
+      "G7": {
+        "type": "ground",
+        "x": 820,
+        "y": 510,
+        "rot": 0,
+        "settings": {}
+      },
+      "G8": {
+        "type": "ground",
+        "x": 310,
+        "y": 445,
+        "rot": 0,
+        "settings": {}
+      },
+      "G9": {
+        "type": "ground",
+        "x": 890,
+        "y": 445,
+        "rot": 0,
+        "settings": {}
+      },
+      "G10": {
+        "type": "ground",
+        "x": 1120,
+        "y": 350,
+        "rot": 0,
+        "settings": {}
+      },
+      "G11": {
+        "type": "ground",
+        "x": 1120,
+        "y": 490,
+        "rot": 0,
+        "settings": {}
+      },
+      "G12": {
+        "type": "ground",
+        "x": 1210,
+        "y": 490,
+        "rot": 0,
+        "settings": {}
+      },
+      "G13": {
+        "type": "ground",
+        "x": 20,
+        "y": 450,
+        "rot": 0,
+        "settings": {}
+      }
+    },
+    "wires": [
+      {
+        "from": "VDD,p1",
+        "to": "IB,p1"
+      },
+      {
+        "from": "IB,p1",
+        "to": "RLA,p1"
+      },
+      {
+        "from": "RLA,p1",
+        "to": "RLB,p1"
+      },
+      {
+        "from": "IB,p2",
+        "to": "MB,d"
+      },
+      {
+        "from": "MB,d",
+        "to": "MB,g"
+      },
+      {
+        "from": "MB,g",
+        "to": "MT,g"
+      },
+      {
+        "from": "RLA,p2",
+        "to": "LA,p1"
+      },
+      {
+        "from": "RLB,p2",
+        "to": "LB,p1"
+      },
+      {
+        "from": "IK,p1",
+        "to": "RK,p1"
+      },
+      {
+        "from": "RK,p2",
+        "to": "CA,p1"
+      },
+      {
+        "from": "CA,p1",
+        "to": "LA,p2"
+      },
+      {
+        "from": "LA,p2",
+        "to": "MXA,d"
+      },
+      {
+        "from": "MXA,d",
+        "to": "MXB,g"
+      },
+      {
+        "from": "MXA,d",
+        "to": "MVA,g"
+      },
+      {
+        "from": "LB,p2",
+        "to": "CB,p1"
+      },
+      {
+        "from": "CB,p1",
+        "to": "MVB,g"
+      },
+      {
+        "from": "LB,p2",
+        "to": "MXB,d"
+      },
+      {
+        "from": "MXB,d",
+        "to": "MXA,g"
+      },
+      {
+        "from": "MXA,s",
+        "to": "MT,d"
+      },
+      {
+        "from": "MT,d",
+        "to": "MXB,s"
+      },
+      {
+        "from": "MVA,d",
+        "to": "MVA,s"
+      },
+      {
+        "from": "MVA,s",
+        "to": "VT,p1"
+      },
+      {
+        "from": "VT,p1",
+        "to": "MVB,d"
+      },
+      {
+        "from": "MVB,d",
+        "to": "MVB,s"
+      },
+      {
+        "from": "VDD,p2",
+        "to": "G1,p1"
+      },
+      {
+        "from": "MB,b",
+        "to": "G2,p1"
+      },
+      {
+        "from": "MB,s",
+        "to": "G3,p1"
+      },
+      {
+        "from": "MT,b",
+        "to": "G4,p1"
+      },
+      {
+        "from": "MT,s",
+        "to": "G5,p1"
+      },
+      {
+        "from": "MXA,b",
+        "to": "G6,p1"
+      },
+      {
+        "from": "MXB,b",
+        "to": "G7,p1"
+      },
+      {
+        "from": "CA,p2",
+        "to": "G8,p1"
+      },
+      {
+        "from": "CB,p2",
+        "to": "G9,p1"
+      },
+      {
+        "from": "MVA,b",
+        "to": "G10,p1"
+      },
+      {
+        "from": "MVB,b",
+        "to": "G11,p1"
+      },
+      {
+        "from": "VT,p2",
+        "to": "G12,p1"
+      },
+      {
+        "from": "IK,p2",
+        "to": "G13,p1"
+      }
+    ],
+    "probes": [
+      {
+        "name": "vp",
+        "at": "MXA,d",
+        "color": "#6ecbf5"
+      },
+      {
+        "name": "vn",
+        "at": "MXB,d",
+        "color": "#e6862c"
+      },
+      {
+        "name": "tail",
+        "at": "MT,d",
+        "color": "#68bf77"
+      }
+    ],
+    "notes": [
+      {
+        "x": 20,
+        "y": -75,
+        "title": "01   Start the oscillator",
+        "lines": [
+          "IK breaks symmetry through RK = 100 kΩ.",
+          "MXA and MXB sustain oscillation against",
+          "the 6 Ω series loss in each tank branch."
+        ]
+      },
+      {
+        "x": 455,
+        "y": -75,
+        "title": "02   Measure frequency",
+        "lines": [
+          "Inspect vp and vn in the last 4 ns. Count",
+          "ten cycles of vp between rising crossings.",
+          "Divide ten by the elapsed time."
+        ]
+      },
+      {
+        "x": 880,
+        "y": -75,
+        "title": "03   Sweep the tuning bias",
+        "lines": [
+          "VT biases the shorted drains and sources",
+          "of MVA and MVB. Compare 0, 0.9 and 1.8 V.",
+          "Expect about 10.7, 13.5 and 13.9 GHz at TT."
+        ]
+      }
+    ]
+  },
+  "analysis": {
+    "mode": "transient",
+    "t_stop": 8e-09,
+    "points": 8001,
+    "dtmax": 1e-12,
+    "solver": "bdf2"
+  }
+}

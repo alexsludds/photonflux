@@ -206,7 +206,7 @@
       <label>bw <input id="an-nz-bw" type="text" value="50G" size="4"> Hz</label>
     </span>
     <span class="an-group" data-mode="noise" hidden
-          title="Output-referred voltage noise density at the chosen probe: resistor thermal (incl. PDK), TIA in_noise, diode shot. Electrical circuits only; use transient noise seeds for optical chains.">
+          title="Output-referred voltage noise density at the chosen probe: resistor and SKY130 channel thermal noise, TIA in_noise and diode shot noise. Choose an electrical output.">
       <label>from <input id="an-nq-fstart" type="text" value="1meg" size="5"> Hz</label>
       <label>to <input id="an-nq-fstop" type="text" value="100G" size="5"> Hz</label>
       <label>points <input id="an-nq-points" type="text" value="121" size="4"></label>
@@ -227,7 +227,7 @@
       <label>DFE <input id="an-pl-dfe" type="text" value="1" size="2"></label>
     </span>
     <span class="an-group" data-mode="ac" hidden
-          title="Pairs probes by name: in_<x> drives, out_<x> responds. Reports |S21| and |h21| (f_T at 0 dB).">
+          title="Pairs probes by name: in_<x> drives, out_<x> responds. A DC current source drives transimpedance, a voltage source drives gain. Two-port fixtures measure |S21| and |h21|.">
       <label>from <input id="an-ac-fstart" type="text" value="1meg" size="5"> Hz</label>
       <label>to <input id="an-ac-fstop" type="text" value="1T" size="5"> Hz</label>
       <label>points <input id="an-ac-points" type="text" value="121" size="4"></label>
@@ -260,7 +260,7 @@
         <textarea id="flow-step-checks" rows="2" spellcheck="false"
           placeholder="notch_db < -3"></textarea>
         <div class="rp-note">Expressions see probes, <code>x</code>/<code>t</code> and
-          the variables: min max mean xat_min xat_max cross dbp &hellip; and the stateye
+          the variables: min max mean xat_min xat_max cross at bw_3db vn_rms link_snr_db link_q link_log_ber dbp &hellip; and the stateye
           figures of merit rlm er_db tdecq rel_oma_db(out, in) il_db(out, in) oma_dbm.</div>
         <div class="flow-err" id="flow-measure-err"></div>
       </div>
@@ -404,7 +404,7 @@
     </div>
     <div id="tab-link" class="rpane">
       <div id="link-controls">
-        <label title="BER/Q link report against the PRBS source's known data — pick the received probe (needs a PRBS source). Drop Rx FFE / Rx DFE blocks on the receive path to equalize.">
+        <label title="BER/Q link report against the PRBS source's known data — pick the received probe (needs a PRBS source). Place Rx ADC, Rx FFE or Rx DFE blocks to digitize or equalize the selected receive voltage.">
           BER&nbsp;vs <select id="link-probe"><option value="">—</option></select></label>
         <span class="link-hint">pick a received probe, then Run</span>
       </div>

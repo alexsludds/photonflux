@@ -12,6 +12,10 @@ import pdk
 
 WINDOWS = sys.platform == "win32"
 NAME = "Photonflux-" + ("windows-x64" if WINDOWS else "macos-arm64")
+# Homebrew's libngspice is built for the macOS of the build machine (the
+# macos-15 runner); everything else here targets older releases. A local
+# build on a newer Mac must raise this (MIN_MACOS=26.0) or it fails the check.
+MIN_MACOS = os.environ.get("MIN_MACOS", "15.0")
 
 
 def run(*args, **kwargs):
@@ -21,7 +25,8 @@ def run(*args, **kwargs):
 def launcher(app):
     if WINDOWS:
         csc = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-        run(csc, "/target:winexe", f"/out:{app / 'Photonflux.exe'}", "desktop/Photonflux.cs")
+        run(csc, "/target:winexe", f"/out:{app / 'Photonflux.exe'}",
+            str(Path("desktop/Photonflux.cs").resolve()))
         return app
 
     contents = app / "Contents"
@@ -35,8 +40,72 @@ exec runtime/bin/python3 -I -B -X utf8 launch.py
     (contents / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleName": "Photonflux", "CFBundleExecutable": "Photonflux",
         "CFBundleIdentifier": "io.github.alexsludds.photonflux", "CFBundlePackageType": "APPL",
+        "LSMinimumSystemVersion": MIN_MACOS,
     }))
     return contents / "Resources"
+
+
+def check_mac_linkage(app):
+    """Fail if a bundled Mach-O file loads anything from outside the app or
+    macOS, or needs a newer macOS than MIN_MACOS. The CI runner has Homebrew,
+    so such a dependency would pass the smoke test and fail on a user's Mac.
+    Dependencies are resolved the way dyld does; wheels often keep their build
+    machine's search paths, which are harmless when nothing is found there."""
+    system = ("/usr/lib/", "/System/")
+    exe_dir = next(app.rglob("runtime/bin/python3")).parent
+    newest = tuple(map(int, MIN_MACOS.split(".")))
+    bad = []
+    for f in app.rglob("*"):
+        if f.is_symlink() or not f.is_file() or not (
+                f.suffix in (".dylib", ".so", ".osdi") or os.access(f, os.X_OK)):
+            continue
+        out = subprocess.run(["otool", "-l", f], capture_output=True, text=True).stdout
+        deps, rpaths, cmd = [], [], None
+        for line in out.splitlines():
+            word = line.split()
+            if word[:1] == ["cmd"]:
+                cmd = word[1]
+            elif word[:1] == ["name"] and cmd in ("LC_LOAD_DYLIB", "LC_REEXPORT_DYLIB"):
+                deps.append(word[1])
+            elif word[:1] == ["path"] and cmd == "LC_RPATH":
+                rpaths.append(word[1])
+            elif (word[:1] == ["minos"] and cmd == "LC_BUILD_VERSION" or
+                  word[:1] == ["version"] and cmd == "LC_VERSION_MIN_MACOSX") and \
+                    tuple(map(int, word[1].split("."))) > newest:
+                bad.append(f"{f.relative_to(app)} needs macOS {word[1]}")
+
+        def expand(p):
+            return Path(p.replace("@loader_path", str(f.parent))
+                        .replace("@executable_path", str(exe_dir)))
+
+        for dep in deps:
+            if dep.startswith(system):
+                continue
+            if dep.startswith("@rpath/"):
+                found = [expand(r) / dep[7:] for r in rpaths]
+                if any(c.exists() and app in c.resolve().parents for c in found):
+                    continue
+            elif dep.startswith("@") and app in expand(dep).resolve().parents \
+                    and expand(dep).exists():
+                continue
+            bad.append(f"{f.relative_to(app)} -> {dep}")
+    if bad:
+        raise RuntimeError("Bundled libraries would not load on a user's Mac:\n" + "\n".join(bad))
+
+
+def check_windows_imports(root):
+    """The AMI libraries are built with the runner's MinGW, whose runtime DLLs
+    are on PATH there but not on a user's PC."""
+    allowed = ("kernel32.dll", "msvcrt.dll", "ucrtbase.dll", "api-ms-win-")
+    bad = []
+    for f in (root / "models/ibis_ami/build").rglob("*"):
+        if f.suffix in (".dll", ".exe"):
+            out = subprocess.run(["objdump", "-p", f], capture_output=True, text=True,
+                                 check=True).stdout
+            bad += [f"{f.name} -> {line.split()[-1]}" for line in out.splitlines()
+                    if "DLL Name:" in line and not line.split()[-1].lower().startswith(allowed)]
+    if bad:
+        raise RuntimeError("AMI libraries need DLLs that are not bundled:\n" + "\n".join(bad))
 
 
 def build(work):
@@ -56,7 +125,8 @@ def build(work):
     with tempfile.TemporaryDirectory() as tmp:
         compiler.build(Path(tmp), root / "bin")
     binary = root / "bin" / ("openvaf-ir.exe" if WINDOWS else "openvaf-ir")
-    run(binary, "vendor/BSIM4/bsim4.va", "-o", root / "bin/bsim4.osdi")
+    run(binary, "vendor/BSIM4/bsim4.va", "-o", root / "bin/bsim4.osdi",
+        env=dict(os.environ, MACOSX_DEPLOYMENT_TARGET="13.0"))
     if not (root / "bin/bsim4.osdi").is_file():
         raise RuntimeError("OpenVAF did not produce the BSIM4 library")
 
@@ -82,7 +152,20 @@ def build(work):
         run("codesign", "--force", "--sign", "-", shim)
     run(python, "-B", "-X", "utf8", "-c",
         "from photonflux import ami_build; step = ami_build.build_photonflux(); assert step.ok, step",
-        cwd=root, env=dict(os.environ, CC="gcc" if WINDOWS else "clang"))
+        cwd=root, env=dict(os.environ, CC="gcc" if WINDOWS else "clang",
+                           MACOSX_DEPLOYMENT_TARGET="13.0"))
+    # Python never writes bytecode here (-B, and the app may be read-only), and
+    # a ZIP keeps file times only to 2 s, which would make timestamp-checked
+    # .pyc files look stale. Hash-checked ones are always used.
+    subprocess.run([python, "-m", "compileall", "-q", "-j", "0", "--invalidation-mode",
+                    "unchecked-hash", runtime, root / "photonflux", root / "webapp"],
+                   check=False, stdout=subprocess.DEVNULL)
+    site = runtime / ("Lib" if WINDOWS else "lib/python3.12") / "site-packages"
+    shutil.rmtree(site / "torch/include")      # C++ headers; the deepest paths
+    if WINDOWS:
+        check_windows_imports(root)
+    else:
+        check_mac_linkage(app)
     # Verify relocation, including paths containing spaces, outside the source tree.
     dest = work / "Release test"
     app.rename(dest)
@@ -92,7 +175,7 @@ def build(work):
     if WINDOWS:
         shutil.make_archive(NAME, "zip", work, app.name)
     else:
-        run("ditto", "-c", "-k", "--keepParent", app, NAME + ".zip")
+        run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", app, NAME + ".zip")
 
 
 if __name__ == "__main__":

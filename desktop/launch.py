@@ -14,14 +14,26 @@ WINDOWS = sys.platform == "win32"
 sys.path.insert(0, str(ROOT / "webapp"))
 
 
-def serve(data, port=8642):
+PORT = 8642
+
+
+def running(url):
+    """Whether a Photonflux server already answers at url."""
+    try:
+        return b"photonflux" in urlopen(url, timeout=2).read().lower()
+    except OSError:
+        return False
+
+
+def serve(data, port=PORT):
     # ngspice's .lib parser splits absolute paths containing spaces.
     os.chdir(ROOT)
     compiler = ROOT / "bin" / ("openvaf-ir.exe" if WINDOWS else "openvaf-ir")
     library = "ngspice.dll" if WINDOWS else "libngspice.dylib"
     os.environ.update(PHOTONFLUX_DATA_DIR=str(data), PDK_ROOT="pdk",
                       NGSPICE_LIBRARY_PATH=str(ROOT / "pdk" / library),
-                      OPENVAF_IR=str(compiler), PHOTONFLUX_OPENVAF_IR=str(compiler))
+                      OPENVAF_IR=str(compiler), PHOTONFLUX_OPENVAF_IR=str(compiler),
+                      PHOTONFLUX_JAX_CACHE=str(data / "xla"))
     os.environ.pop("SKY130_NGSPICE_LIB", None)
     import server
 
@@ -35,8 +47,13 @@ def serve(data, port=8642):
                 return False
             return True
 
+    class Server(server.ThreadingHTTPServer):
+        # On Windows SO_REUSEADDR lets a second process bind a port that is
+        # already listening; requests would then go to either server.
+        allow_reuse_address = not WINDOWS
+
     # A stable origin preserves browser storage across launches and updates.
-    http = server.ThreadingHTTPServer(("127.0.0.1", port), LocalHandler)
+    http = Server(("127.0.0.1", port), LocalHandler)
     host = f"127.0.0.1:{http.server_port}"
     url = "http://" + host
     server._load_engine()
@@ -52,9 +69,13 @@ def smoke():
     import tkinter
     tkinter.Tk().destroy()
     with tempfile.TemporaryDirectory() as tmp:
-        http, url = serve(Path(tmp), port=0)
+        # real data folders have spaces (Application Support) and may not be ASCII
+        data = Path(tmp) / "Application Support é"
+        data.mkdir()
+        http, url = serve(data, port=0)
         assert b"photonflux" in urlopen(url).read().lower()
-        for name in ("01_photodiode_tia", "06_sky130_nfet_ft"):
+        # photonics, a SKY130 FET, and the bundled IBIS-AMI Tx/Rx libraries
+        for name in ("01_photodiode_tia", "06_sky130_nfet_ft", "50_ami_serdes_link"):
             body = urlopen(f"{url}/api/examples/{name}").read()
             try:
                 result = json.load(urlopen(url + "/api/run", data=body, timeout=1200))
@@ -74,6 +95,10 @@ def launch():
     base = Path(os.environ["LOCALAPPDATA"]) if WINDOWS else Path.home() / "Library/Application Support"
     data = base / "Photonflux"
     data.mkdir(parents=True, exist_ok=True)
+    url = f"http://127.0.0.1:{PORT}"
+    if running(url):            # already open: show it instead of starting twice
+        webbrowser.open(url)
+        return
     sys.stdout = sys.stderr = (data / "desktop.log").open("w", encoding="utf-8", buffering=1)
     window = tk.Tk()
     window.title("Photonflux")
@@ -83,19 +108,28 @@ def launch():
     button.pack(pady=(0, 16))
     ttk.Button(window, text="Quit Photonflux", command=window.destroy).pack(pady=(0, 16))
 
-    def start():
-        try:
-            _, url = serve(data)
-        except Exception as error:
-            traceback.print_exc()
-            status.config(text=f"Could not start Photonflux. {error}\nSee {data / 'desktop.log'}")
-            return
+    def ready(url):
         status.config(text=f"Running at {url}\nKeep this window open while you work.")
         button.config(state="normal", command=lambda: webbrowser.open(url))
         webbrowser.open(url)
 
-    window.after(100, start)
+    def failed(error):
+        status.config(text=f"Could not start Photonflux. {error}\nSee {data / 'desktop.log'}")
+
+    def start():
+        # importing the solver takes a while; keep the window responsive
+        try:
+            _, url = serve(data)
+        except Exception as error:  # noqa: BLE001 - shown to the user
+            traceback.print_exc()
+            window.after(0, failed, error)
+        else:
+            window.after(0, ready, url)
+
+    threading.Thread(target=start, daemon=True).start()
     window.mainloop()
+    # interpreter shutdown can wait on a solve still running in another thread
+    os._exit(0)
 
 
 if __name__ == "__main__":

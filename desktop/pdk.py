@@ -47,7 +47,11 @@ def stage(dest):
     ))
     if sys.platform == "darwin":
         brew = Path(subprocess.check_output(["brew", "--prefix", "libngspice"], text=True).strip())
-        shutil.copyfile(brew / "lib/libngspice.dylib", dest / "libngspice.dylib")
+        lib = dest / "libngspice.dylib"
+        shutil.copyfile((brew / "lib/libngspice.dylib").resolve(), lib)
+        lib.chmod(0o755)
+        subprocess.run(["install_name_tool", "-id", "@loader_path/libngspice.dylib", lib], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", lib], check=True)
         shutil.copy(brew / "COPYING", dest / "ngspice-COPYING")
     elif sys.platform == "win32":
         package = download(

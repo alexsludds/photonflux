@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: ['feature/**']
-    paths: ['desktop/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'photonflux/**', 'webapp/**', 'models/**', 'pyproject.toml',
+            '.github/workflows/desktop.yml']
     tags: ['v*']
 
 permissions:

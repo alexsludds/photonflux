@@ -1,4 +1,4 @@
-# Local Python venv (706 MB, Mac-native) — never push to the Space
+# Local Python venv (706 MB, Mac-native)
 .venv-circulax/
 
 # Generated plots / scratch
@@ -40,3 +40,7 @@ webapp/models_user/
 # vendor kits downloaded under their own licenses (examples/ibis_ami/README.md)
 models/ibis_ami/build/
 examples/ibis_ami/vendor/
+
+# Desktop release archives and Python wheel build output
+/Photonflux-*.zip
+/build/

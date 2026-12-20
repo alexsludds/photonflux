@@ -1,21 +1,16 @@
 # syntax=docker/dockerfile:1
 # ---------------------------------------------------------------------------
-# photonflux public web demo — single image that serves the static editor AND
-# runs the JAX/circulax solver (webapp/server.py). Target: a Linux x86_64 host
-# that can run a container (GitHub Codespaces via ghcr.io, Google Cloud Run,
-# a VPS, …). The whole app is one origin, so there is no CORS/frontend change.
+# Local Linux x86_64 image for the editor and JAX/circulax solver.
 #
 # bosdi's Verilog-A lowering and the SKY130 FET path need a Linux `openvaf-ir`
 # (the cdaunt OpenVAF fork, which has no upstream release) and freshly-compiled Linux
-# `.osdi`. Compiling openvaf-ir takes Rust + LLVM 18, so CI builds it once
-# (docker/openvaf-ir.Dockerfile, .github/workflows/openvaf-ir.yml) and this
-# image downloads that release asset (OPENVAF_IR_URL).
+# `.osdi`. Compiling openvaf-ir takes Rust + LLVM 18, so this image downloads
+# a prebuilt one from the `openvaf-ir` release (OPENVAF_IR_URL). To rebuild it,
+# see docker/openvaf-ir.Dockerfile.
 # The photonic models need no native toolchain at runtime: `bosdi` lowers
 # them to pure-Python JAX (cached under models/__jax__/), and the warmup
 # step pre-populates that cache.
 #
-# NOTE: this image has not been built on this (arm64, no-daemon) machine. The
-# authoritative build is .github/workflows/image.yml — see docs/README-DEPLOY.md.
 # ---------------------------------------------------------------------------
 
 ARG PY_VER=3.12
@@ -68,7 +63,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libngspice0 git ca-certificates libstdc++6 zlib1g libzstd1 libtinfo6 libxml2 binutils \
     && rm -rf /var/lib/apt/lists/*
 
-# Non-root uid 1000 — the Codespaces devcontainer's remoteUser.
+# Run the solver as a non-root user.
 RUN useradd -m -u 1000 user
 ENV HOME=/home/user
 WORKDIR /app
@@ -104,7 +99,7 @@ USER user
 # volare drops the PDK under $HOME/.volare/sky130A (toolchain.py's default).
 # Only the ngspice library and the sky130_fd_pr device models it includes are
 # used; drop the ~1 GB of standard cells, IO, SRAM and sky130B in the same layer
-# so the published image (and every Codespace pull) stays small.
+# so the published image stays small.
 RUN python -m volare enable --pdk sky130 ${SKY130_PDK_COMMIT} \
     && pdk="$(readlink -f "$HOME/.volare/sky130A")" \
     && find "$pdk" -mindepth 1 -maxdepth 1 ! -name libs.tech ! -name libs.ref -exec rm -rf {} + \

@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from photonflux import pdks
+from photonflux import pdks, toolchain
 
 # repo root (webapp/'s parent) — built-in Verilog-A sources live under models/
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -3382,7 +3382,7 @@ _NOISY_BUILDERS = {"cwn": _cw_laser_noisy, "pdn": _photodiode_noisy,
 # user-uploaded Verilog-A models (webapp/models_user/*.va)
 # ---------------------------------------------------------------------------
 
-USER_VA_DIR = Path(__file__).resolve().parent / "models_user"
+USER_VA_DIR = toolchain.DATA_DIR / "models_user"
 
 
 def _veriloga_file(entry: dict) -> Path | None:

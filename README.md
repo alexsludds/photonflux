@@ -4,14 +4,15 @@ https://github.com/user-attachments/assets/0dac7b0e-1fee-4d63-bde9-962e2db27d65
 
 <sub>🔊 Sound on. The 65-second trailer, VHS-tape vintage, seagulls included.</sub>
 
-**[▶ Try it in your browser](https://alexsludds.github.io/photonflux/)**: the
-schematic editor with every example pre-simulated. There's nothing to install
-and no sign-in; pick an example and press Run.
+**[Download Photonflux for Mac](https://github.com/alexsludds/photonflux/releases/latest)**
+(Apple Silicon, macOS 15 or newer)
 
-To simulate circuits you edit, run the full simulator for free in a Codespace
-(needs a GitHub account; the app opens on port 7860 after about a minute):
-
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/alexsludds/photonflux?quickstart=1)
+Extract the ZIP and open **Photonflux.app**. Keep its window open while you
+work. The editor opens in your default browser and simulations run on your
+Mac. No Docker, Python installation, or account required. The app is not
+signed: on first launch, dismiss the warning, then click **Open Anyway** in
+System Settings → Privacy & Security. On Linux or Windows, use the
+[Quick start](#quick-start), or build the `Dockerfile` locally.
 
 Photonflux simulates **Verilog-A photonic compact models** together with **real
 SKY130 PDK transistors** inside [circulax](https://github.com/gdsfactory/circulax)
@@ -56,7 +57,7 @@ flowchart TD
   CX --> EX["examples/<br/>standalone benches → out/*.png"]
   CX --> WEB["webapp/<br/>schematic editor + solver"]
   CX --> TST["tests/<br/>steady-state physics pins"]
-  WEB --> DOC["Dockerfile → Google Cloud Run"]
+  WEB --> DOC["Desktop app → local solver"]
 ```
 
 ## Quick start
@@ -197,22 +198,13 @@ Linux-only (even 32-bit) vendor binaries run in a Docker container. The
 models and the six example studies; [docs/ibis-ami.md](docs/ibis-ami.md) has
 the design notes.
 
-## Deploy it as a public web app ([docs/README-DEPLOY.md](docs/README-DEPLOY.md))
+## Desktop releases
 
-The solver is JAX + native `circulax`, so a pure static / WebAssembly (GitHub
-Pages) build isn't possible — instead **one container serves both** the static
-UI and the `/api/run` solver. The image (repo-root [`Dockerfile`](Dockerfile))
-downloads a CI-built Linux `openvaf-ir`, installs circulax + the SKY130 PDK, and
-pre-warms every model cache via [`webapp/warmup.py`](webapp/warmup.py). Public
-builds disable Verilog-A upload and cap run time by env var.
-
-CI publishes the image to `ghcr.io/alexsludds/photonflux`, and the
-**Open in Codespaces** badge above runs it for free on the visitor's own
-Codespaces quota (the Codespace serves the image's copy of the code, not edits
-in the workspace). For a public URL without sign-in, Google Cloud Run costs $0
-at demo traffic but needs billing enabled; see
-[docs/README-DEPLOY.md](docs/README-DEPLOY.md) (Hugging Face's Docker SDK went
-paid for free accounts in 2026).
+[Desktop](.github/workflows/desktop.yml) builds and tests the Mac app on every
+pull request that touches it. Releases are automatic: to ship one, bump the
+version in `pyproject.toml` and `photonflux/__init__.py` in your PR. When it
+merges, CI publishes `v<version>` once the packaged app passes its photonics,
+SKY130 and IBIS-AMI simulations. Merges that keep the version publish nothing. See [desktop/README.md](desktop/README.md).
 
 ## Standalone examples — `examples/` ([examples/README.md](examples/README.md))
 
@@ -303,8 +295,8 @@ tests/            circulax model-physics pins (steady state); transient studies
                   live in examples/
 include/          Verilog-A headers (discipline.h, constants.h)
 bin/openvaf-ir    Verilog-A → OSDI compiler (arm64; rebuilt for Linux in the image)
-Dockerfile        one-container build for public hosting
-docs/README-DEPLOY.md  deployment guide (Google Cloud Run, etc.)
+Dockerfile        local Linux container build
+desktop/               desktop launchers and release build
 ```
 
 ## Toolchain
@@ -340,8 +332,8 @@ cargo build --release -p openvaf-driver --bin openvaf-r \
 ```
 
 (On macOS the fork links the `.osdi` dylibs through clang, which supplies the
-SDK and `-lSystem`. The Linux binary for the container is built by
-[`docker/openvaf-ir.Dockerfile`](docker/openvaf-ir.Dockerfile) in CI.)
+SDK and `-lSystem`. The Linux binary for the container comes from
+[`docker/openvaf-ir.Dockerfile`](docker/openvaf-ir.Dockerfile).)
 
 ## Writing a new photonic model
 

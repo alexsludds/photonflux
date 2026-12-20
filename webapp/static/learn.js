@@ -247,6 +247,7 @@ async function playLesson(doc, meta, opts = {}) {
 
 function exitLesson() {
   const done = lesson?.onExit;
+  if (lesson) lesson.pendingRun = false;
   lesson = null;
   document.body.classList.remove("present", "lesson-wide");
   clearSpotlight();
@@ -261,7 +262,7 @@ const onLessonTab = () => !!lesson && tabs[activeTab] === lesson.tab;
 function toLessonTab() {
   if (!lesson) return false;
   const i = tabs.indexOf(lesson.tab);
-  if (i < 0) { setHint("The lesson's tab was closed — Reset reloads its testbench.", true); return false; }
+  if (i < 0) { setHint("The lesson's tab was closed: go back to Lessons and reopen it.", true); return false; }
   if (i !== activeTab) activateTab(i);
   return true;
 }
@@ -269,7 +270,7 @@ function toLessonTab() {
 // ---------------------------------------------------------------------------
 // slide navigation + entry effects
 // ---------------------------------------------------------------------------
-function goSlide(i, { force = false } = {}) {
+async function goSlide(i, { force = false } = {}) {
   if (!lesson) return;
   const n = lesson.doc.slides.length;
   i = Math.max(0, Math.min(n - 1, i));
@@ -278,6 +279,7 @@ function goSlide(i, { force = false } = {}) {
   lesson.checkState = null;
   lesson.stickyTab = null;
   lesson.neutralRun = false;
+  lesson.pendingRun = false;
   const p = lessonProg(lesson.id);
   if (!p.seen.includes(i)) p.seen.push(i);
   if (i === n - 1) p.done = true;
@@ -290,7 +292,9 @@ function goSlide(i, { force = false } = {}) {
   if (sl.enter && toLessonTab()) {
     // the run a slide makes on entry shows the starting point; it isn't graded
     if (sl.enter.run) lesson.neutralRun = true;
-    applyOps(sl.enter);
+    renderSlide();
+    await applyOps(sl.enter);         // a reset reloads first: frame after it
+    if (!lesson || lesson.slide !== i) return;
   }
   renderSlide();
   if (onLessonTab()) {
@@ -306,9 +310,11 @@ const normFocus = (f) => !f ? {} : Array.isArray(f)
 async function applyOps(op) {
   if (op.reset) {
     try {
-      loadDocument(lesson.doc.example
+      const doc = lesson.doc.example
         ? await (await fetch("/api/examples/" + encodeURIComponent(lesson.doc.example))).json()
-        : lesson.doc.document);
+        : lesson.doc.document;
+      if (!toLessonTab()) return;     // the user may have switched tabs meanwhile
+      loadDocument(doc);
     } catch (e) { setHint(`could not reset: ${e}`, true); return; }
   }
   if (op.analysis) applyAnalysis(op.analysis);
@@ -338,6 +344,7 @@ let knobDragging = false;
 function setParamsLive(map) {
   if (!knobDragging) {
     undoStack.push(JSON.stringify(state));
+    if (undoStack.length > 100) undoStack.shift();
     redoStack = [];
     knobDragging = true;
   }
@@ -636,6 +643,13 @@ function compile(expr, args) {
   return new Function(...args, `const {${MATH_NAMES}} = Math; return (${sub});`);
 }
 
+// render() runs on every pan and drag: redraw the theory plot once per frame
+let plotFrame = 0;
+function schedulePlot() {
+  if (plotFrame) return;
+  plotFrame = requestAnimationFrame(() => { plotFrame = 0; drawPlot(); });
+}
+
 function drawPlot() {
   if (!lesson) return;
   const sl = lesson.doc.slides[lesson.slide];
@@ -727,9 +741,10 @@ function instBox(id) {
 
 window.learnAfterRender = function learnAfterRender() {
   // also keep a live theory plot in step with inspector edits
-  if (lesson) drawPlot();
-  const ed = !lesson && window.pfEditor?.active() ? window.pfEditor.focusInfo() : null;
-  if (ed) window.pfEditor.afterRender();
+  if (lesson) schedulePlot();
+  const editing = !lesson && window.pfEditor?.active();
+  if (editing) window.pfEditor.afterRender();    // pick mode may toggle focus first
+  const ed = editing ? window.pfEditor.focusInfo() : null;
   if (!(lesson && onLessonTab()) && !(ed && ed.onTab)) { clearSpotlight(); return; }
   const focus = normFocus(ed ? ed.focus : lesson.doc.slides[lesson.slide].focus);
   const ids = Object.keys(focus).filter((id) => state.instances[id]);
@@ -816,7 +831,8 @@ function md(src) {
 // ---------------------------------------------------------------------------
 // keys: ← / → (and PageUp / PageDown, for presentation clickers) page slides
 // ---------------------------------------------------------------------------
-document.addEventListener("keydown", (ev) => {
+// capture phase on window, ahead of app.js: Escape here must not also stop a run
+window.addEventListener("keydown", (ev) => {
   if (!lesson || railPanel !== "learn") return;
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" && document.activeElement.type !== "range") return;
@@ -829,9 +845,10 @@ document.addEventListener("keydown", (ev) => {
     if (tag === "INPUT") return;
     ev.preventDefault(); goSlide(lesson.slide - 1);
   } else if (ev.key === "Escape" && document.body.classList.contains("present")) {
+    ev.stopImmediatePropagation();
     togglePresent();
   }
-});
+}, true);
 
 // the lesson editor (learn-editor.js) builds on these
 window.pfLearn = {

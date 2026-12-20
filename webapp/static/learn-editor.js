@@ -29,7 +29,7 @@ let ed = null;
 let creating = false;
 
 const slugify = (t) => String(t || "").toLowerCase().normalize("NFKD")
-  .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "lesson";
+  .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/^index$/, "index-lesson") || "lesson";
 const blankSlide = (title = "New slide") => ({ title, body: "" });
 const cur = () => ed.lesson.slides[ed.sel];
 
@@ -561,12 +561,21 @@ async function act(what, e) {
   const S = ed.lesson.slides;
   switch (what) {
     case "close": closeEditor(); return;
-    case "preview":
+    case "preview": {
       if (!toTab()) return;
+      // the slides' set/reset ops run on this tab: put the author's circuit
+      // back afterwards, so preview never leaks into the next capture
+      const snap = JSON.stringify(state);
       L().playLesson(JSON.parse(JSON.stringify(ed.lesson)), ed.meta, {
         noLoad: true, preview: true, startAt: ed.sel, backLabel: "Editor",
-        onExit: () => { if (ed) { L().renderLearn(); } } });
+        onExit: () => {
+          if (ed && onTab() && JSON.stringify(state) !== snap) {
+            state = JSON.parse(snap); resolveSheet(); autosave(); render(); renderInspector();
+          }
+          if (ed) L().renderLearn();
+        } });
       return;
+    }
     case "save-menu": {
       const m = el("learn").querySelector(".le-menu");
       m.hidden = !m.hidden;

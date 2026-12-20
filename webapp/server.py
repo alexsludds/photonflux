@@ -163,8 +163,9 @@ def _save_lesson(payload: dict) -> dict:
     if not isinstance(lesson, dict) or not isinstance(meta, dict):
         raise ValueError("lesson and meta must be objects")
     lid = str(lesson.get("id") or "")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", lid):
-        raise ValueError("lesson id must be lowercase letters, digits and dashes")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", lid) or lid == "index":
+        raise ValueError("lesson id must be lowercase letters, digits and dashes "
+                         "(and not 'index')")
     slides = lesson.get("slides")
     if not str(lesson.get("title") or "").strip() or not isinstance(slides, list) or not slides:
         raise ValueError("a lesson needs a title and at least one slide")
@@ -183,7 +184,11 @@ def _save_lesson(payload: dict) -> dict:
             t["lessons"].remove(lid)
     tr = next((t for t in tracks if t.get("title") == track), None)
     if tr is None:
-        slug = re.sub(r"[^a-z0-9]+", "-", track.lower()).strip("-") or "track"
+        slug = base = re.sub(r"[^a-z0-9]+", "-", track.lower()).strip("-") or "track"
+        taken = {t.get("id") for t in tracks}
+        n = 2
+        while slug in taken:
+            slug, n = f"{base}-{n}", n + 1
         tr = {"id": slug, "title": track, "color": _TRACK_COLORS[len(tracks) % len(_TRACK_COLORS)],
               "blurb": "", "lessons": []}
         tracks.append(tr)
@@ -409,14 +414,22 @@ class Handler(BaseHTTPRequestHandler):
             self._json(self._upload(payload))
             return
         if route == "/api/tutorials":
+            # writes repo files the app later trusts (figure HTML, plot
+            # formulas): refuse cross-site posts, which a "simple" text/plain
+            # fetch from any page the developer visits could otherwise make
+            origin = self.headers.get("Origin")
+            if (self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json"
+                    or (origin and origin.split("://", 1)[-1] != self.headers.get("Host"))):
+                self._json({"ok": False, "error": "cross-site request refused"}, 403)
+                return
             if not _ALLOW_LESSON_SAVE:
                 self._json({"ok": False, "error": "saving lessons is disabled "
                             "on this server (PHOTONFLUX_ALLOW_LESSON_SAVE=0)"}, 403)
                 return
             try:
                 self._json({"ok": True, **_save_lesson(payload)})
-            except ValueError as exc:
-                self._json({"ok": False, "error": str(exc)}, 400)
+            except (ValueError, TypeError, AttributeError) as exc:
+                self._json({"ok": False, "error": f"bad lesson: {exc}"}, 400)
             return
         if route == "/api/eyemeasure":
             # stateye scoring of an eye the browser already has: CPU-bound

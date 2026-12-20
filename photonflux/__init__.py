@@ -21,7 +21,7 @@ House convention: optical nodes carry the coherent field (complex ``E``,
 power = ``|E|^2``); lasers are CW only and all modulation happens in modulators.
 """
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 __all__ = [
     "cx",

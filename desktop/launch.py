@@ -108,17 +108,29 @@ def launch():
     def failed(error):
         status.config(text=f"Could not start Photonflux. {error}\nSee {data / 'desktop.log'}")
 
+    outcome = []
+
     def start():
         # importing the solver takes a while; keep the window responsive
         try:
             _, url = serve(data)
         except Exception as error:  # noqa: BLE001 - shown to the user
             traceback.print_exc()
-            window.after(0, failed, error)
+            outcome.append((failed, error))
         else:
-            window.after(0, ready, url)
+            outcome.append((ready, url))
+
+    def poll():
+        # Tk 9 drops after() calls made from other threads, so only the main
+        # thread touches Tk: it polls for the worker's result.
+        if outcome:
+            handler, value = outcome[0]
+            handler(value)
+        else:
+            window.after(100, poll)
 
     threading.Thread(target=start, daemon=True).start()
+    poll()
     window.mainloop()
     # interpreter shutdown can wait on a solve still running in another thread
     os._exit(0)

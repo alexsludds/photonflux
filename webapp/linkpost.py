@@ -7,6 +7,8 @@ adaptation. Conventions:
 
   * decision samples: symbol lag from the correlation peak, sampling phase
     at the centre of the bathtub floor (as a BERT picks it), symbol-spaced
+  * an Rx ADC block quantizes the decision samples (plus its input noise and
+    aperture jitter) before the equalizer sees them
   * RX FFE/DFE designed by data-aided least squares (the Wiener solution
     computed from the record itself); the DFE feeds back known symbols
   * Q-fit BER: per-eye Q = (mu2 - mu1)/(sigma1 + sigma2), each eye's error
@@ -142,6 +144,57 @@ def _align(samples: np.ndarray, tx: np.ndarray, osr: int,
             if c > best[2]:
                 best = (ph, lag, c)
     return best
+
+
+def _adc(samples: np.ndarray, phase: int, osr: int, nsym: int, ui: float,
+         adc: dict, seed: int) -> tuple[np.ndarray, dict]:
+    """Baud-rate ADC: one sample per UI at ``phase`` with input noise and
+    aperture jitter, quantized mid-rise to n_bits over the full scale.
+    The noise draw is fixed by ``seed``, so an optimizer sees a smooth cost."""
+    rng = np.random.default_rng(1000 + seed)
+    k = np.arange(nsym) * osr + phase
+    k = k[k < len(samples)].astype(float)
+    pos = k + rng.standard_normal(len(k)) * adc["jitter_rms"] / ui * osr
+    y = np.interp(pos, np.arange(len(samples)), samples)
+    y = y + rng.standard_normal(len(y)) * adc["noise_rms"]
+    if not 1 <= adc["n_bits"] <= 16 or not float(adc["n_bits"]).is_integer():
+        raise ValueError("Rx ADC resolution must be an integer from 1 to 16 bits")
+    n_bits = int(adc["n_bits"])
+    if adc["vfs"] < 0.0:
+        raise ValueError("Rx ADC full-scale range (vfs) must be >= 0")
+    # range on the settled half of the record: a start-up transient (an
+    # offset loop acquiring) must not set the full scale
+    tail = y[len(y) // 2:]
+    if len(tail) == 0:
+        raise ValueError("Rx ADC received no samples to quantize")
+    if adc["vfs"] > 0.0:
+        mid, vfs = float(tail.mean()), float(adc["vfs"])
+        clipped = float(np.mean(np.abs(tail - mid) > vfs / 2))
+    else:
+        mid = 0.5 * float(tail.max() + tail.min())
+        vfs = max(float(np.ptp(tail)), 1e-12)
+        clipped = 0.0
+    lsb = vfs / 2 ** n_bits
+    code = np.floor((y - mid) / lsb)
+    top = 2 ** (n_bits - 1)
+    return ((np.clip(code, -top, top - 1) + 0.5) * lsb + mid,
+            {"n_bits": n_bits, "vfs": vfs, "lsb": lsb, "clipped": clipped,
+             "noise_rms": float(adc["noise_rms"]),
+             "jitter_rms": float(adc["jitter_rms"])})
+
+
+def _slicer_snr_db(eq: np.ndarray, tx: np.ndarray, nlv: int) -> float:
+    """Slicer SNR: level variance over the mean-square error about each
+    level's own mean (ISI + noise + quantization)."""
+    err = np.zeros(len(eq))
+    mus = np.zeros(len(eq))
+    for f in np.linspace(0, 1, nlv):
+        sel = np.isclose(tx, f, atol=1e-6)
+        if sel.any():
+            mus[sel] = eq[sel].mean()
+            err[sel] = eq[sel] - mus[sel]
+    return float(10.0 * np.log10(np.var(mus) / (np.mean(err ** 2) + 1e-30)
+                                 + 1e-30))
 
 
 def _ls_equalize(y: np.ndarray, a: np.ndarray, n_ffe: int, n_dfe: int,
@@ -376,9 +429,18 @@ def link_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
 
     eq_all, a_all = [], []
     ffe, dfe = np.array([1.0]), np.zeros(0)
+    adc = cfg.get("adc")
+    if adc and trs[0].get("unit", "V") != "V":
+        log.append("link report: Rx ADC skipped for a non-voltage probe")
+        adc = None
+    adc_info = None
     for i, tr in enumerate(trs):
         samples = samples0 if i == 0 else _uniform(t, tr["values"], ui, osr)[1]
-        y = samples[phase::osr][:nsym_rec]
+        if adc:
+            y, info = _adc(samples, phase, osr, nsym_rec, ui, adc, i)
+            adc_info = adc_info or info
+        else:
+            y = samples[phase::osr][:nsym_rec]
         m = min(len(y) - lag, nsym_rec)
         y_k = y[lag: lag + m]
         a_k = tx[:m]
@@ -399,8 +461,17 @@ def link_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
 
     counted = _count_errors(eq, a_eq, nlv)
     qfit = _qfit(eq, a_eq, nlv)
+    snr_db = _slicer_snr_db(eq, a_eq, nlv)
     tub = _bathtub(samples0, tx, osr, phase, lag, skip, nlv)
 
+    if adc_info:
+        log.append(
+            f"Rx ADC: {adc_info['n_bits']} bits over {adc_info['vfs']:.4g} V "
+            f"(LSB {adc_info['lsb'] * 1e3:.3g} mV), noise "
+            f"{adc_info['noise_rms'] * 1e3:.3g} mVrms, jitter "
+            f"{adc_info['jitter_rms'] * 1e15:.3g} fs rms"
+            + (f", {adc_info['clipped']:.2%} of second-half samples clip"
+               if adc_info["clipped"] else ""))
     seed_tag = f" x {len(trs)} seeds" if len(trs) > 1 else ""
     eq_tag = ""
     if eq_active:
@@ -410,7 +481,8 @@ def link_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
     log.append(f"link report: {counted['symbols']} symbols{seed_tag} @ phase "
                f"{phase}/{osr}, lag {lag} UI (corr {corr:.3f}); counted BER "
                f"{counted['ber']:.3g}, Q-fit BER "
-               f"{qfit.get('ber_est', 0):.3g}{eq_tag}")
+               f"{qfit.get('ber_est', 0):.3g}, slicer SNR {snr_db:.1f} dB"
+               f"{eq_tag}")
     tdecq = None
     if nlv == 4 and trs[0].get("unit") == "mW":
         tdecq = _tdecq_report(t, trs[0]["values"], pattern, ui, cfg, log)
@@ -421,6 +493,7 @@ def link_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
         "sampling_phase_ui": phase / osr, "lag_ui": lag, "corr": corr,
         "seeds": len(trs),
         "counted": counted, "qfit": qfit, "bathtub": tub,
+        "snr_db": snr_db, "adc": adc_info,
         "ffe_taps": [float(x) for x in ffe],
         "dfe_taps": [float(x) for x in dfe],
         "adapt_rate": mu, "adaptive": bool(mu > 0.0),

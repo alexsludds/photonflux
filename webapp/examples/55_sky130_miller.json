@@ -1,0 +1,475 @@
+{
+  "title": "Two-stage Miller op amp (SKY130)",
+  "group": "Electronics — analog",
+  "description": "Measure open-loop gain and phase margin with a 2 pF load. Change the series nulling resistor to see how it shifts the compensation zero.",
+  "schematic": {
+    "instances": {
+      "VDD": {
+        "type": "vdc",
+        "x": 40,
+        "y": 120,
+        "rot": 0,
+        "settings": {
+          "V": 1.8
+        }
+      },
+      "VIN": {
+        "type": "vdc",
+        "x": 840,
+        "y": 370,
+        "rot": 0,
+        "settings": {
+          "V": 1.0
+        }
+      },
+      "IB": {
+        "type": "idc",
+        "x": 180,
+        "y": 120,
+        "rot": 0,
+        "settings": {
+          "I": 2e-05
+        }
+      },
+      "MB": {
+        "type": "sky130_nfet",
+        "x": 180,
+        "y": 500,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 1
+        },
+        "flip": true
+      },
+      "M5": {
+        "type": "sky130_nfet",
+        "x": 530,
+        "y": 540,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 2.0
+        }
+      },
+      "M1": {
+        "type": "sky130_nfet",
+        "x": 400,
+        "y": 340,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 2.0
+        }
+      },
+      "M2": {
+        "type": "sky130_nfet",
+        "x": 680,
+        "y": 340,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 2.0
+        },
+        "flip": true
+      },
+      "M3": {
+        "type": "sky130_pfet",
+        "x": 420,
+        "y": 120,
+        "rot": 180,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 1.0
+        }
+      },
+      "M4": {
+        "type": "sky130_pfet",
+        "x": 660,
+        "y": 120,
+        "rot": 180,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 1.0
+        },
+        "flip": true
+      },
+      "M6": {
+        "type": "sky130_pfet",
+        "x": 1060,
+        "y": 120,
+        "rot": 180,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 8.0
+        },
+        "flip": true
+      },
+      "M7": {
+        "type": "sky130_nfet",
+        "x": 1060,
+        "y": 540,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 8.0
+        }
+      },
+      "RZ": {
+        "type": "resistor",
+        "x": 820,
+        "y": 250,
+        "rot": 0,
+        "settings": {
+          "R": 1500.0
+        }
+      },
+      "CC": {
+        "type": "capacitor",
+        "x": 970,
+        "y": 248,
+        "rot": 0,
+        "settings": {
+          "C": 1e-12
+        }
+      },
+      "CL": {
+        "type": "capacitor",
+        "x": 1210,
+        "y": 338,
+        "rot": 90,
+        "settings": {
+          "C": 2e-12
+        }
+      },
+      "LFB": {
+        "type": "inductor",
+        "x": 740,
+        "y": 740,
+        "rot": 90,
+        "settings": {
+          "L": 1000.0
+        }
+      },
+      "CFB": {
+        "type": "capacitor",
+        "x": 270,
+        "y": 388,
+        "rot": 90,
+        "settings": {
+          "C": 1.0
+        }
+      },
+      "G1": {
+        "type": "ground",
+        "x": 40,
+        "y": 220,
+        "rot": 0,
+        "settings": {}
+      },
+      "G2": {
+        "type": "ground",
+        "x": 100,
+        "y": 610,
+        "rot": 0,
+        "settings": {}
+      },
+      "G3": {
+        "type": "ground",
+        "x": 180,
+        "y": 650,
+        "rot": 0,
+        "settings": {}
+      },
+      "G4": {
+        "type": "ground",
+        "x": 490,
+        "y": 380,
+        "rot": 0,
+        "settings": {}
+      },
+      "G5": {
+        "type": "ground",
+        "x": 610,
+        "y": 380,
+        "rot": 0,
+        "settings": {}
+      },
+      "G6": {
+        "type": "ground",
+        "x": 630,
+        "y": 610,
+        "rot": 0,
+        "settings": {}
+      },
+      "G7": {
+        "type": "ground",
+        "x": 550,
+        "y": 650,
+        "rot": 0,
+        "settings": {}
+      },
+      "G8": {
+        "type": "ground",
+        "x": 1160,
+        "y": 610,
+        "rot": 0,
+        "settings": {}
+      },
+      "G9": {
+        "type": "ground",
+        "x": 1080,
+        "y": 650,
+        "rot": 0,
+        "settings": {}
+      },
+      "G10": {
+        "type": "ground",
+        "x": 1220,
+        "y": 430,
+        "rot": 0,
+        "settings": {}
+      },
+      "G11": {
+        "type": "ground",
+        "x": 280,
+        "y": 480,
+        "rot": 0,
+        "settings": {}
+      },
+      "G12": {
+        "type": "ground",
+        "x": 840,
+        "y": 480,
+        "rot": 0,
+        "settings": {}
+      }
+    },
+    "wires": [
+      {
+        "from": "VDD,p1",
+        "to": "IB,p1"
+      },
+      {
+        "from": "IB,p1",
+        "to": "M3,s"
+      },
+      {
+        "from": "M3,s",
+        "to": "M4,s"
+      },
+      {
+        "from": "M4,s",
+        "to": "M6,s"
+      },
+      {
+        "from": "M3,b",
+        "to": "M3,s"
+      },
+      {
+        "from": "M4,b",
+        "to": "M4,s"
+      },
+      {
+        "from": "M6,b",
+        "to": "M6,s"
+      },
+      {
+        "from": "IB,p2",
+        "to": "MB,d"
+      },
+      {
+        "from": "MB,d",
+        "to": "MB,g"
+      },
+      {
+        "from": "MB,g",
+        "to": "M5,g"
+      },
+      {
+        "from": "MB,d",
+        "to": "M7,g"
+      },
+      {
+        "from": "M1,s",
+        "to": "M2,s"
+      },
+      {
+        "from": "M1,s",
+        "to": "M5,d"
+      },
+      {
+        "from": "M1,d",
+        "to": "M3,d"
+      },
+      {
+        "from": "M3,d",
+        "to": "M3,g"
+      },
+      {
+        "from": "M3,g",
+        "to": "M4,g"
+      },
+      {
+        "from": "M2,d",
+        "to": "M4,d"
+      },
+      {
+        "from": "M4,d",
+        "to": "RZ,p1"
+      },
+      {
+        "from": "RZ,p1",
+        "to": "M6,g"
+      },
+      {
+        "from": "RZ,p2",
+        "to": "CC,p1"
+      },
+      {
+        "from": "M6,d",
+        "to": "CC,p2"
+      },
+      {
+        "from": "CC,p2",
+        "to": "CL,p1"
+      },
+      {
+        "from": "CL,p1",
+        "to": "M7,d"
+      },
+      {
+        "from": "M7,d",
+        "to": "LFB,p1"
+      },
+      {
+        "from": "M1,g",
+        "to": "CFB,p1"
+      },
+      {
+        "from": "CFB,p1",
+        "to": "LFB,p2"
+      },
+      {
+        "from": "M2,g",
+        "to": "VIN,p1"
+      },
+      {
+        "from": "VDD,p2",
+        "to": "G1,p1"
+      },
+      {
+        "from": "MB,b",
+        "to": "G2,p1"
+      },
+      {
+        "from": "MB,s",
+        "to": "G3,p1"
+      },
+      {
+        "from": "M1,b",
+        "to": "G4,p1"
+      },
+      {
+        "from": "M2,b",
+        "to": "G5,p1"
+      },
+      {
+        "from": "M5,b",
+        "to": "G6,p1"
+      },
+      {
+        "from": "M5,s",
+        "to": "G7,p1"
+      },
+      {
+        "from": "M7,b",
+        "to": "G8,p1"
+      },
+      {
+        "from": "M7,s",
+        "to": "G9,p1"
+      },
+      {
+        "from": "CL,p2",
+        "to": "G10,p1"
+      },
+      {
+        "from": "CFB,p2",
+        "to": "G11,p1"
+      },
+      {
+        "from": "VIN,p2",
+        "to": "G12,p1"
+      }
+    ],
+    "probes": [
+      {
+        "name": "in_ol",
+        "at": "VIN,p1",
+        "color": "#6ecbf5"
+      },
+      {
+        "name": "out_ol",
+        "at": "M6,d",
+        "color": "#e6862c"
+      },
+      {
+        "name": "y",
+        "at": "M4,d",
+        "color": "#68bf77"
+      },
+      {
+        "name": "t",
+        "at": "M5,d",
+        "color": "#c47ad9"
+      }
+    ],
+    "notes": [
+      {
+        "x": 30,
+        "y": -75,
+        "title": "01   Break the loop for AC",
+        "lines": [
+          "LFB closes unity feedback at DC. CFB holds",
+          "the inverting input at AC ground. Both are",
+          "ideal test fixtures. VIN sets the 1 V bias."
+        ]
+      },
+      {
+        "x": 455,
+        "y": -75,
+        "title": "02   Read the Bode plot",
+        "lines": [
+          "Locate the 0 dB crossing of out_ol / in_ol.",
+          "Add 180° to its phase for the phase margin.",
+          "Expect ~71° at 43 MHz for CL = 2 pF at TT."
+        ]
+      },
+      {
+        "x": 880,
+        "y": -75,
+        "title": "03   Move the compensation zero",
+        "lines": [
+          "Change RZ from 1.5 kΩ to 1 Ω and rerun.",
+          "Compare phase margin, then double CC",
+          "to 2 pF and check the crossover frequency."
+        ]
+      }
+    ]
+  },
+  "analysis": {
+    "mode": "ac",
+    "f_start": 1000.0,
+    "f_stop": 10000000000.0,
+    "points": 351
+  }
+}

@@ -80,9 +80,10 @@ container image does this, so production runs exactly one process.
   S-parameter sweep, a small-signal
   **noise** analysis, a **pulse/COM** analysis, and an **optimizer** (all
   described below). AC pairs probes by name (`in_<x>` drives, `out_<x>`
-  responds) and reports |S21| plus |h21| — the 0 dB crossing of |h21| is f_T,
-  logged per pair. Electrical-only circuits compile as real-valued systems;
-  AC/noise are not available for optical circuits yet.
+  responds). Put the input probe on a DC current source and the output
+  probe on a signal node for transimpedance in dBΩ. A voltage source gives
+  gain in dB, normalized to the first point for electro-optic response.
+  Electrical two-port fixtures report |S21| and |h21|.
   * *Fixture-free f_T*: place the `in_<x>`/`out_<x>` probes on the terminals
     of the DC **sources** that bias the device (gate source and drain source,
     connected directly — no bias resistor or choke needed). The analysis then
@@ -109,6 +110,40 @@ container image does this, so production runs exactly one process.
   y-axis (and x, where valid) switches between linear / log / dBm, the results
   panel is resizable, and cursors are synced across plots.
 
+## SKY130 analog design examples
+
+Open the Examples menu with the SKY130 PDK configured. Example 55 explores
+Miller compensation in a two-stage op amp. Example 56 uses a cross-coupled
+LC oscillator with MOS tuning capacitors.
+
+**Example 57** connects a 25 Gb/s NRZ optical link to an inverter TIA, two
+inductively peaked differential stages and a slow offset servo. The replica
+inverter sets the reference. The filtered output imbalance controls an
+NMOS sink at the TIA input. Compare `vtia` with `vref` as laser power changes.
+The AC passband starts at 300 MHz to exclude DC suppression. Lower the
+start to 100 kHz to inspect the servo response separately.
+
+Run through step 3 for the baseline. Step 4 needs the `bo` extra and tries
+eight settings of RF, input FET multiplicity, input L and first-stage load L.
+The SKY130 `m` parameter scales parallel devices without extracting a new
+card. Fractional values approximate continuous sizing. Each trial integrates
+100 MHz–60 GHz output noise (`noise_v = vn_rms`) and passes it to the ADC
+as independent Gaussian voltage samples. This approximation ignores temporal
+noise correlation. The ADC autoranges on the second half of the record.
+The Link report fits a seven-tap FFE and one-tap DFE using known symbols
+and exposes `link_snr_db`, minimum eye `link_q` and `link_log_ber` (log10 of
+Gaussian-fit BER, floored at −300). Steps 5–7 remeasure the chosen design
+with a longer transient. The taps are refit on that record, so the metrics
+describe training performance. A short PRBS9 run cannot validate rare BER.
+
+In a nominal SKY130 run, trial 8 selected 484 Ω feedback, input NMOS
+multiplicity 8.09, 550 pH at the input and 1.5 nH in each first-stage
+load. The last value hit its upper bound. To compare on equal records,
+run steps 5–7 on the starting design as well. At 2,500 symbols the
+baseline and selected designs gave 8.91 and 10.51 dB slicer SNR, respectively.
+Bandwidth rose from 8.55 to 10.67 GHz while integrated output noise rose
+from 1.55 to 1.65 mV rms. Inductors are ideal in this example.
+
 ## Testbench flows
 
 A **flow** is a testbench's pre-configured chain of analyses, run as one job
@@ -131,7 +166,9 @@ brings the tab's own analysis back. Steps share **flow variables**:
   large circuit's sweep ~4x. It is opt-in because on a circuit with several DC
   solutions (a latch, a bistable ring) the starting point picks the branch.
   Output expressions see the probes, `x`/`t`, the
-  variables, the fx vocabulary plus `xat_min`, `xat_max`, `cross`, and the
+  variables, the fx vocabulary plus `xat_min`, `xat_max`, `cross`,
+  `at(trace, x0)` (linear interpolation), `bw_3db(trace_dB)` (first
+  downward half-power crossing relative to the first point), and the
   stateye figures of merit `rlm`, `er_db`, `tdecq`, `tdec`, `oma_dbm`,
   `rel_oma_db(out, in)`, `il_db(out, in)` (scored exactly like the Eye tab's
   Measure button, with its settings).
@@ -266,9 +303,10 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   noise bandwidth), so set the bandwidth to at least twice the receiver's.
 * **Noise analysis (small-signal)**: output-referred V/sqrt(Hz) at a probe
   via one adjoint solve per frequency; sources are resistor thermal 4kT/R
-  (incl. PDK resistors), TIA `in_noise`, and diode shot at the operating
-  point, with a per-source breakdown and integrated Vrms. (SKY130 FET
-  channel noise is not modelled yet; optical chains: use transient seeds.)
+  (including PDK resistors), TIA `in_noise`, diode and PIN photodiode shot
+  noise, and approximate SKY130 channel thermal noise from the DC Jacobian.
+  Select an electrical probe for the breakdown and integrated `vn_rms`.
+  This excludes flicker noise, RIN, ASE and APD excess noise.
 * **Optimize**: Nelder-Mead over up to 8 instance parameters
   (`INST.param=min:max, ...`), objective `expr:<name>` (a scalar from the
   fx panel), `eye:<probe>`, `ber:<probe>` (minimized) or `fom`; runs the

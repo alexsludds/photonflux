@@ -335,6 +335,8 @@ function flowSaveCards() {
     }
     // an option the form has no field for (the DC sweep's warm start)
     if (a.mode === "dcsweep" && st.analysis?.warm_start) a.warm_start = true;
+    // Preserve the link settling interval when editing a transient step.
+    if (a.link && st.analysis?.link?.skip != null) a.link.skip = st.analysis.link.skip;
     st.analysis = a;
     const e1 = [], e2 = [];
     st.set = flowParseAssign($("flow-step-set").value, "set", e1);

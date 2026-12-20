@@ -41,7 +41,7 @@ __all__ = ["va", "sky130_fet", "sky130_card", "cw_laser", "mzm", "attenuator",
            "directional_coupler", "ring_phase_shifter", "cavity_mode",
            "ring_cmt_rates", "ring_modulator", "RingModulatorParts"]
 
-CACHE_DIR = toolchain.MODELS_DIR / "__jax__"
+CACHE_DIR = toolchain.CACHE_DIR
 BSIM4_VA = toolchain.REPO / "vendor" / "BSIM4" / "bsim4.va"
 
 
@@ -659,7 +659,7 @@ def sky130_card(device: str, w: float, l: float, corner: str = "tt") -> dict[str
     check_corner(corner)
     return _showmod_card(
         f""".title sky130 card extraction
-.lib {toolchain.sky130_lib()} {corner}
+.lib {toolchain.sky130_lib().as_posix()} {corner}
 Xm1 d g 0 0 sky130_fd_pr__{device} w={w} l={l}
 Vd d 0 0
 Vg g 0 0
@@ -754,6 +754,9 @@ def _bsim4_osdi() -> Path:
     """Compile bsim4.va to OSDI with the fork binary (content-hash cached)."""
     import subprocess
 
+    bundled = toolchain.REPO / "bin" / "bsim4.osdi"
+    if bundled.is_file():
+        return bundled
     binary = _require_openvaf(openvaf_ir_path())
     key = _hash(BSIM4_VA.read_text(), str(binary.stat().st_mtime_ns))
     out = CACHE_DIR / f"bsim4_{key}.osdi"

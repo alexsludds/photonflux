@@ -4,14 +4,13 @@ https://github.com/user-attachments/assets/0dac7b0e-1fee-4d63-bde9-962e2db27d65
 
 <sub>🔊 Sound on. The 65-second trailer, VHS-tape vintage, seagulls included.</sub>
 
-**[▶ Try it in your browser](https://alexsludds.github.io/photonflux/)**: the
-schematic editor with every example pre-simulated. There's nothing to install
-and no sign-in; pick an example and press Run.
+**[Download Photonflux for Mac or Windows](https://github.com/alexsludds/photonflux/releases/latest)**
 
-To simulate circuits you edit, run the full simulator for free in a Codespace
-(needs a GitHub account; the app opens on port 7860 after about a minute):
-
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/alexsludds/photonflux?quickstart=1)
+Extract the ZIP and open **Photonflux.app** on an Apple Silicon Mac or
+**Photonflux.exe** on Windows x64. Keep the launcher open while you work.
+The editor opens in your default browser and simulations run on your computer.
+No Docker, Python installation, or account required. These builds are unsigned,
+so your operating system may ask for approval.
 
 Photonflux simulates **Verilog-A photonic compact models** together with **real
 SKY130 PDK transistors** inside [circulax](https://github.com/gdsfactory/circulax)
@@ -56,7 +55,7 @@ flowchart TD
   CX --> EX["examples/<br/>standalone benches → out/*.png"]
   CX --> WEB["webapp/<br/>schematic editor + solver"]
   CX --> TST["tests/<br/>steady-state physics pins"]
-  WEB --> DOC["Dockerfile → Google Cloud Run"]
+  WEB --> DOC["Desktop app → local solver"]
 ```
 
 ## Quick start
@@ -167,22 +166,12 @@ Linux-only (even 32-bit) vendor binaries run in a Docker container. The
 models and the six example studies; [docs/ibis-ami.md](docs/ibis-ami.md) has
 the design notes.
 
-## Deploy it as a public web app ([docs/README-DEPLOY.md](docs/README-DEPLOY.md))
+## Desktop releases
 
-The solver is JAX + native `circulax`, so a pure static / WebAssembly (GitHub
-Pages) build isn't possible — instead **one container serves both** the static
-UI and the `/api/run` solver. The image (repo-root [`Dockerfile`](Dockerfile))
-downloads a CI-built Linux `openvaf-ir`, installs circulax + the SKY130 PDK, and
-pre-warms every model cache via [`webapp/warmup.py`](webapp/warmup.py). Public
-builds disable Verilog-A upload and cap run time by env var.
-
-CI publishes the image to `ghcr.io/alexsludds/photonflux`, and the
-**Open in Codespaces** badge above runs it for free on the visitor's own
-Codespaces quota (the Codespace serves the image's copy of the code, not edits
-in the workspace). For a public URL without sign-in, Google Cloud Run costs $0
-at demo traffic but needs billing enabled; see
-[docs/README-DEPLOY.md](docs/README-DEPLOY.md) (Hugging Face's Docker SDK went
-paid for free accounts in 2026).
+[Desktop](.github/workflows/desktop.yml) builds the Mac and Windows ZIPs.
+Run it manually to test both platforms without publishing. Pushing a version
+tag such as `v0.2.0` creates a GitHub Release after both builds pass the
+photodiode/TIA and SKY130 simulations. See [desktop/README.md](desktop/README.md).
 
 ## Standalone examples — `examples/` ([examples/README.md](examples/README.md))
 
@@ -272,8 +261,8 @@ tests/            circulax model-physics pins (steady state); transient studies
                   live in examples/
 include/          Verilog-A headers (discipline.h, constants.h)
 bin/openvaf-ir    Verilog-A → OSDI compiler (arm64; rebuilt for Linux in the image)
-Dockerfile        one-container build for public hosting
-docs/README-DEPLOY.md  deployment guide (Google Cloud Run, etc.)
+Dockerfile        local Linux container build
+desktop/               desktop launchers and release build
 ```
 
 ## Toolchain

@@ -23,7 +23,7 @@ import math
 
 from photonflux import toolchain
 
-CACHE_FILE = toolchain.MODELS_DIR / "__jax__" / "sky130_passives.json"
+CACHE_FILE = toolchain.CACHE_DIR / "sky130_passives.json"
 _AC_FREQ = 1e6  # far below any parasitic pole, far above numeric noise
 
 # cell name -> (kind, element template). {n}: measurement index, {w}/{l}: um.
@@ -70,7 +70,7 @@ def resolve(requests: list[tuple[str, float, float]]) -> dict[str, float]:
     from photonflux._ngspice import NgSpice
 
     lines = [".title sky130 passive extraction",
-             f".lib {toolchain.sky130_lib()} tt"]
+             f".lib {toolchain.sky130_lib().as_posix()} tt"]
     for n, (_k, cell, w, l) in enumerate(misses):  # noqa: E741
         kind, tmpl = CELLS[cell]
         src = "DC 1" if kind == "res" else "DC 0 AC 1"

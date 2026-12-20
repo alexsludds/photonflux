@@ -461,7 +461,7 @@ class Handler(BaseHTTPRequestHandler):
         safe = "".join(c for c in name if c.isalnum() or c in "._-")[-48:]
         digest = hashlib.sha256(data).hexdigest()[:10]
         fid = f"{digest}_{safe or 'file'}"
-        uploads = HERE / "uploads"
+        from lti import UPLOADS as uploads
         uploads.mkdir(exist_ok=True)
         (uploads / fid).write_bytes(data)
         # keep the directory bounded: drop the oldest files past the total

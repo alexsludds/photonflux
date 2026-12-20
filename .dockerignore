@@ -32,3 +32,7 @@ webapp/models_user/
 # them for Linux); vendor kits stay under their own licenses on the host
 models/ibis_ami/build/
 examples/ibis_ami/vendor/
+
+# Local desktop build output
+Photonflux-*.zip
+build/

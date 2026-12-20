@@ -39,7 +39,7 @@ def prewarm(device: str, geoms: list[tuple[float, float]], corner: str = "tt") -
         return 0
 
     lines = [".title sky130 batch card extraction",
-             f".lib {toolchain.sky130_lib()} {corner}"]
+             f".lib {toolchain.sky130_lib().as_posix()} {corner}"]
     for i, (w, l) in enumerate(missing):  # noqa: E741
         lines.append(
             f"Xm{i} d{i} g 0 0 sky130_fd_pr__{device} w={w:g} l={l:g}")

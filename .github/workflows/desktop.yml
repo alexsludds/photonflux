@@ -1,0 +1,67 @@
+name: Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/**']
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+      - if: runner.os == 'macOS'
+        run: brew install libngspice
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - if: runner.os == 'Windows'
+        run: |
+          if (!(Get-Command gcc -ErrorAction SilentlyContinue)) {
+            choco install mingw -y
+          }
+      - run: python -m pip install zstandard
+      - name: Build and test the relocated desktop bundle
+        run: python desktop/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: Photonflux-*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+      - name: Publish both downloads together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Photonflux $GITHUB_REF_NAME" --generate-notes \
+            --notes "Extract the ZIP and open Photonflux.app (Apple Silicon) or Photonflux.exe (Windows x64). Keep the launcher open while using the editor. These builds are unsigned." \
+            Photonflux-macos-arm64.zip Photonflux-windows-x64.zip

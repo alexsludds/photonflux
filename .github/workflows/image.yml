@@ -1,7 +1,6 @@
 # Builds the full photonflux image (repo-root Dockerfile: circulax/JAX, SKY130
 # card extraction, warmed model caches) and publishes it to
-# ghcr.io/<owner>/photonflux. The Codespaces devcontainer runs this image, so
-# "Open in Codespaces" starts the web app without rebuilding anything.
+# ghcr.io/<owner>/photonflux for local Docker users.
 # Needs the `openvaf-ir` release asset: it also re-runs after
 # .github/workflows/openvaf-ir.yml succeeds, which covers the very first build.
 name: image

@@ -195,12 +195,12 @@ def _save_lesson(payload: dict) -> dict:
     if lid not in tr["lessons"]:
         tr["lessons"].append(lid)
     index["tracks"] = [t for t in tracks if t.get("lessons")]
-    entry = {"title": lesson["title"], "slides": len(slides), "track": track,
+    entry = {"title": lesson["title"],
+             **({"example": str(lesson["example"])} if lesson.get("example") else {}),
+             "slides": len(slides), "track": track,
              "level": str(meta.get("level") or "intro"),
              "minutes": int(meta.get("minutes") or max(5, 2 * len(slides))),
              "summary": str(meta.get("summary") or "")}
-    if lesson.get("example"):
-        entry["example"] = str(lesson["example"])
     index.setdefault("lessons", {})[lid] = entry
     for path, obj in ((TUTORIALS / f"{lid}.json", lesson), (index_path, index)):
         tmp = path.with_suffix(".json.tmp")

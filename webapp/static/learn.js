@@ -228,6 +228,7 @@ async function playLesson(doc, meta, opts = {}) {
 }
 
 function exitLesson() {
+  if (lesson?.dirty && !confirm("Leave without saving your edits to this lesson?")) return;
   const done = lesson?.onExit;
   if (lesson) lesson.pendingRun = false;
   lesson = null;
@@ -370,11 +371,14 @@ function renderSlide() {
     <div class="ls-top">
       <button type="button" class="ls-back" title="${lesson.preview ? "Back to the editor" : "All lessons"}">&#8249; ${escapeHtml(lesson.backLabel)}</button>
       <span class="ls-track">${escapeHtml(lesson.meta.track || "")}</span>
+      ${canEditInPlace() ? `<button type="button" class="ls-edit${lesson.editing ? " on" : ""}"
+        title="${lesson.editing ? "Finish editing and save" : "Edit this lesson's wording in place"}">${
+        lesson.editing ? (lesson.dirty ? "Save &amp; done" : "Done") : "&#9998; Edit"}</button>` : ""}
       <button type="button" class="ls-present" title="Presentation mode: slides beside the live circuit, editor chrome hidden">${
         document.body.classList.contains("present") ? "Exit present" : "&#9707; Present"}</button>
     </div>
     <div class="ls-dots">${dots}</div>
-    <div class="ls-scroll">
+    <div class="ls-scroll">${lesson.editing ? editHtml(sl) : `
       <div class="ls-kicker">${escapeHtml(doc.title)} &middot; ${slide + 1} / ${n}</div>
       <h2 class="ls-title">${escapeHtml(sl.title)}</h2>
       ${sl.figure ? `<div class="ls-figure">${sl.figure}</div>` : ""}
@@ -389,7 +393,7 @@ function renderSlide() {
         `<button type="button" class="ls-act${a.run ? " run" : ""}" data-act="${i}">${escapeHtml(a.label)}</button>`).join("")}</div>` : ""}
       ${sl.quiz ? quizHtml(sl.quiz, p.quiz[slide]) : ""}
       ${sl.check ? checkHtml(sl.check, p.checks[slide]) : ""}
-      ${sl.aside ? `<div class="ls-aside">${md(sl.aside)}</div>` : ""}
+      ${sl.aside ? `<div class="ls-aside">${md(sl.aside)}</div>` : ""}`}
     </div>
     <div class="ls-nav">
       <button type="button" class="ls-prev" ${slide === 0 ? "disabled" : ""}>&#8592; Back</button>
@@ -400,12 +404,120 @@ function renderSlide() {
     </div>`;
   renderMath(pane.querySelector(".ls-scroll"));
   wireSlide(pane, sl);
+  if (lesson.editing) wireEdit(pane, sl);
   drawPlot();
+}
+
+// ---------------------------------------------------------------------------
+// in-place editing: the slide's words become fields where they sit; Done
+// saves the lesson file (developer checkouts, like the editor's Save)
+// ---------------------------------------------------------------------------
+const canEditInPlace = () => canSave && !!lesson && !lesson.preview && !!INDEX.lessons?.[lesson.id];
+
+function editHtml(sl) {
+  const f = (path, val, { rows = 0, ph = "", cls = "" } = {}) => rows
+    ? `<textarea class="lx ${cls}" data-e="${path}" rows="${rows}" placeholder="${escapeHtml(ph)}">${escapeHtml(val || "")}</textarea>`
+    : `<input class="lx ${cls}" data-e="${path}" value="${escapeHtml(val || "")}" placeholder="${escapeHtml(ph)}">`;
+  const focus = normFocus(sl.focus);
+  const { doc, slide } = lesson;
+  return `
+    <div class="ls-kicker lx-kicker">${f("@title", doc.title, { ph: "lesson title" })}
+      <span>${slide + 1} / ${doc.slides.length}</span></div>
+    ${f("title", sl.title, { cls: "lx-title", ph: "slide title" })}
+    ${sl.figure ? `<div class="ls-figure">${sl.figure}</div>` : ""}
+    <div class="lx-tools">
+      <button type="button" data-wrap="**|**" title="Bold"><b>B</b></button>
+      <button type="button" data-wrap="*|*" title="Italic"><i>I</i></button>
+      <button type="button" data-wrap="\`|\`" title="Code">&lt;/&gt;</button>
+      <button type="button" data-wrap="$|$" title="Math">x&sup2;</button>
+      <span>blank line = new paragraph &middot; <code>- </code> bullets &middot; <code>$$…$$</code> equation</span>
+    </div>
+    ${f("body", sl.body, { rows: 8, cls: "lx-body", ph: "slide text" })}
+    ${sl.plot ? `<div class="ls-plot" data-plot></div>` : ""}
+    ${Object.keys(focus).length ? `<div class="lx-group"><div class="lx-lbl">Spotlight labels</div>${
+      Object.entries(focus).map(([id, t]) => `<div class="lx-line"><b>${escapeHtml(id)}</b>${
+        f("focus." + id, t, { ph: "label" })}</div>`).join("")}</div>` : ""}
+    ${(sl.knobs || []).length ? `<div class="lx-group"><div class="lx-lbl">Knob labels</div>${
+      sl.knobs.map((k, i) => `<div class="lx-line"><code>${escapeHtml(k.param)}</code>${
+        f(`knobs.${i}.label`, k.label)}</div>`).join("")}</div>` : ""}
+    ${(sl.actions || []).length ? `<div class="lx-group"><div class="lx-lbl">Buttons</div>${
+      sl.actions.map((a, i) => f(`actions.${i}.label`, a.label)).join("")}</div>` : ""}
+    ${sl.quiz ? `<div class="lx-group"><div class="lx-lbl">Question (${escapeHtml(sl.quiz.kind || "Predict")})</div>
+      ${f("quiz.q", sl.quiz.q, { rows: 2 })}
+      ${sl.quiz.options.map((o, i) => `<div class="lx-line"><span class="lx-ans${i === sl.quiz.answer ? " ok" : ""}"
+        title="${i === sl.quiz.answer ? "correct answer" : ""}">${i === sl.quiz.answer ? "&#10003;" : i + 1}</span>${
+        f(`quiz.options.${i}`, o)}</div>`).join("")}
+      ${f("quiz.explain", sl.quiz.explain, { rows: 2, ph: "explanation" })}</div>` : ""}
+    ${sl.check ? `<div class="lx-group"><div class="lx-lbl">Challenge &middot; <code>${escapeHtml(describeCheck(sl.check))}</code></div>
+      ${f("check.text", sl.check.text, { rows: 2 })}
+      ${f("check.hint", sl.check.hint, { rows: 2, ph: "hint when missed" })}
+      ${f("check.success", sl.check.success, { rows: 2, ph: "message on success" })}</div>` : ""}
+    ${f("aside", sl.aside, { rows: 2, ph: "footnote (optional)" })}
+    <div class="lx-foot">Settings, knobs ranges and challenges: open the full editor from the lesson list (&#9998;).</div>`;
+}
+
+function setPath(sl, path, val) {
+  if (path === "@title") { lesson.doc.title = val; return; }
+  const keys = path.split(".");
+  if (keys[0] === "focus") { sl.focus = { ...normFocus(sl.focus), [keys.slice(1).join(".")]: val }; return; }
+  let o = sl;
+  for (const k of keys.slice(0, -1)) o = o[k];
+  const last = keys[keys.length - 1];
+  if (val === "" && !Array.isArray(o) && ["aside", "hint", "success", "explain"].includes(last)) delete o[last];
+  else o[last] = val;
+}
+
+function wireEdit(pane, sl) {
+  const grow = (t) => { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; };
+  pane.querySelectorAll("[data-e]").forEach((inp) => {
+    if (inp.tagName === "TEXTAREA") grow(inp);
+    inp.addEventListener("input", () => {
+      setPath(sl, inp.dataset.e, inp.value);
+      if (inp.tagName === "TEXTAREA") grow(inp);
+      if (!lesson.dirty) {
+        lesson.dirty = true;
+        const b = pane.querySelector(".ls-edit");
+        if (b) b.innerHTML = "Save &amp; done";
+      }
+    });
+  });
+  const body = pane.querySelector(".lx-body");
+  pane.querySelectorAll("[data-wrap]").forEach((b) => b.addEventListener("click", () => {
+    const [pre, post] = b.dataset.wrap.split("|");
+    const { selectionStart: a, selectionEnd: z, value } = body;
+    body.value = value.slice(0, a) + pre + value.slice(a, z) + post + value.slice(z);
+    body.focus();
+    body.selectionStart = a + pre.length; body.selectionEnd = z + pre.length;
+    body.dispatchEvent(new Event("input"));
+  }));
+}
+
+async function toggleEdit() {
+  if (!lesson.editing) { lesson.editing = true; renderSlide(); return; }
+  if (lesson.dirty && !(await saveLessonInPlace())) return;   // stay in edit mode on failure
+  lesson.editing = false;
+  renderSlide();
+}
+
+async function saveLessonInPlace() {
+  const m = INDEX.lessons[lesson.id] || {};
+  try {
+    const r = await (await fetch("/api/tutorials", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lesson: lesson.doc,
+        meta: { track: m.track || lesson.meta.track, level: m.level, minutes: m.minutes, summary: m.summary } }) })).json();
+    if (!r.ok) throw new Error(r.error);
+    lesson.dirty = false;
+    setHint(`Saved ${r.path}.`);
+    loadIndexes();
+    return true;
+  } catch (e) { setHint(`Save failed: ${e.message || e}`, true); return false; }
 }
 
 function wireSlide(pane, sl) {
   pane.querySelector(".ls-back").addEventListener("click", exitLesson);
   pane.querySelector(".ls-present").addEventListener("click", togglePresent);
+  pane.querySelector(".ls-edit")?.addEventListener("click", toggleEdit);
   pane.querySelectorAll("[data-go]").forEach((b) =>
     b.addEventListener("click", () => goSlide(+b.dataset.go)));
   pane.querySelector(".ls-prev").addEventListener("click", () => goSlide(lesson.slide - 1));

@@ -63,7 +63,8 @@ def _scored(m, t0: float, t_in, v_in, ui: float) -> dict:
 def measure(payload: dict) -> dict:
     try:
         from photonflux import tdec
-        from photonflux.ref_equalizer import oma_families
+        from photonflux.ref_equalizer import (common_family, describe_score,
+                                              oma_families)
     except ImportError as exc:
         return {"ok": False, "error": f"TDECQ needs stateye ({exc})"}
     t = np.asarray(payload.get("t") or [], float)
@@ -150,10 +151,8 @@ def measure(payload: dict) -> dict:
         raw = tdec.measure_pam4(p, dt, baud, ffe_taps=0, **pam)
 
         def progress(i, n, v, best):
-            this = ("outside 802.3dj limits" if v >= 100.0
-                    else f"this {v:.3f} dB")
-            _status(f"TDECQ search: evaluation {i}/{n}, {this}, "
-                    f"best {best:.3f} dB", i, n)
+            _status(f"TDECQ search: evaluation {i}/{n}, {describe_score(v)}, "
+                    f"best: {describe_score(best)}", i, n)
 
         _status("adapting the equalizer" if method != "optimal"
                 else "TDECQ search: starting")
@@ -172,8 +171,7 @@ def measure(payload: dict) -> dict:
     finally:
         _status("", active=False)
 
-    # by OMA, not by TDECQ: a closed eye has no TDECQ in either family
-    fam = "xp" if _num(raw.get("oma_outer")) is None else "outer"
+    fam = common_family(raw, eq)
     tq, tq_raw = (_num(m.get(f"tdecq_{fam}")) for m in (eq, raw))
     if tq is None:
         log.append("TDECQ is undefined: the eye misses the target SER before "

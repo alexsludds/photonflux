@@ -605,6 +605,25 @@ def oma_families(m) -> dict:
     return {f: m[f"oma_{f}"] for f in ("outer", "outer4", "xp")}
 
 
+def common_family(*omas) -> str:
+    """The OMA family to score by: "outer" when every eye (a dict with
+    ``oma_outer``) has it, else "xp". Judged by OMA and not by TDECQ, because
+    a closed eye has no TDECQ in either family."""
+    return ("outer" if all(np.isfinite(m["oma_outer"]) for m in omas)
+            else "xp")
+
+
+# The optimal search's scores for candidates without a TDECQ: a legal equalizer
+# that leaves the eye closed, and any equalizer outside the standard's limits.
+_CLOSED, _ILLEGAL = 1e3, 1e4
+
+
+def describe_score(v: float) -> str:
+    """A search score, as :func:`ffe_tdecq_optimal` reports it, in words."""
+    return ("outside 802.3dj limits" if v >= _ILLEGAL
+            else "eye closed" if v >= _CLOSED else f"{v:.3f} dB")
+
+
 def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
                       n_taps: int = 5, n_pre: int = 1, symbols=None,
                       start_taps=None, max_evals: int = 60,
@@ -635,7 +654,7 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
 
     ``progress``, if given, is called after every evaluation as
     ``progress(evaluation, max_evals, tdecq_this, tdecq_best)`` -- e.g.
-    ``progress=lambda i, n, v, b: print(f"{i}/{n}: {v:.3f} (best {b:.3f})")``.
+    ``progress=lambda i, n, v, b: print(f"{i}/{n}: {describe_score(v)}")``.
     Returns ``(taps, info)`` with ``info["tdecq"]``, ``info["evals"]``,
     ``info["violations"]`` and the DFE fields of :func:`ffe_mmse`.
     """
@@ -672,7 +691,7 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
         excess = (sum(e for _, e in tap_limit_violations(c, n_pre, g / span))
                   if limits else 0.0)
         if excess > 0:
-            v = 100.0 + 100.0 * excess          # worse than any legal design
+            v = _ILLEGAL * (1.0 + excess)
         else:
             try:
                 _, m = eye_tdecq(
@@ -681,12 +700,12 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
                     s_noise=tdecq_s_noise, ser=tdecq_ser,
                     ceq=noise_enhancement(c), oma_reference=oma_reference)
                 if evals["oma"] == "auto":
-                    evals["oma"] = ("outer" if np.isfinite(
-                        m.get("tdecq_outer", np.nan)) else "xp")
+                    evals["oma"] = common_family(
+                        {"oma_outer": oma_reference["outer"]}, m)
                 v = float(m[f"tdecq_{evals['oma']}"])
             except (ValueError, IndexError, ZeroDivisionError):
                 v = np.nan
-            v = v if np.isfinite(v) else 1e3
+            v = v if np.isfinite(v) else _CLOSED
         if v < evals["best"][0]:
             evals["best"] = (v, c, g)
         if progress is not None:
@@ -701,7 +720,8 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
                           [z0] + [z0 + steps[i] * np.eye(z0.size)[i]
                                   for i in range(z0.size)])})
     best_v, c, g = evals["best"]
-    return c, {**info0, "ceq": noise_enhancement(c), "tdecq": best_v,
+    return c, {**info0, "ceq": noise_enhancement(c),
+               "tdecq": best_v if best_v < _CLOSED else np.nan,
                "evals": evals["n"], "oma": evals["oma"],
                "dfe_taps": [float(v) for v in g],
                "dfe_b": [float(v / span) for v in g],

@@ -48,7 +48,8 @@ command -v cargo >/dev/null || die "cargo not found — install Rust (https://ru
 
 # Locate an LLVM the fork supports (18-21). LLVM_PREFIX wins; otherwise probe
 # the usual Homebrew (Apple Silicon + Intel) and Linux locations.
-if [[ -z "${LLVM_PREFIX:-}" ]]; then
+LLVM_PREFIX="${LLVM_PREFIX:-}"
+if [[ -z "$LLVM_PREFIX" ]]; then
   for v in 18 19 20 21; do
     for cand in "/opt/homebrew/opt/llvm@$v" "/usr/local/opt/llvm@$v" \
                 "/usr/lib/llvm-$v" "/usr/lib/llvm$v"; do
@@ -56,7 +57,7 @@ if [[ -z "${LLVM_PREFIX:-}" ]]; then
     done
   done
 fi
-[[ -x "${LLVM_PREFIX:-}/bin/llvm-config" ]] || die \
+[[ -n "$LLVM_PREFIX" && -x "$LLVM_PREFIX/bin/llvm-config" ]] || die \
   "LLVM 18-21 not found. Install one (macOS: brew install llvm@20) or set LLVM_PREFIX."
 LLVM_VER="$("$LLVM_PREFIX/bin/llvm-config" --version | cut -d. -f1)"
 [[ "$LLVM_VER" =~ ^(18|19|20|21)$ ]] || die "$LLVM_PREFIX is LLVM $LLVM_VER; need 18-21"

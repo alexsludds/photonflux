@@ -39,6 +39,7 @@ third-party kits under ``examples/ibis_ami/public`` and anything dropped into
 from __future__ import annotations
 
 import ctypes
+import math
 import os
 import platform
 import select
@@ -165,6 +166,8 @@ def _default_value(param: Any) -> Any:
     """A parameter's starting value, as PyAMI read it from the .ami file."""
     if param.pformat == "List":    # pvalue is the list of legal values
         return param.pvalue[0] if param.pdefault is None else param.pdefault
+    if param.pformat == "Table":   # sent to the model as one flat list
+        return [v for row in param.pvalue for v in row]
     return param.pvalue
 
 
@@ -234,6 +237,10 @@ class AmiParams:
             if not (float(prm.pmin) <= float(v) <= float(prm.pmax)):
                 raise ValueError(f"{self.root}.{key} = {v} is outside its "
                                  f"Range [{prm.pmin}, {prm.pmax}]")
+        if prm.pvalues and not any(math.isclose(v, x, abs_tol=1e-12)
+                                   for x in prm.pvalues):
+            raise ValueError(f"{self.root}.{key} = {v} is not one of its "
+                             f"{prm.pformat} values {prm.pvalues}")
         if prm.pformat == "List":
             if v not in prm.pvalue:
                 raise ValueError(f"{self.root}.{key} = {v!r} is not in its "

@@ -55,6 +55,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mrm_tdec_sky130 import LinkSpec, base_models  # noqa: E402
 
 from photonflux import cx, tdec  # noqa: E402
+from photonflux.ref_equalizer import describe_score  # noqa: E402
 from photonflux.signals import pam4_gray, prbs  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[1] / "out"
@@ -225,9 +226,8 @@ def main() -> None:
     kw = dict(s_noise_mW=args.s_noise, ser=args.ser, strict=False)
     raw = tdec.measure_pam4(p, dt, spec.baud, ffe_taps=0, **kw)
     def progress(i, n, v, best):
-        this = "outside 802.3dj limits" if v >= 100 else f"{v:.3f} dB"
-        print(f"  TDECQ search {i:3d}/{n}: {this:>22s}   best {best:.3f} dB",
-              flush=True)
+        print(f"  TDECQ search {i:3d}/{n}: {describe_score(v):>22s}   "
+              f"best: {describe_score(best)}", flush=True)
 
     eq = tdec.measure_pam4(p, dt, spec.baud, ffe_taps=args.ffe_taps,
                            ffe_pre=args.ffe_pre,

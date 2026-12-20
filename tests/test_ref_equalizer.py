@@ -107,6 +107,21 @@ def test_tdecq_optimal_is_no_worse_than_its_mmse_start():
     assert all(seen[i][3] >= seen[i + 1][3] for i in range(len(seen) - 1))
 
 
+def test_tdecq_optimal_on_a_closed_eye_stays_legal():
+    """No candidate has a TDECQ, so none may win by breaking the limits."""
+    from photonflux.ref_equalizer import describe_score, ffe_tdecq_optimal
+
+    w, sym, sps = _isi_pam4(n=2400, post=0.2)
+    w = w + 0.3 * np.random.default_rng(1).standard_normal(w.size)
+    seen = []
+    _, info = ffe_tdecq_optimal(
+        w, 1e-12, 1e3 / sps, symbols=sym, max_evals=12,
+        oma_reference={"outer": 1.0, "xp": 1.0},
+        progress=lambda *a: seen.append(describe_score(a[2])))
+    assert info["violations"] == [] and np.isnan(info["tdecq"])
+    assert "eye closed" in seen
+
+
 @pytest.mark.parametrize("method", ["mmse", "lms"])
 def test_noise_only_eye_is_not_averaged_away(method):
     """No ISI, just noise: the max-SNR FFE is (nearly) a pass-through. A

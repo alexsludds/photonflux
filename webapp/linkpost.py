@@ -58,6 +58,7 @@ def _tdecq_report(t, values, pattern: dict, ui: float, cfg: dict,
     """
     try:
         from photonflux import tdec
+        from photonflux.ref_equalizer import common_family
     except ImportError as exc:
         log.append(f"link report: TDECQ needs stateye ({exc})")
         return None
@@ -84,8 +85,7 @@ def _tdecq_report(t, values, pattern: dict, ui: float, cfg: dict,
                    f"({type(exc).__name__}: {exc})")
         return None
 
-    # by OMA, not by TDECQ: a closed eye has no TDECQ in either family
-    fam = "outer" if np.isfinite(raw.get("oma_outer", np.nan)) else "xp"
+    fam = common_family(raw, eq)
     v_eq, v_raw = (float(m.get(f"tdecq_{fam}", np.nan)) for m in (eq, raw))
     if not np.isfinite(v_eq):
         log.append("link report: TDECQ undefined (eye closed)")

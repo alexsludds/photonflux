@@ -85,6 +85,18 @@ def test_integer_tap_names_go_out_as_written():
     assert "(tap_filter (-1 -0.2) (0 1.0))" in p.sexpr()
 
 
+def test_table_and_increment_formats():
+    p = ibisami.AmiParams(
+        "(tx (Reserved_Parameters (Init_Returns_Impulse (Usage Info) (Type Boolean)"
+        " (Value True)) (GetWave_Exists (Usage Info) (Type Boolean) (Value True)))"
+        " (Model_Specific (inc (Usage In) (Type Float) (Increment 0 0 1 0.25))"
+        " (tb (Usage In) (Type Float) (Table (1 2) (3 4)))))")
+    p["inc"] = 0.75
+    with pytest.raises(ValueError):
+        p["inc"] = 0.3
+    assert "(inc 0.75)" in p.sexpr() and "(tb 1.0 2.0 3.0 4.0)" in p.sexpr()
+
+
 def test_binary_platforms():
     assert ibisami.host_platform() in ibisami.binary_platform(
         ibisami.load("pf_rx").dll)

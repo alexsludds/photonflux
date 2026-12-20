@@ -592,6 +592,9 @@ def measure_pam4(
     msmts.update(eq)
     msmts["tdecq_ser"] = ser
     if strict and not np.isfinite(msmts.get("tdecq_outer", np.nan)):
+        if np.isfinite(msmts.get("oma_outer", np.nan)):
+            raise ValueError("TDECQ is undefined: the eye is closed at the "
+                             f"target SER of {ser:g}")
         raise ValueError(
             "stateye returned a non-finite TDECQ: OMA_outer needs a run of 7 "
             "threes and a run of 6 zeros away from the record edges. Drive it "

@@ -291,8 +291,8 @@ Native arm64 for local dev; the container rebuilds the native pieces for Linux.
 
 `scripts/build-openvaf.sh` does all of the below — fetch the pinned fork commit,
 locate LLVM 18-21, build, and install `bin/openvaf-ir` (idempotent; `--force`
-to rebuild). It needs Rust (https://rustup.rs) and LLVM 18, 19,
-20 or 21 (`brew install llvm@20`). The manual recipe, if you want to run it by hand
+to rebuild). It needs Rust (https://rustup.rs) and LLVM 18-21
+(`brew install llvm@20`). The manual recipe, if you want to run it by hand
 (one macOS patch: skip the Windows-only UCRT import-lib step in
 `openvaf/target/build.rs` by forcing `check = true`):
 
@@ -302,7 +302,7 @@ brew install llvm@20 ngspice libngspice
 git clone https://github.com/cdaunt/OpenVAF && cd OpenVAF
 git checkout 89a1f798c0768f30743ef7e9bf6cca6eebd24307
 sed -i '' 's/let check = .*;/let check = true;/' openvaf/target/build.rs
-LLVM_SYS_201_PREFIX=/opt/homebrew/opt/llvm@20 LLVM_SYS_201_PREFER_DYNAMIC=1 \
+LLVM_SYS_201_PREFIX=/opt/homebrew/opt/llvm@20 \
 cargo build --release -p openvaf-driver --bin openvaf-r \
   --no-default-features --features llvm20
 # install the produced binary as bin/openvaf-ir

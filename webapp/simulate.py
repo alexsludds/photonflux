@@ -1278,7 +1278,8 @@ def _linearize(circuit, *, quadratures=False) -> dict:
     An optical (complex field-envelope) circuit needs ``quadratures``: the
     full 2N real-DOF (re/im) system. Detected power depends on electrode
     voltage through the fields' imaginary DOFs, which the N-sized system
-    drops.
+    drops. (circulax fills only the real-real block of a lowered Verilog-A
+    device there; the field converters read only its real part.)
 
     The solve is ours rather than ``circuit.sp()`` because of two things the
     DC solve does and the stock AC path does not. All-zero rows and columns

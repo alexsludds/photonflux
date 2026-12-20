@@ -200,8 +200,8 @@ which 802.3 also limits.
 
 | | CTLE | Tx FFE c(-1) / c(+1) / c(+2) | TDECQ | OMA_outer | ER | RLM | pf_rx counted BER | pf_rx statistical BER |
 |---|---|---|---|---|---|---|---|---|
-| no equalization | 0 dB | 0 / 0 / 0 | 16.05 dB | 3.0 dBm | 4.9 dB | 0.958 | 5.1e-4 | 2.0e-4 |
-| adapted | 12 dB (max) | -0.161 / -0.142 / +0.023 | **0.88 dB** (C_eq 0.975) | 0.1 dBm | 2.3 dB | 0.934 | 0 / 11868 bits | 3.7e-12 |
+| no equalization | 0 dB | 0 / 0 / 0 | 7.34 dB | 3.0 dBm | 4.9 dB | 0.958 | 5.1e-4 | 2.0e-4 |
+| adapted | 12 dB (max) | -0.142 / -0.156 / +0.017 | **0.87 dB** (C_eq 1.000) | 0.2 dBm | 2.4 dB | 0.932 | 0 / 11868 bits | 2.3e-12 |
 
 The CTLE ends at its 12 dB limit and the Tx FFE covers the rest. After
 the 10 dB Rx trace, pf_rx opens eyes of 37 / 49 / 37 mV
@@ -243,6 +243,10 @@ set through WG_B's length). It maximizes OMA_outer − TDECQ. A final 8k-UI
 run at the optimum reports TDECQ, OMA_outer, RLM, ER and the IBIS-AMI Rx
 BER. Flows set model parameters with `INST.ami:name` targets and read the
 Rx BER as `ami_ber` / `ami_ber_counted`.
+
+The TDECQ values of these flow runs are from stateye 1.8. Version 1.9 reads
+lower: the last row's design scores 0.56 dB (OMA − TDECQ +0.93 dB) with the
+same RLM and Rx BER. The searches were not repeated.
 
 | | CTLE | gain | Tx FFE c(-1)/c(+1)/c(+2) | bias | TDECQ | OMA_outer | OMA − TDECQ | RLM | ER | Rx BER (stat / counted) |
 |---|---|---|---|---|---|---|---|---|---|---|

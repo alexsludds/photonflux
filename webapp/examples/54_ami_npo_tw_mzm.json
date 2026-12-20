@@ -26,7 +26,7 @@
      "then an 8k-UI report with the IBIS-AMI Rx BER. Result (70 evals, 3.8 h): CTLE 4.3 dB,",
      "gain 57, swing limit 5 V, junction margin 1.6 V, FFE -0.287 / -0.155 / +0.032,",
      "pre-distortion -0.301 / +0.296, bias 88.9 deg -> TDECQ 0.56 dB, OMA_outer 1.49 dBm,",
-     "OMA - TDECQ +0.37 dB, RLM 0.973, ER 3.1 dB, Rx BER 1e-9 (0 counted): all checks pass.",
+     "OMA - TDECQ +0.93 dB, RLM 0.973, ER 3.1 dB, Rx BER 1e-9 (0 counted): all checks pass.",
      "CHT / CHR are exact terminated channels, vector-fitted with the flight delay",
      "removed (fit error ~0.1 %, echoes included)."
     ]

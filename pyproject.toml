@@ -37,6 +37,9 @@ photonflux = "photonflux.cli:main"
 [tool.setuptools]
 packages = ["photonflux"]
 
+[tool.setuptools.package-data]
+photonflux = ["pdk_sources.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

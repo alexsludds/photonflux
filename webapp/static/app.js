@@ -787,7 +787,7 @@ function globalBaud() {
   return b > 0 ? b : DEFAULT_BAUD;
 }
 function globalUI() { return 1 / globalBaud(); }
-// SKY130 process corner for every FET ("all" = overlay / optimize across all)
+// PDK process corner for every FET ("all" = overlay / optimize across all)
 function globalCorner() { return (state.globals && state.globals.corner) || "tt"; }
 
 // Make `state.globals.baud` authoritative. On a schematic that predates the
@@ -4338,7 +4338,11 @@ function genericSymbol(type, entry) {
 
 function ensureSymbols() {
   for (const [type, entry] of Object.entries(CAT)) {
-    if (!S[type]) S[type] = genericSymbol(type, entry);
+    if (entry.pdk) {
+      S[type] = entry.kind === "pfet" ? S.sky130_pfet : S.sky130_nfet;
+      ID_PREFIX[type] = entry.kind === "pfet" ? "XP" : "XN";
+      HEADLINE_PARAM[type] = entry.params[0].name;
+    } else if (!S[type]) S[type] = genericSymbol(type, entry);
   }
 }
 

@@ -12,7 +12,7 @@ models. Each entry declares:
            field<->re/im adapters around the Verilog-A core
 
 ``build_models()`` returns the models_map for ``circulax.compile_circuit``.
-Heavyweight imports (jax, circulax, photonflux) happen lazily inside it so
+Heavyweight imports (jax, circulax) happen lazily inside it so
 the catalog itself can be served instantly.
 """
 from __future__ import annotations
@@ -20,6 +20,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any
+
+from photonflux import pdks
 
 # repo root (webapp/'s parent) — built-in Verilog-A sources live under models/
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1837,6 +1839,31 @@ CATALOG: dict[str, dict] = {
 }
 
 
+def _pdk_fets():
+    labels = {"w": "Width", "l": "Length", "ng": "Gate fingers", "nfin": "Fins"}
+    for pdk in pdks.PDKS.values():
+        for name, device in pdk.devices.items():
+            if device.kind not in ("nfet", "pfet"):
+                continue
+            params = []
+            for key, default in device.geom.items():
+                unit = "um" if key in ("w", "l") else ""
+                params.append(_p(key + ("_um" if unit else ""), default, unit,
+                                 labels[key], rebuild=True))
+            yield f"{pdk.name}_{name}", {
+                "label": f"{pdk.title} {device.label}",
+                "category": f"{pdk.title} FETs",
+                "doc": f"{name} via OSDI. Corners: {', '.join(pdk.corners)}. "
+                       f"Install on the server with python -m photonflux pdk install {pdk.name}.",
+                "ports": _ports("d:e g:e s:e b:e"),
+                "params": params,
+                "pdk": pdk.name, "device": name, "kind": device.kind,
+            }
+
+
+CATALOG.update(_pdk_fets())
+
+
 def _sky130_fet_entry(device: str, label: str, doc: str,
                       w: float, l: float) -> dict:  # noqa: E741
     return {
@@ -3541,7 +3568,7 @@ def build_models(sky130_geoms: dict[str, tuple[str, float, float, str]] | None =
                  waveforms: dict[str, tuple] | None = None,
                  noisy: dict[str, tuple] | None = None,
                  ltis: dict[str, dict] | None = None,
-                 needed=None) -> dict:
+                 needed=None, pdk_geoms: dict[str, dict] | None = None) -> dict:
     """models_map for compile_circuit.
 
     ``sky130_geoms`` maps a model key (e.g. ``"sky130_nfet:1x0.15@tt"``) to
@@ -3569,6 +3596,8 @@ def build_models(sky130_geoms: dict[str, tuple[str, float, float, str]] | None =
             models[key] = cx.va(USER_VA_DIR / f"{entry['user_va']}.va")
     for key, (device, w_um, l_um, corner) in (sky130_geoms or {}).items():
         models[key] = cx.sky130_fet(device, w=w_um, l=l_um, corner=corner)
+    for key, spec in (pdk_geoms or {}).items():
+        models[key] = pdks.fet(**spec)
     for key, (wt, wv) in (waveforms or {}).items():
         models[key] = _waveform_source(wt, wv)
     for key, (kind, bank, dt_n) in (noisy or {}).items():

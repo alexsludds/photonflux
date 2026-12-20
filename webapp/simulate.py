@@ -110,12 +110,6 @@ def _instance_groups(sch: dict) -> list[dict]:
         for d in (sch.get("subcircuits") or {}).values()]
 
 
-def _has_sky130_fet(sch: dict) -> bool:
-    """Any SKY130 FET on the canvas or inside a subcircuit definition."""
-    return any((CATALOG.get(i.get("type"), {}).get("sky130") or {}).get("kind")
-               == "fet" for g in _instance_groups(sch) for i in g.values())
-
-
 def with_global_ui(sch: dict) -> dict:
     """Pattern sources take their unit interval from the schematic's global
     baud rate (``globals.baud``): fill ``settings.ui = 1/baud`` wherever a
@@ -141,9 +135,9 @@ def with_global_ui(sch: dict) -> dict:
 
 
 def sch_corners(sch: dict) -> tuple[str, ...]:
-    """The SKY130 process corner(s) a schematic runs at (``sch["corner"]``,
+    """The common process corner(s) a schematic runs at (``sch["corner"]``,
     or the GUI's ``globals.corner``: one corner, a comma list, or ``"all"``;
-    default ``tt``). A schematic without SKY130 FETs is corner-independent,
+    default ``tt``). A schematic without PDK FETs is corner-independent,
     so several corners collapse to one run instead of N identical ones."""
     from photonflux.corners import parse_corners
 
@@ -152,7 +146,22 @@ def sch_corners(sch: dict) -> tuple[str, ...]:
         corners = parse_corners(spec)
     except ValueError as exc:
         raise NetlistError(str(exc)) from None
-    if len(corners) > 1 and not _has_sky130_fet(sch):
+    from photonflux import pdks
+
+    has_fet = False
+    for group in _instance_groups(sch):
+        for inst in group.values():
+            entry = CATALOG.get(inst.get("type"), {})
+            if entry.get("pdk"):
+                has_fet = True
+                pdk = pdks.PDKS[entry["pdk"]]
+                if isinstance(spec, str) and spec.strip().lower() == "all":
+                    corners = tuple(c for c in corners if c in pdk.corners)
+                elif not set(corners).issubset(pdk.corners):
+                    raise NetlistError(f"{pdk.title} supports {', '.join(pdk.corners)}")
+            elif entry.get("sky130", {}).get("kind") == "fet":
+                has_fet = True
+    if not has_fet:
         return corners[:1]
     return corners
 
@@ -265,6 +274,7 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
     noisy: dict[str, tuple] = {}        # model key -> (kind, bank, dt_n)
     noise_insts: list[str] = []         # instances taking a seed_idx param
     has_osdi = False
+    pdk_geoms: dict[str, dict] = {}
 
     def _make_noisy(name: str, kind: str) -> str:
         import wavesrc
@@ -439,6 +449,16 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
             elif (noise_cfg and ctype == "tia"
                   and float(settings.get("in_noise", 0.0)) > 0):
                 cx_instances[name] = {"component": _make_noisy(name, "tian")}
+            elif entry.get("pdk"):
+                has_osdi = True
+                geom = {p["name"].removesuffix("_um"): float(settings[p["name"]])
+                        for p in entry["params"]}
+                dimensions = "x".join(map(str, geom.values()))
+                model_key = f"{ctype}:{dimensions}@{corner}"
+                pdk_geoms[model_key] = dict(pdk=entry["pdk"], device=entry["device"],
+                                            corner=corner, **geom)
+                cx_instances[name] = {"component": model_key}
+                settings = {}
             elif sky and sky["kind"] == "fet":
                 has_osdi = True
                 w = float(settings.pop("w_um"))
@@ -606,6 +626,7 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
             "spectrum_windows": spectrum_windows,
             "wdm_max_offset_hz": max_off,
             "param_root": param_root, "sky130_geoms": geoms,
+            "pdk_geoms": pdk_geoms,
             "types": {n: i["type"] for n, i in instances.items()},
             "probe_at": {p["name"]: p["at"] for p in probes},
             "extracted": extracted, "is_complex": any_optical,
@@ -705,7 +726,8 @@ def _build_circuit(sch, wave_span, noise_cfg, log):
     if mkey not in _MODELS_CACHE:
         _MODELS_CACHE[mkey] = build_models(meta["sky130_geoms"],
                                            meta["waveforms"], meta["noisy"],
-                                           meta["ltis"], needed=set(needed))
+                                           meta["ltis"], needed=set(needed),
+                                           pdk_geoms=meta["pdk_geoms"])
         # waveform/noise closures hold arrays; keep every live structure's
         if len(_MODELS_CACHE) > max(8, _MAX_LIVE_STRUCTURES + 2):
             _MODELS_CACHE.pop(next(iter(_MODELS_CACHE)))
@@ -748,7 +770,7 @@ def _param_path(instance: str, param: str, meta: dict) -> tuple[str, float]:
     """-> (circulax param path, scale to apply to swept values)."""
     ctype = meta["types"].get(instance)
     entry = CATALOG.get(ctype, {})
-    if entry.get("sky130") and param in ("w_um", "l_um"):
+    if entry.get("pdk") or (entry.get("sky130") and param in ("w_um", "l_um")):
         raise NetlistError(
             f"{instance}.{param} is baked into the extracted PDK model and "
             "cannot be swept — edit the value and re-run instead.")
@@ -850,7 +872,7 @@ def _run_dcsweep(circuit, meta, analysis, log) -> dict:
         paths = []
         for iname, ctype in meta["types"].items():
             entry = CATALOG.get(ctype, {})
-            if entry.get("wave") or entry.get("lti") or entry.get("sky130"):
+            if entry.get("wave") or entry.get("lti") or entry.get("sky130") or entry.get("pdk"):
                 continue
             if any(p["name"] == param for p in entry.get("params", [])):
                 paths.append(_param_path(iname, param, meta))
@@ -1388,7 +1410,7 @@ def _run_noise(circuit, meta, analysis, log) -> dict:
             "no noise sources found — noise comes from resistors "
             "(incl. PDK), TIA in_noise, and diodes")
     if meta["has_osdi"]:
-        log.append("noise: note — SKY130 FET channel/flicker noise is not "
+        log.append("noise: note — OSDI FET channel/flicker noise is not "
                    "modelled yet; resistors/TIA/diodes only")
 
     e = np.zeros(sysm["n"])
@@ -1797,7 +1819,7 @@ def _patch_point(sch: dict, inst: str, param: str, val: float) -> None:
         hit = False
         for node in insts.values():
             entry = CATALOG.get(node.get("type"), {})
-            if entry.get("wave") or entry.get("lti") or entry.get("sky130"):
+            if entry.get("wave") or entry.get("lti") or entry.get("sky130") or entry.get("pdk"):
                 continue
             if any(p["name"] == param for p in entry.get("params", [])):
                 node.setdefault("settings", {})[param] = val

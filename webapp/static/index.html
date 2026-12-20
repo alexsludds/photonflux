@@ -27,7 +27,7 @@
     title="Global signaling baud rate for the schematic. The PRBS source's unit interval (UI = 1/baud) and the eye-diagram fold both pull from this.">Baud
     <input id="glob-baud" type="text" value="10G" size="8"><span class="glob-unit">Bd</span></label>
   <label class="an-label"
-    title="SKY130 process corner for every SKY130 FET on the schematic. ss = slow NMOS + PMOS, ff = fast both; the skewed names read PMOS-first in SKY130: sf = fast NMOS / slow PMOS, fs = slow NMOS / fast PMOS. 'all' runs the analysis at all five corners and overlays them; Optimize then scores the worst corner (or the mean). Each new corner extracts its own model cards the first time.">Corner
+    title="Process corner for every PDK FET. ss = slow NMOS + PMOS, ff = fast both; skewed names depend on the PDK. In SKY130: sf = fast NMOS / slow PMOS, fs = slow NMOS / fast PMOS. 'all' runs the analysis at all corners shared by the selected devices and overlays them; Optimize then scores the worst corner (or the mean). Each new corner extracts its own model cards the first time.">Corner
     <select id="glob-corner">
       <option value="tt">tt</option>
       <option value="ss">ss</option>
@@ -271,7 +271,7 @@
       <label>params <input id="an-op-params" type="text" size="26"
         placeholder="MN1.w_um=0.5:4, R1.R=100:1k"></label>
         <div class="rp-note">Nelder-Mead over these ranges. With Corner = all,
-          every design runs at all five corners.</div>
+          every design runs at all corners shared by the selected devices.</div>
       </div>
       <div id="runcfg-panel" class="an-group" data-modes="transient dc ac noise pulse">
   <label class="rc-enable">

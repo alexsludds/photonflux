@@ -69,10 +69,17 @@ try { progress = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}") || {}; }
 const saveProgress = () => {
   try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch {}
 };
-const lessonProg = (id) => (progress[id] = progress[id] || { seen: [], quiz: {}, checks: {} });
+const scratchProg = {};
+const lessonProg = (id) => {
+  const bag = lesson?.preview ? scratchProg : progress;
+  return (bag[id] = bag[id] || { seen: [], quiz: {}, checks: {} });
+};
 
+let canSave = false;
 async function loadIndexes() {
   try { INDEX = await (await fetch("/tutorials/index.json")).json(); } catch {}
+  try { canSave = !!(await (await fetch("/api/tutorials/config")).json()).can_save; } catch {}
+  for (const k of Object.keys(lessonsByExample)) delete lessonsByExample[k];
   try { EXAMPLES = await (await fetch("/api/examples")).json(); } catch {}
   for (const [id, m] of Object.entries(INDEX.lessons || {})) {
     if (m.example) (lessonsByExample[m.example] = lessonsByExample[m.example] || []).push(id);
@@ -139,6 +146,11 @@ let lesson = null;   // { id, meta, doc, slide, tab, slideFocusIds, checkState }
 function renderLearn() {
   const pane = el("learn");
   if (lesson) { renderSlide(); return; }
+  if (window.pfEditor?.active()) {
+    document.body.classList.toggle("lesson-wide", !el("sidepanel").classList.contains("folded"));
+    window.pfEditor.render(pane);
+    return;
+  }
   document.body.classList.remove("lesson-wide");
   const resumeId = progress._last && INDEX.lessons?.[progress._last.id] ? progress._last : null;
   let html = `
@@ -170,7 +182,8 @@ function renderLearn() {
       const seen = p ? new Set(p.seen).size : 0;
       const pct = n ? Math.min(100, Math.round(100 * seen / n)) : 0;
       html += `<button type="button" class="learn-card${p?.done ? " done" : ""}" data-lesson="${escapeHtml(id)}">
-        <div class="learn-card-t">${escapeHtml(m.title)}</div>
+        <div class="learn-card-t">${escapeHtml(m.title)}${canSave
+          ? `<span class="learn-edit" data-edit="${escapeHtml(id)}" title="Edit this lesson">&#9998;</span>` : ""}</div>
         <div class="learn-card-s">${escapeHtml(m.summary || "")}</div>
         <div class="learn-card-m">
           <span class="chip chip-${escapeHtml(m.level || "intro")}">${escapeHtml(m.level || "intro")}</span>
@@ -182,11 +195,14 @@ function renderLearn() {
     }
     html += `</div>`;
   }
-  html += `<div class="learn-foot">Lessons live in <code>webapp/static/tutorials/</code> as
-    JSON: add one by writing slides around any Library testbench.</div>`;
+  html += window.pfEditor ? window.pfEditor.catalogHtml() : "";
   pane.innerHTML = html;
   pane.querySelectorAll("[data-lesson]").forEach((b) =>
-    b.addEventListener("click", () => startLesson(b.dataset.lesson)));
+    b.addEventListener("click", (ev) => {
+      if (ev.target.closest("[data-edit]")) return;
+      startLesson(b.dataset.lesson);
+    }));
+  window.pfEditor?.wireCatalog(pane);
 }
 
 async function startLesson(id) {
@@ -195,21 +211,46 @@ async function startLesson(id) {
   let doc;
   try { doc = await (await fetch(`/tutorials/${encodeURIComponent(id)}.json`)).json(); }
   catch (e) { setHint(`could not load lesson: ${e}`, true); return; }
-  try { if (doc.example) await openExample(doc.example); }
-  catch (e) { setHint(`could not load the lesson's testbench: ${e}`, true); return; }
   const last = progress._last;
-  lesson = { id, meta, doc, slide: last && last.id === id ? Math.min(last.slide, doc.slides.length - 1) : 0,
-             tab: tabs[activeTab], slideFocusIds: [], checkState: null, pendingRun: false };
-  if (lesson.tab) lesson.tab.title = `🎓 ${doc.title}`;
+  playLesson(doc, meta, { startAt: last && last.id === id ? last.slide : 0 });
+}
+
+// Open a lesson's testbench in a fresh tab (unless this one is empty): a
+// Library example by id, or a circuit embedded in the lesson itself.
+async function openTestbench(doc) {
+  if (doc.example) return openExample(doc.example);
+  if (!doc.document) throw new Error("the lesson has no testbench");
+  if (!docEmpty(state)) newTab();
+  loadDocument(doc.document);
+  tabs[activeTab].title = doc.document.title || doc.title || "";
+  renderTabStrip();
+  autosave();
+  return doc.document;
+}
+
+// Play a lesson document. opts: startAt (slide), noLoad (stay on the current
+// tab, for the editor's preview), preview (keep no progress), onExit,
+// backLabel.
+async function playLesson(doc, meta, opts = {}) {
+  if (!opts.noLoad) {
+    try { await openTestbench(doc); }
+    catch (e) { setHint(`could not load the lesson's testbench: ${e}`, true); return; }
+  }
+  lesson = { id: doc.id, meta: meta || {}, doc, slide: 0, tab: tabs[activeTab], slideFocusIds: [],
+             checkState: null, pendingRun: false, preview: !!opts.preview,
+             onExit: opts.onExit || null, backLabel: opts.backLabel || "Lessons" };
+  if (lesson.tab && !opts.noLoad) lesson.tab.title = `🎓 ${doc.title}`;
   renderTabStrip();
   railShow("learn");
-  goSlide(lesson.slide, { force: true });
+  goSlide(Math.min(opts.startAt || 0, doc.slides.length - 1), { force: true });
 }
 
 function exitLesson() {
+  const done = lesson?.onExit;
   lesson = null;
   document.body.classList.remove("present", "lesson-wide");
   clearSpotlight();
+  if (done) done();
   renderLearn();
   refit();
 }
@@ -240,8 +281,10 @@ function goSlide(i, { force = false } = {}) {
   const p = lessonProg(lesson.id);
   if (!p.seen.includes(i)) p.seen.push(i);
   if (i === n - 1) p.done = true;
-  progress._last = { id: lesson.id, slide: i };
-  saveProgress();
+  if (!lesson.preview) {
+    progress._last = { id: lesson.id, slide: i };
+    saveProgress();
+  }
   const sl = lesson.doc.slides[i];
   lesson.slideFocusIds = Object.keys(normFocus(sl.focus));
   if (sl.enter && toLessonTab()) {
@@ -263,8 +306,9 @@ const normFocus = (f) => !f ? {} : Array.isArray(f)
 async function applyOps(op) {
   if (op.reset) {
     try {
-      const doc = await (await fetch("/api/examples/" + encodeURIComponent(lesson.doc.example))).json();
-      loadDocument(doc);
+      loadDocument(lesson.doc.example
+        ? await (await fetch("/api/examples/" + encodeURIComponent(lesson.doc.example))).json()
+        : lesson.doc.document);
     } catch (e) { setHint(`could not reset: ${e}`, true); return; }
   }
   if (op.analysis) applyAnalysis(op.analysis);
@@ -335,7 +379,7 @@ function renderSlide() {
   const focus = normFocus(sl.focus);
   pane.innerHTML = `
     <div class="ls-top">
-      <button type="button" class="ls-back" title="All lessons">&#8249; Lessons</button>
+      <button type="button" class="ls-back" title="${lesson.preview ? "Back to the editor" : "All lessons"}">&#8249; ${escapeHtml(lesson.backLabel)}</button>
       <span class="ls-track">${escapeHtml(lesson.meta.track || "")}</span>
       <button type="button" class="ls-present" title="Presentation mode: slides beside the live circuit, editor chrome hidden">${
         document.body.classList.contains("present") ? "Exit present" : "&#9707; Present"}</button>
@@ -414,6 +458,7 @@ function wireSlide(pane, sl) {
 }
 
 function finishLesson() {
+  if (lesson.preview) { exitLesson(); return; }
   const p = lessonProg(lesson.id);
   p.done = true;
   saveProgress();
@@ -683,8 +728,10 @@ function instBox(id) {
 window.learnAfterRender = function learnAfterRender() {
   // also keep a live theory plot in step with inspector edits
   if (lesson) drawPlot();
-  if (!lesson || !onLessonTab()) { clearSpotlight(); return; }
-  const focus = normFocus(lesson.doc.slides[lesson.slide].focus);
+  const ed = !lesson && window.pfEditor?.active() ? window.pfEditor.focusInfo() : null;
+  if (ed) window.pfEditor.afterRender();
+  if (!(lesson && onLessonTab()) && !(ed && ed.onTab)) { clearSpotlight(); return; }
+  const focus = normFocus(ed ? ed.focus : lesson.doc.slides[lesson.slide].focus);
   const ids = Object.keys(focus).filter((id) => state.instances[id]);
   const layer = learnLayer();
   layer.innerHTML = "";
@@ -785,6 +832,15 @@ document.addEventListener("keydown", (ev) => {
     togglePresent();
   }
 });
+
+// the lesson editor (learn-editor.js) builds on these
+window.pfLearn = {
+  get INDEX() { return INDEX; }, get EXAMPLES() { return EXAMPLES; },
+  get canSave() { return canSave; }, get lesson() { return lesson; },
+  playLesson, exitLesson, renderLearn, openTestbench, reloadIndex: loadIndexes,
+  md, mdInline, measure, paramValue, describeCheck, normFocus, frameIds, railShow,
+  STAT_LABEL,
+};
 
 loadIndexes();
 })();

@@ -3,9 +3,9 @@
 # Linux x86_64 build of `openvaf-ir` — the cdaunt OpenVAF fork: bosdi's
 # Verilog-A front end (--dump-json) and a BSIM4-correct OSDI compiler. Keep
 # OPENVAF_REF in step with scripts/build-openvaf.sh. It has no released binary and
-# needs Rust + LLVM 18, so it is built once in CI
-# (.github/workflows/openvaf-ir.yml) and published as a GitHub release asset
-# that the main Dockerfile downloads. Build locally with:
+# needs Rust + LLVM 18, so it is built once and attached to the `openvaf-ir`
+# GitHub release, which the main Dockerfile downloads. Rebuild it with the
+# command below and upload dist/openvaf-ir-linux-x86_64 to that release:
 #
 #   docker build -f docker/openvaf-ir.Dockerfile --target out --output dist .
 # ---------------------------------------------------------------------------

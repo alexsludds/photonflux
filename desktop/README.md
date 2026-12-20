@@ -22,9 +22,10 @@ parameters. Only open models you trust.
 
 ## Building a release
 
-Run [Desktop](../.github/workflows/desktop.yml) manually for test artifacts.
-A push of a `v*` tag builds the app and creates a GitHub Release. The build
-moves the application to a
+[Desktop](../.github/workflows/desktop.yml) builds every pull request that
+touches the app; run it manually for test artifacts. After each merge to main,
+it publishes a GitHub Release `v<version>` if `pyproject.toml` has a version
+that has not been released yet. The build moves the application to a
 different directory and runs examples 01, 06 and 50 through its local HTTP API
 using the packaged Python, OpenVAF, ngspice, SKY130 data and BSIM4 library.
 

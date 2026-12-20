@@ -4,9 +4,9 @@
 #
 # bosdi's Verilog-A lowering and the SKY130 FET path need a Linux `openvaf-ir`
 # (the cdaunt OpenVAF fork, which has no upstream release) and freshly-compiled Linux
-# `.osdi`. Compiling openvaf-ir takes Rust + LLVM 18, so CI builds it once
-# (docker/openvaf-ir.Dockerfile, .github/workflows/openvaf-ir.yml) and this
-# image downloads that release asset (OPENVAF_IR_URL).
+# `.osdi`. Compiling openvaf-ir takes Rust + LLVM 18, so this image downloads
+# a prebuilt one from the `openvaf-ir` release (OPENVAF_IR_URL). To rebuild it,
+# see docker/openvaf-ir.Dockerfile.
 # The photonic models need no native toolchain at runtime: `bosdi` lowers
 # them to pure-Python JAX (cached under models/__jax__/), and the warmup
 # step pre-populates that cache.

@@ -12,7 +12,7 @@ work. The editor opens in your default browser and simulations run on your
 Mac. No Docker, Python installation, or account required. The app is not
 signed: on first launch, dismiss the warning, then click **Open Anyway** in
 System Settings → Privacy & Security. On Linux or Windows, use the
-[Quick start](#quick-start) or the Docker image.
+[Quick start](#quick-start), or build the `Dockerfile` locally.
 
 Photonflux simulates **Verilog-A photonic compact models** together with **real
 SKY130 PDK transistors** inside [circulax](https://github.com/gdsfactory/circulax)
@@ -200,10 +200,11 @@ the design notes.
 
 ## Desktop releases
 
-[Desktop](.github/workflows/desktop.yml) builds the Mac app. Run it manually
-for a test build without publishing. Pushing a version tag such as `v0.2.1`
-creates a GitHub Release once the packaged app passes its photonics, SKY130
-and IBIS-AMI simulations. See [desktop/README.md](desktop/README.md).
+[Desktop](.github/workflows/desktop.yml) builds and tests the Mac app on every
+pull request that touches it. Releases are automatic: to ship one, bump the
+version in `pyproject.toml` and `photonflux/__init__.py` in your PR. When it
+merges, CI publishes `v<version>` once the packaged app passes its photonics,
+SKY130 and IBIS-AMI simulations. Merges that keep the version publish nothing. See [desktop/README.md](desktop/README.md).
 
 ## Standalone examples — `examples/` ([examples/README.md](examples/README.md))
 
@@ -331,8 +332,8 @@ cargo build --release -p openvaf-driver --bin openvaf-r \
 ```
 
 (On macOS the fork links the `.osdi` dylibs through clang, which supplies the
-SDK and `-lSystem`. The Linux binary for the container is built by
-[`docker/openvaf-ir.Dockerfile`](docker/openvaf-ir.Dockerfile) in CI.)
+SDK and `-lSystem`. The Linux binary for the container comes from
+[`docker/openvaf-ir.Dockerfile`](docker/openvaf-ir.Dockerfile).)
 
 ## Writing a new photonic model
 

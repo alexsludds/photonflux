@@ -10,7 +10,6 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent
-WINDOWS = sys.platform == "win32"
 sys.path.insert(0, str(ROOT / "webapp"))
 
 
@@ -28,10 +27,9 @@ def running(url):
 def serve(data, port=PORT):
     # ngspice's .lib parser splits absolute paths containing spaces.
     os.chdir(ROOT)
-    compiler = ROOT / "bin" / ("openvaf-ir.exe" if WINDOWS else "openvaf-ir")
-    library = "ngspice.dll" if WINDOWS else "libngspice.dylib"
+    compiler = ROOT / "bin/openvaf-ir"
     os.environ.update(PHOTONFLUX_DATA_DIR=str(data), PDK_ROOT="pdk",
-                      NGSPICE_LIBRARY_PATH=str(ROOT / "pdk" / library),
+                      NGSPICE_LIBRARY_PATH=str(ROOT / "pdk/libngspice.dylib"),
                       OPENVAF_IR=str(compiler), PHOTONFLUX_OPENVAF_IR=str(compiler),
                       PHOTONFLUX_JAX_CACHE=str(data / "xla"))
     os.environ.pop("SKY130_NGSPICE_LIB", None)
@@ -47,13 +45,8 @@ def serve(data, port=PORT):
                 return False
             return True
 
-    class Server(server.ThreadingHTTPServer):
-        # On Windows SO_REUSEADDR lets a second process bind a port that is
-        # already listening; requests would then go to either server.
-        allow_reuse_address = not WINDOWS
-
     # A stable origin preserves browser storage across launches and updates.
-    http = Server(("127.0.0.1", port), LocalHandler)
+    http = server.ThreadingHTTPServer(("127.0.0.1", port), LocalHandler)
     host = f"127.0.0.1:{http.server_port}"
     url = "http://" + host
     server._load_engine()
@@ -92,8 +85,7 @@ def launch():
     import tkinter as tk
     from tkinter import ttk
 
-    base = Path(os.environ["LOCALAPPDATA"]) if WINDOWS else Path.home() / "Library/Application Support"
-    data = base / "Photonflux"
+    data = Path.home() / "Library/Application Support/Photonflux"
     data.mkdir(parents=True, exist_ok=True)
     url = f"http://127.0.0.1:{PORT}"
     if running(url):            # already open: show it instead of starting twice

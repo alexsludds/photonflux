@@ -1,15 +1,12 @@
 """Stage the SKY130 SPICE models and native ngspice library for the desktop app."""
 
 import hashlib
-import io
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tarfile
 import urllib.request
-import zipfile
 
 import zstandard
 
@@ -45,29 +42,13 @@ def stage(dest):
         "https://www.apache.org/licenses/LICENSE-2.0.txt",
         "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     ))
-    if sys.platform == "darwin":
-        brew = Path(subprocess.check_output(["brew", "--prefix", "libngspice"], text=True).strip())
-        lib = dest / "libngspice.dylib"
-        shutil.copyfile((brew / "lib/libngspice.dylib").resolve(), lib)
-        lib.chmod(0o755)
-        subprocess.run(["install_name_tool", "-id", "@loader_path/libngspice.dylib", lib], check=True)
-        subprocess.run(["codesign", "--force", "--sign", "-", lib], check=True)
-        shutil.copy(brew / "COPYING", dest / "ngspice-COPYING")
-    elif sys.platform == "win32":
-        package = download(
-            "https://conda.anaconda.org/conda-forge/win-64/ngspice-lib-41-h295a5eb_0.conda",
-            "1a0a896aeb07690232080c45e0cc4e1a66545e21635692ebe2372040300c712d",
-        )
-        with zipfile.ZipFile(io.BytesIO(package)) as archive:
-            for name in archive.namelist():
-                if name.endswith(".tar.zst"):
-                    unpack(archive.read(name), dest, ("Library/bin/ngspice.dll", "info/licenses/COPYING"))
-        (dest / "Library/bin/ngspice.dll").replace(dest / "ngspice.dll")
-        (dest / "info/licenses/COPYING").replace(dest / "ngspice-COPYING")
-        redist = Path(os.environ["VCToolsRedistDir"]) / "x64"
-        shutil.copy(next(redist.glob("Microsoft.VC*.OpenMP/vcomp140.dll")), dest)
-    else:
-        raise RuntimeError(f"Unsupported desktop target {sys.platform}")
+    brew = Path(subprocess.check_output(["brew", "--prefix", "libngspice"], text=True).strip())
+    lib = dest / "libngspice.dylib"
+    shutil.copyfile((brew / "lib/libngspice.dylib").resolve(), lib)
+    lib.chmod(0o755)
+    subprocess.run(["install_name_tool", "-id", "@loader_path/libngspice.dylib", lib], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", lib], check=True)
+    shutil.copy(brew / "COPYING", dest / "ngspice-COPYING")
 
 
 if __name__ == "__main__":

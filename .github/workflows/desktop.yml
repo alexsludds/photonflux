@@ -13,12 +13,9 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-2022]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # macos-15: the bundled Homebrew libngspice requires the runner's macOS
+    runs-on: macos-15
+    timeout-minutes: 45
     env:
       PYTHONUTF8: "1"
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -28,21 +25,13 @@ jobs:
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v6
-      - if: runner.os == 'macOS'
-        run: brew install libngspice
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-      - if: runner.os == 'Windows'
-        run: |
-          if (!(Get-Command gcc -ErrorAction SilentlyContinue)) {
-            choco install mingw -y
-          }
+      - run: brew install libngspice
       - run: python -m pip install zstandard
       - name: Build and test the relocated desktop bundle
         run: python desktop/build.py
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ matrix.os }}
+          name: desktop-macos
           path: Photonflux-*.zip
           if-no-files-found: error
           compression-level: 0
@@ -56,13 +45,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: desktop-*
-          merge-multiple: true
-      - name: Publish both downloads together
+          name: desktop-macos
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Photonflux $GITHUB_REF_NAME" --generate-notes \
-            --notes "Extract the ZIP and open Photonflux.app (Apple Silicon) or Photonflux.exe (Windows x64). Keep the launcher open while using the editor. These builds are unsigned." \
-            Photonflux-macos-arm64.zip Photonflux-windows-x64.zip
+            --notes "For Apple Silicon Macs on macOS 15 or newer: extract the ZIP and open Photonflux.app. Keep its window open while using the editor. The app is not signed: on first launch, dismiss the warning, then click Open Anyway in System Settings > Privacy & Security." \
+            Photonflux-macos-arm64.zip

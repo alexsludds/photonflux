@@ -4,13 +4,15 @@ https://github.com/user-attachments/assets/0dac7b0e-1fee-4d63-bde9-962e2db27d65
 
 <sub>🔊 Sound on. The 65-second trailer, VHS-tape vintage, seagulls included.</sub>
 
-**[Download Photonflux for Mac or Windows](https://github.com/alexsludds/photonflux/releases/latest)**
+**[Download Photonflux for Mac](https://github.com/alexsludds/photonflux/releases/latest)**
+(Apple Silicon, macOS 15 or newer)
 
-Extract the ZIP and open **Photonflux.app** on an Apple Silicon Mac or
-**Photonflux.exe** on Windows x64. Keep the launcher open while you work.
-The editor opens in your default browser and simulations run on your computer.
-No Docker, Python installation, or account required. These builds are unsigned,
-so your operating system may ask for approval.
+Extract the ZIP and open **Photonflux.app**. Keep its window open while you
+work. The editor opens in your default browser and simulations run on your
+Mac. No Docker, Python installation, or account required. The app is not
+signed: on first launch, dismiss the warning, then click **Open Anyway** in
+System Settings → Privacy & Security. On Linux or Windows, use the
+[Quick start](#quick-start) or the Docker image.
 
 Photonflux simulates **Verilog-A photonic compact models** together with **real
 SKY130 PDK transistors** inside [circulax](https://github.com/gdsfactory/circulax)
@@ -168,10 +170,10 @@ the design notes.
 
 ## Desktop releases
 
-[Desktop](.github/workflows/desktop.yml) builds the Mac and Windows ZIPs.
-Run it manually to test both platforms without publishing. Pushing a version
-tag such as `v0.2.0` creates a GitHub Release after both builds pass the
-photodiode/TIA and SKY130 simulations. See [desktop/README.md](desktop/README.md).
+[Desktop](.github/workflows/desktop.yml) builds the Mac app. Run it manually
+for a test build without publishing. Pushing a version tag such as `v0.2.0`
+creates a GitHub Release once the packaged app passes its photonics, SKY130
+and IBIS-AMI simulations. See [desktop/README.md](desktop/README.md).
 
 ## Standalone examples — `examples/` ([examples/README.md](examples/README.md))
 

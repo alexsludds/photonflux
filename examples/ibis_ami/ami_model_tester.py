@@ -4,18 +4,12 @@
 The photonflux take on PyAMI's model tester, for any model in the library
 (``python -m photonflux ami list``):
 
-* its ``.ami`` parameter tree as PyAMI parses it (with photonflux's
-  correction for List defaults);
+* its ``.ami`` parameter tree as PyAMI parses it;
 * its own impulse, step and frequency response: ``AMI_Init`` on an ideal
   channel (photonflux's executor) and ``AMI_GetWave`` on a step;
 * the same responses computed by **PyAMI itself**
   (``pyibisami.ami.model.AMIModel.get_responses``) on the same model and
   parameters -- the two toolchains must agree.
-
-Models whose ``.ami`` names tap nodes with integers (SiSoft's ``tap_filter
-(-1 ...) (0 ...)``) skip the PyAMI pass: PyAMI renames those nodes
-(``pre1``/``post0``) in the string it hands ``AMI_Init``, which that model's
-parser cannot read; photonflux sends the file's own names.
 
     python examples/ibis_ami/ami_model_tester.py               # pf_tx, pf_rx
     python examples/ibis_ami/ami_model_tester.py ibisami.example_rx \\
@@ -31,6 +25,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from pyibisami.ami.model import OUT_RESP_INIT  # noqa: E402
 
 from _common import ensure_built, model, save  # noqa: E402  (model: by name)
 
@@ -62,11 +57,9 @@ def characterize(name: str, overrides: dict, ui: float, nspui: int = 32) -> None
         step_gw = m.getwave(x, block_bits=64).wave
         step_gw = step_gw - step_gw[16 * nspui - 1]
     # PyAMI's own tester on the same model and parameters
-    pyami = None
-    if not m.params._numeric:
-        pm, init = m.pyami_model(delta, ts, ui)
-        pm.initialize(init)
-        pyami = pm.get_responses(calc_getw=False)
+    pm, init = m.pyami_model(delta, ts, ui)
+    pm.initialize(init)
+    pyami = pm.get_responses(calc_getw=False)
 
     fig, axs = plt.subplots(1, 3, figsize=(17, 4.6), layout="constrained")
     axs[0].plot(t, h / ts * 1e-9, label="AMI_Init (photonflux)")
@@ -75,13 +68,10 @@ def characterize(name: str, overrides: dict, ui: float, nspui: int = 32) -> None
     axs[1].plot(t, step_init, label="AMI_Init (photonflux)")
     if step_gw is not None:
         axs[1].plot(t - 16, step_gw, "--", label="AMI_GetWave step")
-    if pyami:
-        from pyibisami.ami.model import OUT_RESP_INIT
-
-        tp, _hp, sp, *_ = pyami[OUT_RESP_INIT]
-        axs[1].plot(tp / ui, sp, ":", lw=2, label="PyAMI get_responses (Init)")
-        dev = np.max(np.abs(np.interp(tp / ui, t, step_init) - sp)[tp >= 0])
-        print(f"  photonflux vs PyAMI step response: max |diff| {dev:.2e} V")
+    tp, _hp, sp, *_ = pyami[OUT_RESP_INIT]
+    axs[1].plot(tp / ui, sp, ":", lw=2, label="PyAMI get_responses (Init)")
+    dev = np.max(np.abs(np.interp(tp / ui, t, step_init) - sp)[tp >= 0])
+    print(f"  photonflux vs PyAMI step response: max |diff| {dev:.2e} V")
     axs[1].set(xlim=(-1, 20), xlabel="UI", ylabel="V", title="step response")
     axs[1].legend(fontsize=8)
     axs[2].semilogx(f[1:] / 1e9, 20 * np.log10(np.abs(H[1:]) + 1e-15))

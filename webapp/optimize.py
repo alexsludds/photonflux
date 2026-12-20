@@ -299,8 +299,7 @@ def run_optimize(payload: dict) -> dict:
             return {"ok": False, "error":
                     f"optimize: the {spec.split(':')[0]} objective needs "
                     f"stateye, which is not installed here ({exc}). Install "
-                    "the optional extra (pip install -e '.[eye]'; see "
-                    "docs/patches/ if the build fails) or optimize "
+                    "the optional extra (pip install -e '.[eye]') or optimize "
                     "eye:<probe> instead."}
 
     lo = np.array([float(p["min"]) for p in params])

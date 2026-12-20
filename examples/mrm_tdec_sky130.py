@@ -425,12 +425,9 @@ def mode_single(spec: LinkSpec, args) -> None:
     print(f"  usable {ot} segments  {m.counts.get(f'oma_{ot}')}")
 
     OUT.mkdir(exist_ok=True)
-    try:
-        fig = m.eye.plot(show=False)
-        fig.savefig(OUT / "mrm_tdec_eye.png", dpi=150)
-        print(f"\nwrote {OUT/'mrm_tdec_eye.png'}")
-    except Exception as exc:  # unpatched stateye 1.7 uses removed matplotlib APIs
-        print(f"\neye plot unavailable ({type(exc).__name__}: {exc})")
+    fig = m.eye.plot(show=False)
+    fig.savefig(OUT / "mrm_tdec_eye.png", dpi=150)
+    print(f"\nwrote {OUT/'mrm_tdec_eye.png'}")
 
 
 def mode_sweep(spec: LinkSpec, args) -> None:

@@ -31,11 +31,11 @@ def _bathtub_rows(input_scale: np.ndarray, H: np.ndarray, rho_t: float,
     cdf = np.cumsum(H, axis=1)
     # the original's max(cumsum over populated bins) is the row total (H >= 0)
     tot = cdf[:, -1]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        raw = cdf * (rho_t / np.max(cdf, axis=1, keepdims=True))
+    # (an empty column contributes nothing)
+    raw = cdf * (rho_t / np.where(tot > 0, tot, 1.0))[:, None]
     rows, cols = np.nonzero(H)
     with np.errstate(divide="ignore", invalid="ignore"):
-        c = cdf[rows, cols] * (rho_t / tot[rows])
+        c = cdf[rows, cols] / tot[rows] * rho_t  # exactly rho_t at the last bin
         qv = np.sqrt(2) * erfinv(1 - c / (0.5 * rho_t))
     ok = np.isfinite(qv)
     r, q, sc = rows[ok], qv[ok], input_scale[cols[ok]]
@@ -61,10 +61,10 @@ def _bathtub_rows(input_scale: np.ndarray, H: np.ndarray, rho_t: float,
     for row in np.nonzero(~fit)[0]:
         # No usable Q-scale points: no data -> no errors; else a sharp cutoff
         # at the first populated bin (stateye's fallback, per column).
-        out[row] = rho_t
         first = np.nonzero(H[row])[0]
+        out[row] = 0.0
         if first.size:
-            out[row, :first[0]] = 0.0
+            out[row, first[0]:] = rho_t
     return out, raw
 
 

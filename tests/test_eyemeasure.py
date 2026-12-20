@@ -7,12 +7,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "webapp"))
 
-stateye = pytest.importorskip("stateye", reason="optional 'eye' extra")
-if not hasattr(stateye, "ffe_lms"):
-    pytest.skip("needs the patched stateye (equalizer)", allow_module_level=True)
+pytest.importorskip("stateye", reason="optional 'eye' extra")
 
 import eyemeasure  # noqa: E402
 import wavesrc  # noqa: E402
+from photonflux.ref_equalizer import tap_limit_violations  # noqa: E402
 
 BAUD, SPS = 53.125e9, 24.93          # a fractional grid, as the canvas makes
 UI = 1.0 / BAUD
@@ -44,7 +43,8 @@ def test_pam4_tdecq_methods(method, extra):
     r = eyemeasure.measure(_payload("pam4", {"method": method, **extra}))
     assert r["ok"], r.get("error")
     assert r["format"] == "PAM4" and r["family"] in ("outer", "xp")
-    assert 0.0 < r["tdecq_db"] < r["tdecq_raw_db"]      # the FFE helps here
+    assert r["tdecq_raw_db"] is None        # this much ISI closes the raw eye,
+    assert r["tdecq_db"] > 0.0              # and the FFE opens it
     assert len(r["taps"]) == (3 if method == "manual" else 5)
     assert sum(r["taps"]) == pytest.approx(1.0)
     assert len(r["scored"]["t"]) == len(r["scored"]["values"]) > 1000
@@ -65,7 +65,6 @@ def test_auto_settings_at_200g_lane():
     assert r["standard"] == "802.3dj" and r["ser_target"] == 4.56e-4
     assert len(r["taps"]) == 15 and len(r["dfe_b"]) == 1
     assert r["violations"] == []
-    from stateye.equalization import tap_limit_violations
     assert tap_limit_violations(r["taps"], 3, r["dfe_b"]) == []
     off = eyemeasure.measure(_payload("pam4", {"taps": 0}, ui=ui))
     assert off["ok"] and off["dfe_b"] == [] and off["taps"] == []
@@ -92,7 +91,6 @@ def test_dfe_and_802_3dj_limits():
     assert r["ok"], r.get("error")
     assert len(r["dfe_b"]) == 1 and 0.0 <= r["dfe_b"][0] <= 0.33
     assert r["violations"] == []
-    from stateye.equalization import tap_limit_violations
     assert tap_limit_violations(r["taps"], 1, r["dfe_b"]) == []
 
 

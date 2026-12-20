@@ -24,6 +24,7 @@ so a re-run with only analysis changes skips the JAX compile.
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import json
 import math
@@ -1258,110 +1259,60 @@ def _ac_pairs(port_names: list[str]) -> list[tuple[str, str, str]]:
     return pairs
 
 
-def _ac_system(circuit):
-    """Linearize at the DC op point -> dict(G, C, gnd, n_dead).
-
-    Assembled here rather than via circuit.ac() because collapsed OSDI
-    internal nodes come back as all-zero rows — genuinely decoupled unknowns
-    the DC path regularizes but the stock AC path does not — so they are
-    detected and pinned before factorization.
-    """
-    from circulax.solvers.ac_sweep import _build_index_arrays
-
-    if any(getattr(g, "is_fdomain", False) for g in circuit.groups.values()):
-        raise NetlistError("AC analysis does not support frequency-domain "
-                           "(dispersive optical) components")
-    y_dc = solvers.dc(circuit)
-    G_vals, C_vals = _jit_assembly("assemble_gc_real")(y_dc, circuit.groups)
-    rows, cols, gnd, _ = _build_index_arrays(
-        circuit.groups, circuit.sys_size, is_complex=False)
-    return _dense_gc(rows, cols, gnd, circuit.sys_size, G_vals, C_vals,
-                     _g_leak(circuit))
-
-
-_ASSEMBLY_JIT: dict[str, Any] = {}
-
-
+@functools.cache
 def _jit_assembly(name: str):
     """A circulax assembly function under one filter_jit (cached by name, so
     a repeat analysis of the same structure reuses the compiled program).
     Called eagerly, the linearisation dispatched every JAX op on its own:
     ~18 s cold and ~1.4 s warm for a 22-unknown EO AC sweep."""
-    if name not in _ASSEMBLY_JIT:
-        import equinox as eqx
-        from circulax.solvers import assembly
+    import equinox as eqx
+    from circulax.solvers import assembly
 
-        _ASSEMBLY_JIT[name] = eqx.filter_jit(getattr(assembly, name))
-    return _ASSEMBLY_JIT[name]
+    return eqx.filter_jit(getattr(assembly, name))
 
 
-def _g_leak(circuit) -> float:
-    """The diagonal leak conductance circulax's DC and transient solvers
-    stamp on every unknown (DenseSolver.g_leak, 1 nS by default)."""
-    return float(getattr(circuit.solver, "g_leak", 1e-9))
+def _linearize(circuit, *, quadratures=False) -> dict:
+    """(G, C) of the circuit at its DC operating point -> dict(G, C, gnd, n,
+    n_dead).
 
+    An optical (complex field-envelope) circuit needs ``quadratures``: the
+    full 2N real-DOF (re/im) system. Detected power depends on electrode
+    voltage through the fields' imaginary DOFs, which the N-sized system
+    drops. (circulax fills only the real-real block of a lowered Verilog-A
+    device there; the field converters read only its real part.)
 
-def _dense_gc(rows, cols, gnd, n, g_vals, c_vals, g_leak=0.0) -> dict:
-    """Scatter (G, C) triplets into dense matrices and pin the all-zero
-    rows/columns of decoupled unknowns (collapsed OSDI nodes, unused field
-    DOFs) to 1 on G's diagonal so the AC solves stay nonsingular.
-
-    ``g_leak`` goes on every diagonal entry, as the operating-point solve
-    has it: a group of internal nodes tied only to each other (a SKY130
-    FET's collapsed substrate network) is otherwise a floating island that
-    makes G + jwC singular at every frequency."""
-    import numpy as np
-
-    rows = np.asarray(rows).reshape(-1)
-    cols = np.asarray(cols).reshape(-1)
-    G = np.zeros((n, n))
-    C = np.zeros((n, n))
-    np.add.at(G, (rows, cols), np.asarray(g_vals))
-    np.add.at(C, (rows, cols), np.asarray(c_vals))
-    dead = ((~np.abs(G).any(axis=1)) & (~np.abs(C).any(axis=1))
-            & (~np.abs(G).any(axis=0)) & (~np.abs(C).any(axis=0)))
-    G[dead, dead] = 1.0
-    G[np.arange(n), np.arange(n)] += g_leak
-    return {"G": G, "C": C, "gnd": np.asarray(gnd).reshape(-1),
-            "n": n, "n_dead": int(dead.sum())}
-
-
-def _ac_system_complex(circuit):
-    """Linearize an optical (complex field-envelope) circuit into the full
-    2N real-DOF (re/im) small-signal system -> dict(G, C, gnd, n, n_dead).
-
-    circulax's real AC path (assemble_gc_real / setup_ac_sweep) stamps only the
-    real block of the Jacobian, which silently drops the electro-optic coupling:
-    for the power-domain laser/MZM/PD models the field envelope is real at the
-    operating point, but the sensitivity of detected power to electrode voltage
-    routes through the field (imaginary) DOFs that the real path discards. Here
-    we recover G and C over all 2N real unknowns from the transient Newton
-    matrix, which is exactly affine in 1/dt (J(dt) = G + C/dt): read it at two
-    step sizes and solve the two-point system for G and C. This is the same
-    (G, C) the transient integrator uses, so the AC response matches it.
+    The solve is ours rather than ``circuit.sp()`` because of two things the
+    DC solve does and the stock AC path does not. All-zero rows and columns
+    (collapsed OSDI nodes, unused field DOFs) are genuinely decoupled
+    unknowns: they are pinned to 1 on G's diagonal. And the solver's leak
+    conductance goes on every diagonal entry: a group of internal nodes tied
+    only to each other (a SKY130 FET's collapsed substrate network) is
+    otherwise a floating island that makes G + jwC singular at every
+    frequency.
     """
     import numpy as np
 
-    import jax.numpy as jnp
-    from circulax.solvers.ac_sweep import _build_index_arrays
+    from circulax.solvers.linear import _build_index_arrays
 
     if any(getattr(g, "is_fdomain", False) for g in circuit.groups.values()):
         raise NetlistError("AC analysis does not support frequency-domain "
                            "(dispersive optical) components")
-    y_dc = jnp.asarray(np.asarray(solvers.dc(circuit)))
-    # two well-separated step sizes; J is affine in 1/dt so any pair recovers
-    # (G, C) exactly (float64 keeps the 1e6 spread well-conditioned).
-    dt1, dt2 = 1e-6, 1e-12
-    asm = _jit_assembly("assemble_system_complex")
-    zero = jnp.asarray(0.0)
-    j1 = np.asarray(asm(y_dc, circuit.groups, zero, jnp.asarray(dt1))[2])
-    j2 = np.asarray(asm(y_dc, circuit.groups, zero, jnp.asarray(dt2))[2])
-    c_vals = (j1 - j2) / ((1.0 / dt1) - (1.0 / dt2))
-    g_vals = j1 - c_vals * (1.0 / dt1)
-
+    y_dc = solvers.dc(circuit)
+    if quadratures:
+        g, c = map(np.concatenate, _jit_assembly("assemble_gc_complex_2n")(
+            y_dc, circuit.groups))
+    else:
+        g, c = _jit_assembly("assemble_gc_real")(y_dc, circuit.groups)
     rows, cols, gnd, n = _build_index_arrays(
-        circuit.groups, circuit.sys_size, is_complex=True)
-    return _dense_gc(rows, cols, gnd, n, g_vals, c_vals, _g_leak(circuit))
+        circuit.groups, circuit.sys_size, is_complex=quadratures)
+    G, C = np.zeros((2, n, n))
+    np.add.at(G, (rows, cols), np.asarray(g))
+    np.add.at(C, (rows, cols), np.asarray(c))
+    dead = ~(G.any(axis=1) | C.any(axis=1) | G.any(axis=0) | C.any(axis=0))
+    G[dead, dead] = 1.0
+    G[np.arange(n), np.arange(n)] += float(
+        getattr(circuit.solver, "g_leak", 1e-9))
+    return {"G": G, "C": C, "gnd": gnd, "n": n, "n_dead": int(dead.sum())}
 
 
 def _ac_Y(sysm, f):
@@ -1399,7 +1350,7 @@ def _run_noise(circuit, meta, analysis, log) -> dict:
     if out_node == 0:
         raise NetlistError("the noise output probe sits on ground")
     freqs = _ac_freqs(analysis)
-    sysm = _ac_system(circuit)
+    sysm = _linearize(circuit)
     if sysm["n_dead"]:
         log.append(f"noise: pinned {sysm['n_dead']} collapsed internal nodes")
 
@@ -1581,7 +1532,7 @@ def _measure_ac(circuit, meta, freqs, z0, log):
                 f"AC pair {_suffix!r}: put both probes on DC-source terminals "
                 "(fixture-free h21) or both on circuit nodes (S-parameters) — "
                 "not one of each.")
-    sysm = _ac_system(circuit)
+    sysm = _linearize(circuit)
     if sysm["n_dead"]:
         log.append(f"AC: pinned {sysm['n_dead']} collapsed internal nodes")
     results = []
@@ -1641,7 +1592,7 @@ def _measure_ac_optical(circuit, meta, freqs, log):
     import numpy as np
 
     pairs = _ac_pairs(list(meta["probe_domains"]))
-    sysm = _ac_system_complex(circuit)
+    sysm = _linearize(circuit, quadratures=True)
     if sysm["n_dead"]:
         log.append(f"AC: pinned {sysm['n_dead']} collapsed field DOFs")
 

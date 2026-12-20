@@ -82,8 +82,19 @@ def test_integer_tap_names_go_out_as_written():
            " (Range 0.0 -1.0 1.0)) (0 (Usage In) (Type Tap) (Range 1.0 -1.0 1.0)))))")
     p = ibisami.AmiParams(ami)
     p["tap_filter.-1"] = -0.2
-    assert p["tap_filter.pre1"] == -0.2           # PyAMI's own name
     assert "(tap_filter (-1 -0.2) (0 1.0))" in p.sexpr()
+
+
+def test_table_and_increment_formats():
+    p = ibisami.AmiParams(
+        "(tx (Reserved_Parameters (Init_Returns_Impulse (Usage Info) (Type Boolean)"
+        " (Value True)) (GetWave_Exists (Usage Info) (Type Boolean) (Value True)))"
+        " (Model_Specific (inc (Usage In) (Type Float) (Increment 0 0 1 0.25))"
+        " (tb (Usage In) (Type Float) (Table (1 2) (3 4)))))")
+    p["inc"] = 0.75
+    with pytest.raises(ValueError):
+        p["inc"] = 0.3
+    assert "(inc 0.75)" in p.sexpr() and "(tb 1.0 2.0 3.0 4.0)" in p.sexpr()
 
 
 def test_binary_platforms():

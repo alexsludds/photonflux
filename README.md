@@ -63,23 +63,11 @@ flowchart TD
 
 ```bash
 # one-time environment (Python 3.12, native on Apple Silicon)
-python3 -m venv .venv-circulax
-.venv-circulax/bin/pip install "circulax[verilog-a]"
-# bosdi with the circulax 0.2.4 fix (gdsfactory/bosdi#34, unreleased): built
-# from source, so it needs Rust. Back to the PyPI wheel once it is released.
-SETUPTOOLS_SCM_PRETEND_VERSION_FOR_BOSDI=0.1.9.dev0+g0327afb0855715a670165cdbc871ddd290226250 \
-  .venv-circulax/bin/pip install --force-reinstall --no-deps \
-  "bosdi @ git+https://github.com/alexsludds/bosdi@0327afb0855715a670165cdbc871ddd290226250"
-.venv-circulax/bin/pip install -e .
-
-# stateye scores TDECQ for testbench flows and the Eye tab; without it a flow
-# step that asks for tdecq() fails (e.g. examples 48/49). The DerekK44 fork
-# needs this repo's NumPy-2 patch (docs/patches/README.md).
-git clone https://github.com/DerekK44/stateye /tmp/stateye
-git -C /tmp/stateye checkout be599f15d92badc3277c3d6db5c66445c6a23622   # the image's pin
-git -C /tmp/stateye apply "$PWD/docs/patches/stateye-modern-toolchain.patch"
-.venv-circulax/bin/pip install --no-deps /tmp/stateye
-.venv-circulax/bin/pip install h5py Pint tqdm colorama
+python3.12 -m venv .venv-circulax
+# photonflux with circulax, bosdi and PyAMI; the `eye` extra is stateye, which
+# scores TDECQ for testbench flows and the Eye tab (built from source, so it
+# needs a C compiler)
+.venv-circulax/bin/pip install -e '.[eye]'
 
 # BoTorch (torch + GPyTorch) for the flow Optimize step's Bayesian method.
 # On Linux install torch from the CPU index first, or pip pulls ~2.5 GB of CUDA:
@@ -93,7 +81,7 @@ git -C /tmp/stateye apply "$PWD/docs/patches/stateye-modern-toolchain.patch"
 # openvaf-ir — required for every circuit: bosdi lowers each Verilog-A model
 # with it and the SKY130 FET path compiles BSIM4 with it. It is the cdaunt
 # OpenVAF fork, which has no wheel. Build + install it as bin/openvaf-ir in one step:
-scripts/build-openvaf.sh                             # needs Rust + LLVM 18
+scripts/build-openvaf.sh                             # needs Rust + LLVM 18-21
 
 # verify the toolchain is complete before running anything
 .venv-circulax/bin/python -m photonflux doctor       # openvaf-ir, PDK, libngspice, IBIS-AMI
@@ -207,8 +195,8 @@ as named examples 36–42 in the web app. One-line index:
 | `link_cmos.py` | full CW + MZM link, transistor driver + CMOS-inverter TIA (no PDK) | `out/link_cmos.png` |
 | `link_sky130.py` | the same link with **real SKY130 BSIM4 FETs** | `out/link_sky130.png` |
 | `ring_mod_sky130.py` | Verilog-A microring modulator driven by a SKY130 inverter; DC tuning + optical eye | `out/ring_mod.png` |
-| `mrm_pam4_tdecq.py` | **53.125 GBd PAM4 microring transmitter scored by TDECQ**: a Gray-coded PRBS-13Q drive steps `ring_mod.va` through four levels into a matched optical termination (`cx.terminator`); stateye (patched DerekK44 fork) scores TDECQ through the BT4 reference receiver, unequalized and through the lane rate's reference equalizer (`stateye.ffe_mmse`, C_eq into TDECQ: 802.3cd 5-tap FFE at 53.125 GBd, 802.3dj 15-tap FFE + 1 DFE tap with `--baud 106.25e9`), S = 0. `--rlm` pre-distorts the levels for the ring's Lorentzian. Browser twin: example 46 (Eye tab -> stateye Measure, simulated and equalized eyes side by side). Needs `.[eye]` + the patch | `out/mrm_pam4_tdecq.png` |
-| `mrm_tdec_sky130.py` | **53.125 GBd NRZ transmitter co-optimization for OMA − TDEC**, measured by [stateye](https://github.com/DerekK44/stateye) (v1.8 fork; see `docs/stateye-integration-plan.md` for the NumPy-2 patch): bus gap × laser lock point × SKY130 inverter (W_p, W_n, L), full-period PRBS-13 through a Bessel–Thomson reference receiver. Needs `pip install -e '.[eye]'` | `out/mrm_tdec_*.png` |
+| `mrm_pam4_tdecq.py` | **53.125 GBd PAM4 microring transmitter scored by TDECQ**: a Gray-coded PRBS-13Q drive steps `ring_mod.va` through four levels into a matched optical termination (`cx.terminator`); stateye (DerekK44's fork) scores TDECQ through the BT4 reference receiver, unequalized and through the lane rate's reference equalizer (`photonflux/ref_equalizer.py`, C_eq into TDECQ: 802.3cd 5-tap FFE at 53.125 GBd, 802.3dj 15-tap FFE + 1 DFE tap with `--baud 106.25e9`), S = 0. `--rlm` pre-distorts the levels for the ring's Lorentzian. Browser twin: example 46 (Eye tab -> stateye Measure, simulated and equalized eyes side by side). Needs `.[eye]` | `out/mrm_pam4_tdecq.png` |
+| `mrm_tdec_sky130.py` | **53.125 GBd NRZ transmitter co-optimization for OMA − TDEC**, measured by [stateye](https://github.com/DerekK44/stateye) (design notes: `docs/stateye-integration-plan.md`): bus gap × laser lock point × SKY130 inverter (W_p, W_n, L), full-period PRBS-13 through a Bessel–Thomson reference receiver. Needs `pip install -e '.[eye]'` | `out/mrm_tdec_*.png` |
 | `soa_fp_laser.py` | Fabry-Perot laser from an SOA between two mirrors — lasing emerges from the loop | `out/soa_fp_laser.png` |
 | `soa_vernier_laser.py` | Vernier laser seeded by ASE noise, with a live one-FSR mode hop | `out/soa_vernier_laser.png` |
 | `edfa_wdm.py` | **EDFA gain dynamics** (`models/optical_field/edfa.va`): drop 7 of 8 WDM channels and the surviving channel surges as the shared ms-lifetime erbium reservoir refills — settled gains, surge, and the recovery time constant (∝ `tau_c`) pinned to the analytic reservoir; a C-band gain-tilt spectrum + ASE/NF floor alongside | `out/edfa_wdm.png` |
@@ -297,25 +285,26 @@ Native arm64 for local dev; the container rebuilds the native pieces for Linux.
 | `bin/openvaf-ir` | Verilog-A front end for bosdi (`--dump-json`) and Verilog-A → OSDI (BSIM4-correct) | [cdaunt/OpenVAF](https://github.com/cdaunt/OpenVAF) @ `89a1f79` |
 | `libngspice` | SKY130 PDK card extraction only (no simulation) | Homebrew (apt in the container) |
 | SKY130 PDK | CMOS transistors | volare (`~/.volare/sky130A`) |
-| `.venv-circulax` | circulax 0.2.4 + bosdi ([#34](https://github.com/gdsfactory/bosdi/pull/34) head) + JAX | pip |
+| `.venv-circulax` | circulax 0.2.7 + bosdi 0.1.11 + JAX (pins in `pyproject.toml`) | pip |
 
 ### Rebuilding openvaf-ir
 
 `scripts/build-openvaf.sh` does all of the below — fetch the pinned fork commit,
-locate LLVM 18, build, and install `bin/openvaf-ir` (idempotent; `--force`
-to rebuild). It needs Rust (https://rustup.rs) and LLVM 18
-(`brew install llvm@18`). The manual recipe, if you want to run it by hand
+locate LLVM 18-21, build, and install `bin/openvaf-ir` (idempotent; `--force`
+to rebuild). It needs Rust (https://rustup.rs) and LLVM 18-21
+(`brew install llvm@20`). The manual recipe, if you want to run it by hand
 (one macOS patch: skip the Windows-only UCRT import-lib step in
 `openvaf/target/build.rs` by forcing `check = true`):
 
 ```bash
-brew install llvm@18 ngspice libngspice
+brew install llvm@20 ngspice libngspice
 
 git clone https://github.com/cdaunt/OpenVAF && cd OpenVAF
 git checkout 89a1f798c0768f30743ef7e9bf6cca6eebd24307
 sed -i '' 's/let check = .*;/let check = true;/' openvaf/target/build.rs
-LLVM_SYS_181_PREFIX=/opt/homebrew/opt/llvm@18 LLVM_SYS_181_PREFER_DYNAMIC=1 \
-cargo build --release -p openvaf-driver --bin openvaf-r --features llvm18
+LLVM_SYS_201_PREFIX=/opt/homebrew/opt/llvm@20 \
+cargo build --release -p openvaf-driver --bin openvaf-r \
+  --no-default-features --features llvm20
 # install the produced binary as bin/openvaf-ir
 ```
 
@@ -337,8 +326,10 @@ SDK and `-lSystem`. The Linux binary for the container is built by
 ## Known circulax/bosdi gotchas
 
 Documented in the `photonflux/cx.py` docstrings and pinned by tests; the short
-list: bosdi's `$mfactor` defaults to 0 (cx passes 1.0 and NaN-fills not-given
-params), ngspice `showmod` reports `tnom` in Kelvin (cx converts), and with OSDI
+list: bosdi's `va_component` does not take the delay-history argument circulax
+passes since 0.2.4 (cx drops it; [gdsfactory/bosdi#34](https://github.com/gdsfactory/bosdi/pull/34)),
+its VA front end reads `localparam`s and scale-suffixed defaults (`50p`) as 0 (cx
+parses them itself), ngspice `showmod` reports `tnom` in Kelvin (cx converts), and with OSDI
 devices in a complex-valued system use the fixed-step
 `BDF2VectorizedTransientSolver` (circulax 0.2.1's adaptive retry path reports a
 spurious divergence even though every individual step converges). Upstream

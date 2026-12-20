@@ -63,9 +63,10 @@ def _scored(m, t0: float, t_in, v_in, ui: float) -> dict:
 def measure(payload: dict) -> dict:
     try:
         from photonflux import tdec
+        from photonflux.ref_equalizer import (common_family, describe_score,
+                                              oma_families)
     except ImportError as exc:
-        return {"ok": False, "error": f"TDECQ needs stateye ({exc}); install "
-                "the eye extra with docs/patches/ applied"}
+        return {"ok": False, "error": f"TDECQ needs stateye ({exc})"}
     t = np.asarray(payload.get("t") or [], float)
     v = np.asarray(payload.get("values") or [], float)
     ui = float(payload.get("ui") or 0.0)
@@ -150,10 +151,8 @@ def measure(payload: dict) -> dict:
         raw = tdec.measure_pam4(p, dt, baud, ffe_taps=0, **pam)
 
         def progress(i, n, v, best):
-            this = ("outside 802.3dj limits" if v >= 100.0
-                    else f"this {v:.3f} dB")
-            _status(f"TDECQ search: evaluation {i}/{n}, {this}, "
-                    f"best {best:.3f} dB", i, n)
+            _status(f"TDECQ search: evaluation {i}/{n}, {describe_score(v)}, "
+                    f"best: {describe_score(best)}", i, n)
 
         _status("adapting the equalizer" if method != "optimal"
                 else "TDECQ search: starting")
@@ -165,19 +164,18 @@ def measure(payload: dict) -> dict:
             ffe_max_evals=int(cfg.get("max_evals", 40)),
             dfe_taps=n_dfe, dfe_manual=dfe_manual,
             ffe_limits=ref["limits"],
-            oma_reference={"outer": raw.get("oma_outer"),
-                           "xp": raw.get("oma_xp")},
+            oma_reference=oma_families(raw),
             progress=progress, **pam)
     except (ValueError, IndexError, ZeroDivisionError, ImportError) as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     finally:
         _status("", active=False)
 
-    def pick(m):
-        v = _num(m.get("tdecq_outer"))
-        return (v, "outer") if v is not None else (_num(m.get("tdecq_xp")), "xp")
-
-    (tq, fam), (tq_raw, _) = pick(eq), pick(raw)
+    fam = common_family(raw, eq)
+    tq, tq_raw = (_num(m.get(f"tdecq_{fam}")) for m in (eq, raw))
+    if tq is None:
+        log.append("TDECQ is undefined: the eye misses the target SER before "
+                   "any noise is added")
     if fam == "xp":
         log.append("OMA_outer needs a run of 7 threes and one of 6 zeros; "
                    "this record has none, so TDECQ uses the crossing-point "

@@ -8,8 +8,8 @@
 # Usage:   scripts/build-openvaf.sh            # build if missing
 #          scripts/build-openvaf.sh --force    # rebuild even if present
 #
-# Prerequisites (macOS): `brew install rustup-init llvm@18` (or `rustup` +
-# `llvm@18`). Linux: a Rust toolchain plus LLVM 18 dev packages. See the
+# Prerequisites: a Rust toolchain plus LLVM 18-21 (macOS: `brew install rust
+# llvm@20`; Linux: the LLVM dev packages). Point LLVM_PREFIX at one to choose. See the
 # README "Rebuilding openvaf-ir" section; the container does the Linux build.
 set -euo pipefail
 
@@ -46,18 +46,22 @@ fi
 command -v git >/dev/null   || die "git not found"
 command -v cargo >/dev/null || die "cargo not found — install Rust (https://rustup.rs)"
 
-# Locate LLVM 18. Honour an explicit LLVM_SYS_181_PREFIX; otherwise probe the
-# usual Homebrew (Apple Silicon + Intel) and Linux locations.
-LLVM_PREFIX="${LLVM_SYS_181_PREFIX:-}"
+# Locate an LLVM the fork supports (18-21). LLVM_PREFIX wins; otherwise probe
+# the usual Homebrew (Apple Silicon + Intel) and Linux locations.
+LLVM_PREFIX="${LLVM_PREFIX:-}"
 if [[ -z "$LLVM_PREFIX" ]]; then
-  for cand in /opt/homebrew/opt/llvm@18 /usr/local/opt/llvm@18 \
-              /usr/lib/llvm-18 /usr/lib/llvm18; do
-    if [[ -d "$cand" ]]; then LLVM_PREFIX="$cand"; break; fi
+  for v in 18 19 20 21; do
+    for cand in "/opt/homebrew/opt/llvm@$v" "/usr/local/opt/llvm@$v" \
+                "/usr/lib/llvm-$v" "/usr/lib/llvm$v"; do
+      if [[ -x "$cand/bin/llvm-config" ]]; then LLVM_PREFIX="$cand"; break 2; fi
+    done
   done
 fi
-[[ -n "$LLVM_PREFIX" && -d "$LLVM_PREFIX" ]] || die \
-  "LLVM 18 not found. Install it (macOS: brew install llvm@18) or set LLVM_SYS_181_PREFIX."
-log "using LLVM 18 at $LLVM_PREFIX"
+[[ -n "$LLVM_PREFIX" && -x "$LLVM_PREFIX/bin/llvm-config" ]] || die \
+  "LLVM 18-21 not found. Install one (macOS: brew install llvm@20) or set LLVM_PREFIX."
+LLVM_VER="$("$LLVM_PREFIX/bin/llvm-config" --version | cut -d. -f1)"
+[[ "$LLVM_VER" =~ ^(18|19|20|21)$ ]] || die "$LLVM_PREFIX is LLVM $LLVM_VER; need 18-21"
+log "using LLVM $LLVM_VER at $LLVM_PREFIX"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -67,7 +71,7 @@ git -C "$WORK/openvaf" fetch -q --depth 1 "$OPENVAF_REPO" "$OPENVAF_REV"
 git -C "$WORK/openvaf" checkout -q FETCH_HEAD
 
 # openvaf/target/build.rs builds Windows UCRT import libs on every host with
-# unversioned `clang`/`llvm-lib`, which Homebrew's keg-only llvm@18 does not put
+# unversioned `clang`/`llvm-lib`, which Homebrew's keg-only llvm does not put
 # on PATH. Take its RUST_CHECK skip path unconditionally (unused off Windows).
 BUILD_RS="$WORK/openvaf/openvaf/target/build.rs"
 if [[ -f "$BUILD_RS" ]] && grep -q 'let check = ' "$BUILD_RS"; then
@@ -77,8 +81,9 @@ fi
 log "building openvaf-r (release) — this takes a few minutes"
 (
   cd "$WORK/openvaf"
-  LLVM_SYS_181_PREFIX="$LLVM_PREFIX" LLVM_SYS_181_PREFER_DYNAMIC=1 \
-    cargo build --release -p openvaf-driver --bin openvaf-r --features llvm18
+  env "LLVM_SYS_${LLVM_VER}1_PREFIX=$LLVM_PREFIX" \
+    cargo build --release -p openvaf-driver --bin openvaf-r \
+      --no-default-features --features "llvm$LLVM_VER"
 )
 
 mkdir -p "$(dirname "$DEST")"

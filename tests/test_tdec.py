@@ -214,7 +214,7 @@ def test_measure_flags_saturation_when_the_eye_is_closed():
 
 
 # ---------------------------------------------------------------------------
-# PAM-4 / TDECQ (stateye >= 1.8)
+# PAM-4 / TDECQ
 # ---------------------------------------------------------------------------
 PAM4_LEVELS = np.array([0.10, 0.20, 0.30, 0.40])
 
@@ -226,13 +226,7 @@ def _prbs13q(noise_mW, rotate=64):
     return p + noise_mW * np.random.default_rng(1).standard_normal(p.size)
 
 
-@pytest.fixture
-def needs_pam4():
-    if not hasattr(stateye.IdealEye, "set_tdecq_ser"):
-        pytest.skip("stateye < 1.8 has no PAM-4 analysis")
-
-
-def test_measure_pam4_recovers_levels_and_tdecq_grows_with_noise(needs_pam4):
+def test_measure_pam4_recovers_levels_and_tdecq_grows_with_noise():
     quiet = tdec.measure_pam4(_prbs13q(0.002), DT, BAUD, s_noise_mW=0.005)
     noisy = tdec.measure_pam4(_prbs13q(0.02), DT, BAUD, s_noise_mW=0.005)
     assert quiet["oma_outer"] == pytest.approx(0.30, abs=3e-3)
@@ -244,14 +238,14 @@ def test_measure_pam4_recovers_levels_and_tdecq_grows_with_noise(needs_pam4):
         assert not isinstance(v, np.ndarray), f"{k} is an array"
 
 
-def test_measure_pam4_rejects_an_unrotated_prbs13q(needs_pam4):
+def test_measure_pam4_rejects_an_unrotated_prbs13q():
     """PRBS-13Q's only run of 6 zeros is its last 6 symbols, so without a
     rotation OMA_outer (and TDECQ) silently come back NaN."""
     with pytest.raises(ValueError, match="rotated"):
         tdec.measure_pam4(_prbs13q(0.002, rotate=0), DT, BAUD, s_noise_mW=0.005)
 
 
-def test_measure_pam4_reference_ffe_recovers_isi(needs_pam4):
+def test_measure_pam4_reference_ffe_recovers_isi():
     """A post-cursor of ISI closes the raw eye; the 5-tap reference FFE
     (designed on the known pattern) reopens it, and TDECQ charges its noise
     enhancement through C_eq > 1."""
@@ -283,11 +277,11 @@ def test_tdecq_reference_follows_the_lane_rate():
             cd["limits"]) == (4.8e-4, 5, 1, 0, None)
 
 
-def test_measure_pam4_defaults_at_200g_lane(needs_pam4):
+def test_measure_pam4_defaults_at_200g_lane():
     """At 106.25 GBd the defaults are 802.3dj's -- 15-tap FFE + one DFE
     tap inside the D3.2 limits, SER 4.56e-4 -- while ffe_taps=0 stays
     unequalized (no silent DFE-only equalizer)."""
-    import stateye
+    from photonflux.ref_equalizer import tap_limit_violations
     from photonflux.signals import pam4_gray
 
     baud = 106.25e9
@@ -302,13 +296,13 @@ def test_measure_pam4_defaults_at_200g_lane(needs_pam4):
     assert "ffe_taps" not in raw and raw["tdecq_ser"] == 4.56e-4
     assert len(eq["ffe_taps"]) == 15 and len(eq["dfe_b"]) == 1
     assert eq["tdecq_ser"] == 4.56e-4
-    assert stateye.tap_limit_violations(eq["ffe_taps"], 3, eq["dfe_b"]) == []
+    assert tap_limit_violations(eq["ffe_taps"], 3, eq["dfe_b"]) == []
     assert np.isfinite(eq["tdecq_outer"])
     assert not np.isfinite(raw["tdecq_outer"]) or \
         eq["tdecq_outer"] < raw["tdecq_outer"]
 
 
-def test_fractional_samples_per_ui_is_resampled(needs_pam4):
+def test_fractional_samples_per_ui_is_resampled():
     """stateye assumes whole samples/UI; a 24.93-sample grid used to score
     a clean eye at ~28 dB TDECQ (and 24.5 crashed). The bridge resamples."""
     sig = _prbs13q(0.002)

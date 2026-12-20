@@ -1,8 +1,8 @@
 """TDEC / OMA-TDEC measurement: photonflux waveform -> stateye eye diagram.
 
 The bridge between a circulax transient and `stateye
-<https://github.com/DerekK44/stateye>`_ (v1.8, the fork of AyarLabs/stateye
-that adds PAM-4 and TDECQ). photonflux produces an optical through-port power
+<https://github.com/DerekK44/stateye>`_ (the fork of AyarLabs/stateye that
+adds PAM-4 and TDECQ). photonflux produces an optical through-port power
 waveform; stateye draws the eye histogram and extracts the IEEE 802.3
 transmitter metrics (OMA, TDEC, extinction ratio, DCD; TDECQ for PAM-4 via
 :func:`measure_pam4`).
@@ -155,11 +155,8 @@ def _require_stateye():
         import stateye
     except ImportError as exc:  # pragma: no cover - environment dependent
         raise ImportError(
-            "photonflux.tdec needs stateye, which is an optional dependency.\n"
-            "  pip install 'stateye @ git+https://github.com/DerekK44/stateye'\n"
-            "That build fails on NumPy 2 (cnp.int_t / missing pyproject.toml) "
-            "until docs/patches/stateye-modern-toolchain.patch is applied; see "
-            "docs/stateye-integration-plan.md section 2."
+            "photonflux.tdec needs stateye, which is an optional dependency: "
+            "pip install -e '.[eye]'"
         ) from exc
     from . import _stateye_fast
 
@@ -395,16 +392,6 @@ def measure(
                        waveform=p, dt_sec=dt_sec)
 
 
-def _pam4_eye(stateye, p, dt_sec, baud, nx, ny, s_noise_mW, ser):
-    """Unequalized PAM-4 eye metrics (the equalizer input's OMA)."""
-    eye = stateye.IdealEye(datarate_gbps=baud / 1e9, dt_sec=dt_sec, nx=nx,
-                           ny=ny, format="PAM4", sampling_offset_mode="half_ui")
-    eye.set_tdecq_s_noise(s_noise_mW)
-    eye.set_tdecq_ser(ser)
-    eye.add_data(p, "mW")
-    return eye.get_measurements()
-
-
 def measure_pam4(
     p_thru_mW,
     dt_sec: float,
@@ -435,7 +422,7 @@ def measure_pam4(
 ) -> Measurement:
     """PAM-4 optical power [mW] -> stateye metrics, including TDECQ.
 
-    Needs stateye >= 1.8 (the PAM-4 analysis landed there). Drive it with a
+    Drive it with a
     Gray-coded PRBS-13Q, **rotated**::
 
         sym = np.roll(signals.pam4_gray(np.tile(prbs(13), 2)), 64)
@@ -462,7 +449,7 @@ def measure_pam4(
     Equalization: TDECQ is defined through the 802.3 reference equalizer, a
     T-spaced FFE after the reference receiver; ``ffe_taps=0`` (with
     ``dfe_taps`` unset) scores the eye unequalized. Taps are designed by MMSE with
-    ``stateye.ffe_mmse`` (sum to 1) and their noise enhancement
+    :func:`photonflux.ref_equalizer.ffe_mmse` (sum to 1) and their noise enhancement
     ``C_eq = sqrt(sum c^2)`` feeds TDECQ. Pass the transmitted PAM-4
     ``symbols`` (any rotation) whenever they are known -- as a TDECQ scope
     knows its test pattern; without them the design is decision-directed
@@ -497,15 +484,12 @@ def measure_pam4(
     violation in ``metrics["eq_violations"]``. ``progress`` is passed to the
     TDECQ-optimal search (``progress(i, n, tdecq_i, tdecq_best)``).
 
-    Still Clause 121 rather than D3.2 Clause 180 in two places, both of
-    which can only raise TDECQ: the sub-eye thresholds stay at their
-    nominal levels (D3.2 lets them move +-2 % of OMA) and the sampling
-    phase stays at the eye centre (D3.2 minimizes over it).
+    As in Clause 180, stateye moves the sub-eye thresholds by up to 2 % of
+    OMA and the sampling phase to where TDECQ is smallest.
     """
-    stateye = _require_stateye()
-    if not hasattr(stateye.IdealEye, "set_tdecq_ser"):
-        raise ImportError("measure_pam4 needs stateye >= 1.8; see "
-                          "docs/stateye-integration-plan.md for the install.")
+    _require_stateye()
+    from . import ref_equalizer as req
+
     p, dt_sec = _prepare(p_thru_mW, dt_sec, baud, ref_rx_bw_factor,
                          ref_rx_order, ref_rx_bw_hz, settle_ui)
 
@@ -517,33 +501,27 @@ def measure_pam4(
         r["ser"], r["ffe_taps"], r["ffe_pre"], r["dfe_taps"], r["limits"])
     eq: dict = {}
     if ffe_taps or dfe_taps:
-        if not hasattr(stateye, "tap_limit_violations"):
-            raise ImportError(
-                "ffe_taps needs the stateye reference equalizer "
-                "(stateye.ffe_mmse, DFE and 802.3dj limits); install stateye with "
-                "docs/patches/stateye-modern-toolchain.patch applied, or pass "
-                "ffe_taps=0.")
         sps = 1.0 / (baud * dt_sec)
         n, pre, nd = max(int(ffe_taps), 1), int(ffe_pre), int(dfe_taps)
         if int(ffe_taps) == 0:
             pre = 0                      # DFE only: a 1-tap (identity) FFE
         if oma_reference is None:        # OMA at the equalizer input
-            m_in = _pam4_eye(stateye, p, dt_sec, baud, nx, ny, s_noise_mW, ser)
-            oma_reference = {"outer": m_in.get("oma_outer"),
-                             "xp": m_in.get("oma_xp")}
+            oma_reference = req.oma_families(req.eye_tdecq(
+                p, dt_sec, baud / 1e9, nx=nx, ny=ny, s_noise=s_noise_mW,
+                ser=ser)[1])
         # the Wiener design charges FFE taps for the receiver noise at the
-        # FFE input; TDECQ's S is that noise (stateye defaults to 2 % of OMA)
+        # FFE input; TDECQ's S is that noise (the default is 2 % of OMA)
         noise = float(s_noise_mW) if s_noise_mW > 0 else None
         if ffe_method == "mmse":
-            taps, info = stateye.ffe_mmse(p, sps, n_taps=n, n_pre=pre,
+            taps, info = req.ffe_mmse(p, sps, n_taps=n, n_pre=pre,
                                           symbols=symbols, n_dfe=nd,
                                           noise_rms=noise)
         elif ffe_method == "lms":
-            taps, info = stateye.ffe_lms(p, sps, n_taps=n, n_pre=pre,
+            taps, info = req.ffe_lms(p, sps, n_taps=n, n_pre=pre,
                                          symbols=symbols, mu=float(ffe_mu),
                                          passes=int(ffe_passes), n_dfe=nd)
         elif ffe_method == "optimal":
-            taps, info = stateye.ffe_tdecq_optimal(
+            taps, info = req.ffe_tdecq_optimal(
                 p, dt_sec, baud / 1e9, n_taps=n, n_pre=pre, symbols=symbols,
                 max_evals=int(ffe_max_evals), tdecq_s_noise=s_noise_mW,
                 tdecq_ser=ser, nx=nx, ny=ny, n_dfe=nd, limits=ffe_limits,
@@ -560,10 +538,10 @@ def measure_pam4(
             taps = taps / taps.sum()
             b = [float(x) for x in (dfe_manual or [])]
             # decisions, sampling phase and OMA scale come from an MMSE pass
-            _, info = stateye.ffe_mmse(p, sps, n_taps=taps.size, n_pre=pre,
+            _, info = req.ffe_mmse(p, sps, n_taps=taps.size, n_pre=pre,
                                        symbols=symbols, n_dfe=len(b),
                                        noise_rms=noise)
-            info = {**info, "ceq": stateye.noise_enhancement(taps),
+            info = {**info, "ceq": req.noise_enhancement(taps),
                     "dfe_b": b, "dfe_taps": [x * info["span"] for x in b]}
             info.pop("rms_error_before", None)
             info.pop("rms_error_after", None)
@@ -572,7 +550,7 @@ def measure_pam4(
                              "lms, optimal or manual")
         projected = False
         if ffe_limits and ffe_method in ("mmse", "lms") and \
-                stateye.tap_limit_violations(taps, info["n_pre"],
+                req.tap_limit_violations(taps, info["n_pre"],
                                              info.get("dfe_b", [])):
             # MSE-optimal taps can leave the legal reference equalizer
             # (e.g. a pre/post imbalance once the DFE takes the post-cursor):
@@ -580,21 +558,21 @@ def measure_pam4(
             # unprojected FFE, so refit it -- and since b(1) moves two FFE
             # limits, project again
             for _ in range(3):
-                taps = stateye.project_to_limits(taps, info["n_pre"],
+                taps = req.project_to_limits(taps, info["n_pre"],
                                                  info.get("dfe_b", []))
-                info = {**stateye.refit_dfe(p, sps, taps, info),
-                        "ceq": stateye.noise_enhancement(taps)}
-                if not stateye.tap_limit_violations(
+                info = {**req.refit_dfe(p, sps, taps, info),
+                        "ceq": req.noise_enhancement(taps)}
+                if not req.tap_limit_violations(
                         taps, info["n_pre"], info.get("dfe_b", [])):
                     break
             info.pop("rms_error_after", None)
             projected = True
-        p = stateye.equalize(p, taps, info, sps)
+        p = req.equalize(p, taps, info, sps)
         eq = {"ffe_taps": [float(c) for c in taps] if int(ffe_taps) else [],
               "eq_projected": projected,
               "ceq": info["ceq"], "ffe_method": ffe_method,
               "dfe_b": [float(x) for x in info.get("dfe_b", [])],
-              "eq_violations": [w for w, _ in stateye.tap_limit_violations(
+              "eq_violations": [w for w, _ in req.tap_limit_violations(
                   taps, info["n_pre"], info.get("dfe_b", []))]
               if ffe_limits else []}
         # (the optimal search starts from MMSE; its rms figures would be the
@@ -605,27 +583,18 @@ def measure_pam4(
         if "evals" in info:
             eq["ffe_evals"] = info["evals"]
 
-    eye = stateye.IdealEye(
-        datarate_gbps=baud / 1e9,
-        dt_sec=dt_sec,
-        nx=nx,
-        ny=ny,
-        format="PAM4",
-        sampling_offset_mode="half_ui",   # TDECQ's 0.45/0.55 UI windows need it
-    )
-    eye.set_tdecq_s_noise(s_noise_mW)
-    eye.set_tdecq_ceq(eq.get("ceq", 1.0))
-    eye.set_tdecq_ser(ser)
-    if eq:
-        eye.set_tdecq_oma_reference(oma_reference)
-    eye.add_data(p, "mW")
-
+    eye, msmts = req.eye_tdecq(
+        p, dt_sec, baud / 1e9, nx=nx, ny=ny, s_noise=s_noise_mW, ser=ser,
+        ceq=eq.get("ceq", 1.0), oma_reference=oma_reference if eq else None)
     msmts = {k: (float(v) if isinstance(v, np.generic) else v)
-             for k, v in eye.get_measurements().items()}
+             for k, v in msmts.items()}
     counts = dict(eye.get_measurement_counts())
     msmts.update(eq)
     msmts["tdecq_ser"] = ser
     if strict and not np.isfinite(msmts.get("tdecq_outer", np.nan)):
+        if np.isfinite(msmts.get("oma_outer", np.nan)):
+            raise ValueError("TDECQ is undefined: the eye is closed at the "
+                             f"target SER of {ser:g}")
         raise ValueError(
             "stateye returned a non-finite TDECQ: OMA_outer needs a run of 7 "
             "threes and a run of 6 zeros away from the record edges. Drive it "

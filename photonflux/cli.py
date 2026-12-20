@@ -2,6 +2,7 @@
 
   doctor      check every toolchain prerequisite (openvaf-ir, VA includes,
               libngspice for PDK card extraction, SKY130 PDK)
+  pdk         list or install optional transistor model files
   flow        run a testbench's flow (doc["flow"]) headless and report its
               checks; exits 1 when a check fails or a step errors, so saved
               testbenches double as regression tests
@@ -20,6 +21,25 @@ def cmd_doctor(_args) -> int:
 
     print(doctor_report())
     return 0 if all(c.ok for c in doctor() if not c.optional) else 1
+
+
+def cmd_pdk(args) -> int:
+    from . import pdks
+
+    if args.pdk_cmd == "list":
+        for name, kit in pdks.PDKS.items():
+            status = "installed" if pdks.installed(name) else "not installed"
+            print(f"{name:<12} {kit.title:<12} {status:<15} {pdks.pdk_dir(name)}")
+        return 0
+    names = pdks.PDKS if args.name == "all" else [args.name]
+    for name in names:
+        try:
+            path = pdks.install(name)
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"Cannot install {name}: {exc}", file=sys.stderr)
+            return 1
+        print(f"Installed {name} in {path}")
+    return 0
 
 
 def _finite(obj):
@@ -133,6 +153,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="photonflux")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor", help="check toolchain prerequisites")
+    pdk = sub.add_parser("pdk", help="optional transistor models")
+    psub = pdk.add_subparsers(dest="pdk_cmd", required=True)
+    psub.add_parser("list", help="show available PDKs and installation paths")
+    install = psub.add_parser("install", help="download and verify model files")
+    install.add_argument("name", help="PDK name from 'pdk list', or all")
     fp = sub.add_parser("flow", help="run a testbench flow and check it")
     fp.add_argument("testbench", help="testbench JSON with a flow")
     fp.add_argument("--only", metavar="STEP",
@@ -151,7 +176,8 @@ def main(argv: list[str] | None = None) -> int:
     h = asub.add_parser("host-image", help="build the Docker host for Linux models")
     h.add_argument("platform", choices=["linux/amd64", "linux/386", "linux/arm64"])
     args = ap.parse_args(argv)
-    return {"doctor": cmd_doctor, "flow": cmd_flow, "ami": cmd_ami}[args.cmd](args)
+    return {"doctor": cmd_doctor, "flow": cmd_flow, "ami": cmd_ami,
+            "pdk": cmd_pdk}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -317,7 +317,7 @@ def _expand(sch: dict, inst: str, param: str) -> list[str]:
     names = []
     for name, node in (sch.get("instances") or {}).items():
         entry = simulate.CATALOG.get(node.get("type"), {})
-        if entry.get("wave") or entry.get("lti") or entry.get("sky130"):
+        if entry.get("wave") or entry.get("lti") or entry.get("sky130") or entry.get("pdk"):
             continue
         if any(p["name"] == param for p in entry.get("params", [])):
             names.append(name)

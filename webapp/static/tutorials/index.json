@@ -25,7 +25,7 @@
   "ring-resonator": {
    "title": "Ring resonators and coupling",
    "example": "32_ring_allpass_coupling",
-   "slides": 7,
+   "slides": 8,
    "track": "Chapter 1. Photonics",
    "level": "intro",
    "minutes": 12,

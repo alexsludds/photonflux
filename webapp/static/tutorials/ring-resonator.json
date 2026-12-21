@@ -4,8 +4,8 @@
  "example": "32_ring_allpass_coupling",
  "slides": [
   {
-   "title": "A loop of light",
-   "figure": "<svg viewBox=\"0 0 320 130\">\n<path class=\"fig-o\" d=\"M10 104 H310\"/>\n<circle class=\"fig-o\" cx=\"160\" cy=\"56\" r=\"40\"/>\n<path class=\"fig-a\" d=\"M128 30 a40 40 0 0 1 64 0\" marker-end=\"url(#ar)\"/>\n<defs><marker id=\"ar\" viewBox=\"0 0 8 8\" refX=\"6\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"var(--accent2)\"/></marker></defs>\n<path class=\"fig-d\" d=\"M160 96 V104\"/>\n<text class=\"fig-k\" x=\"168\" y=\"102\">κ²</text>\n<text class=\"fig-t\" x=\"12\" y=\"96\">in</text><text class=\"fig-t\" x=\"292\" y=\"96\">thru</text>\n<text class=\"fig-s\" x=\"160\" y=\"60\" text-anchor=\"middle\">L ≈ 200 µm</text>\n<text class=\"fig-s\" x=\"160\" y=\"73\" text-anchor=\"middle\">loss α, n_g = 4</text>\n<text class=\"fig-s\" x=\"214\" y=\"28\">light circulates;</text>\n<text class=\"fig-s\" x=\"214\" y=\"40\">a = round-trip</text>\n<text class=\"fig-s\" x=\"214\" y=\"52\">field survival</text>\n</svg>",
+   "title": "What is a ring resonator?",
+   "figure": "<svg viewBox=\"0 0 320 130\">\n<path class=\"fig-o\" d=\"M10 104 H310\"/>\n<circle class=\"fig-o\" cx=\"160\" cy=\"56\" r=\"40\"/>\n<path class=\"fig-a\" d=\"M192 30 a40 40 0 0 0 -64 0\" marker-end=\"url(#ar)\"/>\n<defs><marker id=\"ar\" viewBox=\"0 0 8 8\" refX=\"6\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"var(--accent2)\"/></marker></defs>\n<path class=\"fig-d\" d=\"M160 96 V104\"/>\n<text class=\"fig-k\" x=\"168\" y=\"102\">κ²</text>\n<text class=\"fig-t\" x=\"12\" y=\"96\">in</text><text class=\"fig-t\" x=\"292\" y=\"96\">thru</text>\n<text class=\"fig-s\" x=\"160\" y=\"60\" text-anchor=\"middle\">L ≈ 200 µm</text>\n<text class=\"fig-s\" x=\"160\" y=\"73\" text-anchor=\"middle\">loss α, n_g = 4</text>\n<text class=\"fig-s\" x=\"214\" y=\"28\">light circulates;</text>\n<text class=\"fig-s\" x=\"214\" y=\"40\">a = round-trip</text>\n<text class=\"fig-s\" x=\"214\" y=\"52\">field survival</text>\n</svg>",
    "focus": {
     "LAS": "1 mW laser, swept in wavelength",
     "CPL": "coupler: κ² of the power crosses over",
@@ -24,11 +24,11 @@
      "CPL.coupling": 0.05
     }
    },
-   "body": "\nA **microring** is a waveguide bent into a closed loop, parked next to a straight *bus* waveguide. A directional coupler hands a fraction $\\kappa^2$ of the bus light into the ring; the rest goes straight through.\n\nLight that enters the ring goes round and round. Each time it passes the coupler it interferes with the light still arriving on the bus. That interference makes the ring a **wavelength filter**, and it is one of the most useful parts in silicon photonics: modulators, filters, WDM muxes and lasers are all built from rings.\n\nThe three highlighted parts are the whole circuit. Click a name below to select it and look at its parameters in the inspector."
+   "body": "Ring resonators are one of the key building blocks of photonics. They can be used for communications, sensing and quantum photonics. \n\nRings are composed of two parts: a lossy waveguide and a coupler.\n\nWhen light enters the ring it starts to circulate."
   },
   {
-   "title": "Resonance: whole wavelengths around the loop",
-   "body": "\nLight comes back **in phase** with itself when a whole number of wavelengths fits around the loop:\n\n$$m\\,\\lambda_m = n_\\text{eff}\\,L$$\n\nAt those wavelengths light builds up in the ring and cancels the through port, so the **thru** spectrum shows a notch. The notches repeat every *free spectral range*:\n\n$$\\text{FSR} \\approx \\frac{\\lambda^2}{n_g L} = \\frac{(1310\\ \\text{nm})^2}{4 \\times 200\\ \\mu\\text{m}} \\approx 2.15\\ \\text{nm}$$\n\nRun the sweep (1307.5 to 1312.5 nm) and count the notches.",
+   "title": "Spectrum of a ring ",
+   "body": "Once light has entered the ring it propagates around the ring. if it interferes with new light entering the ring constructively (**in phase**) then we will see the intensity inside of the ring grow. \nConstructive interference happens when:\n\n$$m\\,\\lambda_m = n_\\text{eff}\\,L$$\n\nAt those wavelengths light builds up in the ring and cancels the through port, so the **thru** spectrum shows a notch. The notches repeat every *free spectral range*:\n\n$$\\text{FSR} \\approx \\frac{\\lambda^2}{n_g L} = \\frac{(1310\\ \\text{nm})^2}{4 \\times 200\\ \\mu\\text{m}} \\approx 2.15\\ \\text{nm}$$\n\nRun the sweep (1307.5 to 1312.5 nm) and count the notches.",
    "actions": [
     {
      "label": "▶ Run the sweep",
@@ -49,8 +49,13 @@
    }
   },
   {
-   "title": "Predict: which coupler digs the deepest notch?",
-   "body": "\nCoupling can be weak ($\\kappa^2 = 0.02$), moderate ($0.088$) or strong ($0.30$). Light leaves the ring two ways: it **leaks** through the waveguide loss (here 20 dB/cm, about 0.4 dB per round trip), or it **couples out** through the coupler.\n\nMake your prediction, then run all three couplings at once.",
+   "title": "Field and power transmission",
+   "figure": "<svg viewBox=\"0 0 320 135\">\n<defs><marker id=\"ar2\" viewBox=\"0 0 8 8\" refX=\"6\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"var(--accent2)\"/></marker></defs>\n<path class=\"fig-o\" d=\"M10 108 H310\"/>\n<circle class=\"fig-o\" cx=\"160\" cy=\"58\" r=\"40\"/>\n<path class=\"fig-a\" d=\"M192 24 a47 47 0 0 0 -64 0\" marker-end=\"url(#ar2)\"/>\n<path class=\"fig-d\" d=\"M160 98 V108\"/>\n<text class=\"fig-t\" x=\"12\" y=\"100\">E_in</text><text class=\"fig-t\" x=\"276\" y=\"100\">E_thru</text>\n<text class=\"fig-k\" x=\"204\" y=\"86\">E₁</text><text class=\"fig-k\" x=\"104\" y=\"86\">E₂</text>\n<text class=\"fig-s\" x=\"160\" y=\"62\" text-anchor=\"middle\">a, φ</text>\n<text class=\"fig-s\" x=\"160\" y=\"125\" text-anchor=\"middle\">coupler: t, κ</text>\n</svg>",
+   "body": "**1. Coupler.** A lossless coupler passes a field fraction $t$ and crosses over $i\\kappa$, with $t^2 + \\kappa^2 = 1$:\n\n$$\\begin{aligned} E_\\text{thru} &= t\\,E_\\text{in} + i\\kappa\\,E_2 \\\\ E_1 &= i\\kappa\\,E_\\text{in} + t\\,E_2 \\end{aligned}$$\n\n**2. Round trip.** Going once around, the field is scaled by $a$ and picks up a phase $\\phi$:\n\n$$E_2 = a\\,e^{i\\phi}E_1, \\qquad \\phi = \\frac{2\\pi n_\\text{eff}L}{\\lambda}$$\n\nHere $a$ is the fraction of the field left after one round trip:\n\n$$a = e^{-\\alpha L}$$\n\n$\\alpha$ is the waveguide's field loss per unit length and $L$ is the ring's circumference. \n\n**3. Solve for the field in the ring.** Substitute $E_2$ into the equation for $E_1$:\n\n$$E_1 = \\frac{i\\kappa}{1 - t\\,a\\,e^{i\\phi}}\\,E_\\text{in}$$\n\n**4. Field transmission.** Substitute back into $E_\\text{thru}$ and use $t^2+\\kappa^2=1$:\n\n$$\\frac{E_\\text{thru}}{E_\\text{in}} = t - \\frac{\\kappa^2 a\\,e^{i\\phi}}{1 - t\\,a\\,e^{i\\phi}} = \\frac{t - a\\,e^{i\\phi}}{1 - t\\,a\\,e^{i\\phi}}$$\n\n**5. Power transmission.** Take the magnitude squared:\n\n$$T = \\left|\\frac{E_\\text{thru}}{E_\\text{in}}\\right|^2 = \\frac{t^2 - 2ta\\cos\\phi + a^2}{1 - 2ta\\cos\\phi + t^2a^2}$$\n\nOn resonance $\\phi = 2\\pi m$, so $\\cos\\phi = 1$ and\n\n$$T_\\text{min} = \\left(\\frac{t - a}{1 - ta}\\right)^2$$"
+  },
+  {
+   "title": "Coupling regimes",
+   "body": "There are three coupling regimes for ring resonators: undercoupled, critically coupled and overcoupled.\n\nWhen the amount of coupling strength into the ring is the same as the round trip loss then we have critical coupling. This is because the amount of light we are adding to the ring exactly equals the amount we are lossing from the waveguide.\n\nFor undercoupling, our coupling is weaker than the round-trip loss of the waveguide, resulting in a lower extinction ratio, but higher quality factor.\n\nFor overcoupling, our coupling into the ring is stronger than the round trip loss of the ring. This again leads to a lower extinction ratio, since light leaves the ring primarily through coupling. It also leads to a lower quality factor.\n\nRun the example here to see the three coupling regimes!",
    "quiz": {
     "kind": "Predict",
     "q": "Which $\\kappa^2$ gives the deepest thru-port notch?",

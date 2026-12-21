@@ -20,7 +20,7 @@ const PROGRESS_KEY = "photonflux.learn.v1";
 const el = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------------------
-// rail: Parts / Learn / Library. Clicking the open panel's button folds the
+// rail: Parts / Library / Learn. Clicking the open panel's button folds the
 // side panel away for more canvas.
 // ---------------------------------------------------------------------------
 let railPanel = "parts";

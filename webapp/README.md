@@ -113,9 +113,9 @@ container image does this, so production runs exactly one process.
 ## Learn, Library and writing lessons
 
 The left rail switches the side panel between **Parts** (the component
-palette), **Learn** (interactive lessons) and **Library** (every reference
-testbench in `examples/`, grouped and searchable, replacing the old Examples
-dropdown). Clicking the open panel's rail button folds the panel away.
+palette), **Library** (every reference testbench in `examples/`, grouped and
+searchable, replacing the old Examples dropdown) and **Learn** (interactive
+lessons, grouped into chapters). Clicking the open panel's rail button folds the panel away.
 
 A **lesson** is a slide deck tied to a live testbench. Opening one loads its
 circuit into a tab, and each slide can:
@@ -142,7 +142,8 @@ the last run* fills a challenge target). Drafts autosave in the browser;
 `static/tutorials/<id>.json` and its `index.json` entry, ready to commit. It
 is on in a git checkout and off in the packaged app (override with
 `PHOTONFLUX_ALLOW_LESSON_SAVE=0/1`); *Download .json* works everywhere. The
-pencil on a lesson card edits a shipped lesson.
+pencil on a lesson row opens a shipped lesson in the editor; **Edit** inside an
+open lesson rewords its slides in place.
 
 ## SKY130 analog design examples
 

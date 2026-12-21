@@ -273,6 +273,7 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
     lti_log: list[str] = []
     noisy: dict[str, tuple] = {}        # model key -> (kind, bank, dt_n)
     noise_insts: list[str] = []         # instances taking a seed_idx param
+    hot_rings: dict[str, dict] = {}     # self-heating rings (DC branch choice)
     has_osdi = False
     pdk_geoms: dict[str, dict] = {}
 
@@ -333,7 +334,7 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
             rx_eq[name] = (
                 {"kind": "adc", **{k: float(settings[k]) for k in
                                    ("n_bits", "vfs", "noise_rms",
-                                    "jitter_rms")}}
+                                    "jitter_rms", "eq_timing")}}
                 if entry["eq"] == "adc" else
                 {"kind": entry["eq"],
                  "n_taps": int(float(settings.get("n_taps", 0))),
@@ -344,6 +345,8 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
                             "params": settings.pop("ami_params", ""),
                             "noise_rms": float(settings.pop("noise_rms", 0.0))}
         expand = entry.get("expand")
+        if ctype == "ring_mod_thermal":
+            hot_rings[f"{name}__ring"] = settings
         if expand:
             for sub, spec in expand["instances"].items():
                 sub_name = f"{name}__{sub}"
@@ -638,6 +641,7 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
             "types": {n: i["type"] for n, i in instances.items()},
             "probe_at": {p["name"]: p["at"] for p in probes},
             "extracted": extracted, "is_complex": any_optical,
+            "hot_rings": hot_rings,
             "hard_dc": hard_dc, "stiff": stiff, "src_delay": src_delay,
             "waveforms": waveforms, "patterns": patterns, "rx_eq": rx_eq,
             "ami_rx": ami_rx,
@@ -798,6 +802,41 @@ def _param_path(instance: str, param: str, meta: dict) -> tuple[str, float]:
     return f"{root}.{param}", scale
 
 
+def _locked_ring_guess(circuit, meta, params):
+    """Newton start on the hot (thermally locked) branch of every self-heating
+    ring modulator, or None without one. From zero, Newton finds a bistable
+    ring's cold branch, where the data barely modulates; the long-pattern
+    solver starts from ``longrun.locked_idle``, so do the same here."""
+    rings = meta.get("hot_rings") or {}
+    if not rings:
+        return None
+    import numpy as np
+
+    from longrun import locked_idle
+
+    def at(y, ring, port):
+        return complex(y[circuit.port_map[f"{ring},{port}"]]
+                       + 1j * y[circuit.port_map[f"{ring},{port}"] + circuit.sys_size])
+
+    y = np.asarray(solvers.dc(circuit, params=params))
+    # solve again with each ring unheated but tuned to its hot resonance: that
+    # is the locked state, short of writing in its temperature
+    tuned, rise = dict(params or {}), {}
+    for name, ring in rings.items():
+        # the swept value, where a DC sweep steps one of the ring's own settings
+        ring = {k: float((params or {}).get(f"{name}.{k}", x)) for k, x in ring.items()}
+        v = (at(y, name, "vp") - at(y, name, "vn")).real
+        _, rise[name], _ = locked_idle(ring, abs(at(y, name, "pin")) ** 2, v)
+        tuned[f"{name}.heat_frac"] = 0.0
+        tuned[f"{name}.lambda_res_nm"] = (ring["lambda_res_nm"]
+                                          + ring["dl_dt_pm"] * rise[name] * 1e-3)
+    y = np.array(solvers.dc(circuit, params=tuned))
+    for name, temp in rise.items():
+        for port in ("dt", "temp"):
+            y[circuit.port_map[f"{name},{port}"]] = temp
+    return y
+
+
 def _dc_solve(circuit, meta, log, params=None):
     """DC operating point; pseudo-transient settling for hard-DC devices.
 
@@ -809,7 +848,8 @@ def _dc_solve(circuit, meta, log, params=None):
     lasing attractor; one Newton polish from that state then converges.
     """
     if not meta.get("hard_dc"):
-        return solvers.dc(circuit, params=params)
+        return solvers.dc(circuit, _locked_ring_guess(circuit, meta, params),
+                          params=params)
     import diffrax
     import numpy as np
 
@@ -859,7 +899,29 @@ def _run_dc(circuit, meta, log) -> dict:
         else:
             rows.append({"name": name, "domain": domain,
                          "value": val.real, "unit": "V", "extra": ""})
-    return {"kind": "op", "rows": rows}
+    # Passive sign convention. Positive power is absorbed at p1. Read the
+    # solved branch variables directly, even on nets without a voltage probe.
+    import numpy as np
+
+    branches = {}
+    voltages = np.asarray(y).real
+    for kind in ("vdc", "resistor"):
+        group = circuit.groups.get(kind)
+        if group is None:
+            continue
+        indices = np.asarray(group.var_indices)
+        resistance = np.asarray(group.params.R) if kind == "resistor" else None
+        for name, row in (group.index_map or {}).items():
+            if meta["types"].get(name) != kind:
+                continue
+            values = voltages[indices[row]]
+            drop = float(values[0] - values[1])
+            if kind == "resistor" and resistance[row] == 0:
+                continue
+            current = float(values[2] if kind == "vdc" else drop / resistance[row])
+            branches[name] = {"voltage_v": drop, "current_a": current,
+                              "power_w": drop * current}
+    return {"kind": "op", "rows": rows, "branches": branches}
 
 
 def _run_dcsweep(circuit, meta, analysis, log) -> dict:
@@ -915,9 +977,7 @@ def _run_dcsweep(circuit, meta, analysis, log) -> dict:
         t0 = time.perf_counter()
         pd = {p: jnp.asarray(xx * sc) for p, sc in paths}
         pd[spath] = jnp.asarray(ss * sscale)
-        y0 = (_dc_solve(circuit, meta, log) if meta.get("hard_dc")
-              else _warm_guess(circuit, pd, analysis))
-        y = solvers.dc(circuit, y0, params=pd)
+        y = _dc_sweep_solve(circuit, meta, pd, analysis, log)
         log.append(
             f"DC sweep ({points} points of {len(paths)} x {param} x "
             f"{len(svals)} steps of {spath}) in "
@@ -942,9 +1002,7 @@ def _run_dcsweep(circuit, meta, analysis, log) -> dict:
 
     t0 = time.perf_counter()
     pd = {p: jnp.asarray(x * sc) for p, sc in paths}
-    y0 = (_dc_solve(circuit, meta, log) if meta.get("hard_dc")
-          else _warm_guess(circuit, pd, analysis))
-    y = solvers.dc(circuit, y0, params=pd)
+    y = _dc_sweep_solve(circuit, meta, pd, analysis, log)
     swept = path if len(paths) == 1 else f"{len(paths)} instances' {param}"
     log.append(f"DC sweep ({points} points of {swept}) in "
                f"{time.perf_counter() - t0:.2f}s")
@@ -954,6 +1012,20 @@ def _run_dcsweep(circuit, meta, analysis, log) -> dict:
             "xlabel": (f"{param} (all)" if inst == "*"
                        else f"{inst}.{param}"),
             "traces": traces}
+
+
+def _dc_sweep_solve(circuit, meta, pd: dict, analysis: dict, log):
+    """The DC solution at every sweep point: (points, unknowns)."""
+    if meta.get("hot_rings") and not meta.get("hard_dc"):
+        import jax.numpy as jnp
+
+        # a locked ring's start depends on the swept value: point by point
+        points = len(next(iter(pd.values())))
+        return jnp.stack([_dc_solve(circuit, meta, None, {k: v[i] for k, v in pd.items()})
+                          for i in range(points)])
+    y0 = (_dc_solve(circuit, meta, log) if meta.get("hard_dc")
+          else _warm_guess(circuit, pd, analysis))
+    return solvers.dc(circuit, y0, params=pd)
 
 
 def _warm_guess(circuit, pd: dict, analysis: dict):
@@ -1312,7 +1384,7 @@ def _jit_assembly(name: str):
     return eqx.filter_jit(getattr(assembly, name))
 
 
-def _linearize(circuit, *, quadratures=False) -> dict:
+def _linearize(circuit, meta, *, quadratures=False) -> dict:
     """(G, C) of the circuit at its DC operating point -> dict(G, C, gnd, n,
     n_dead, y_dc).
 
@@ -1338,7 +1410,7 @@ def _linearize(circuit, *, quadratures=False) -> dict:
     if any(getattr(g, "is_fdomain", False) for g in circuit.groups.values()):
         raise NetlistError("AC analysis does not support frequency-domain "
                            "(dispersive optical) components")
-    y_dc = solvers.dc(circuit)
+    y_dc = solvers.dc(circuit, _locked_ring_guess(circuit, meta, None))
     if quadratures:
         g, c = map(np.concatenate, _jit_assembly("assemble_gc_complex_2n")(
             y_dc, circuit.groups))
@@ -1433,7 +1505,7 @@ def _run_noise(circuit, meta, analysis, log) -> dict:
     if out_node == 0:
         raise NetlistError("the noise output probe sits on ground")
     freqs = _ac_freqs(analysis)
-    sysm = _linearize(circuit, quadratures=optical)
+    sysm = _linearize(circuit, meta, quadratures=optical)
     if sysm["n_dead"]:
         log.append(f"noise: pinned {sysm['n_dead']} collapsed internal nodes")
 
@@ -1796,7 +1868,7 @@ def _run_ac(circuit, meta, analysis, log) -> dict:
             "and out_<x> on a circuit node")
     # an optical circuit needs the full 2N field-DOF system: it carries the
     # electro-optic coupling
-    sysm = _linearize(circuit, quadratures=optical)
+    sysm = _linearize(circuit, meta, quadratures=optical)
     if sysm["n_dead"]:
         log.append(f"AC: pinned {sysm['n_dead']} collapsed internal nodes")
     traces = []
@@ -1888,7 +1960,7 @@ def _run_ac_sweep(sch: dict, analysis: dict) -> dict:
             ft_log += [f"{param}={vlabel}: {line}" for line in rlog
                        if " = " in line]
             continue
-        results = _measure_ac(circuit, _linearize(circuit), meta, two_port,
+        results = _measure_ac(circuit, _linearize(circuit, meta), meta, two_port,
                               freqs, z0, log if vi == 0 else [])
         many = len(results) > 1
         for suffix, p_out, h21_db, _s21_db in results:
@@ -2058,6 +2130,8 @@ def _merge_run(merged, res, run_i, frac, label, color_mode):
             f"skipped '{label}': x length {len(rx)} != {len(x0)}")
     else:
         merged["traces"].extend(tag(t) for t in (res.get("traces") or []))
+        for probe, eye in (res.get("eyes") or {}).items():
+            merged.setdefault("eyes", {})[f"{probe} @ {label}"] = eye
 
     for ep in (res.get("extra_plots") or []):
         key = f"{ep.get('xlabel', '')}|{ep.get('yunit', '')}"
@@ -2290,6 +2364,11 @@ def _run_inner(payload: dict) -> dict:
             import optimize
 
             return optimize.run_optimize(payload)
+        if mode == "long":
+            import longrun
+
+            log: list[str] = []
+            return {**longrun.run(sch, analysis, log), "ok": True, "log": log}
         wave_span = DEFAULT_WAVE_SPAN
         noise_cfg = None
         if mode in ("transient", "pulse"):

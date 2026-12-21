@@ -17,6 +17,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "webapp"))
 
 import linkpost  # noqa: E402
+import wavesrc  # noqa: E402
 
 
 @pytest.mark.parametrize("nlv, sigma", [(2, 0.2), (4, 0.075)])
@@ -58,6 +59,15 @@ def test_link_report_skips_level_patterns(sequence):
     assert linkpost.link_report({"traces": [], "x": []}, meta,
                                 {"probe": "out"}, log) is None
     assert "level pattern" in log[0]
+
+
+def test_link_report_counts_sspr():
+    pattern = {"mode": "nrz", "sequence": "sspr", "ui": 1e-10}
+    wave = np.repeat(wavesrc._symbols(pattern, 2048), 16)
+    result = {"x": np.arange(wave.size) * pattern["ui"] / 16,
+              "traces": [{"name": "out", "unit": "V", "values": wave}]}
+    report = linkpost.link_report(result, {"patterns": {"P": pattern}}, {"probe": "out"}, [])
+    assert report["counted"]["bits"] > 1500 and report["counted"]["bit_errors"] == 0
 
 
 def test_link_report_samples_at_the_eye_centre():

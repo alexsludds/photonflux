@@ -92,6 +92,7 @@ async function loadIndexes() {
 // Library: every reference testbench, grouped, searchable
 // ---------------------------------------------------------------------------
 let libFilter = "";
+const libOpen = new Set();   // groups the user expanded; all start collapsed
 function buildLibrary() {
   const holder = el("library-items");
   holder.innerHTML = "";
@@ -105,10 +106,14 @@ function buildLibrary() {
     groups.get(g).push(ex);
   }
   for (const [g, list] of groups) {
-    const h = document.createElement("div");
-    h.className = "lib-group";
-    h.innerHTML = `<span>${escapeHtml(g)}</span><span class="lib-n">${list.length}</span>`;
-    holder.appendChild(h);
+    const sec = document.createElement("details");
+    sec.className = "lib-sec";
+    sec.open = !!q || libOpen.has(g);    // a search shows its matches
+    sec.innerHTML = `<summary class="lib-group"><span>${escapeHtml(g)}</span><span class="lib-n">${list.length}</span></summary>`;
+    sec.firstChild.addEventListener("click", () => {
+      if (!q) sec.open ? libOpen.delete(g) : libOpen.add(g);   // runs before the toggle
+    });
+    holder.appendChild(sec);
     for (const ex of list) {
       const card = document.createElement("button");
       card.type = "button";
@@ -126,7 +131,7 @@ function buildLibrary() {
         if (tag) { startLesson(tag.dataset.lesson); return; }
         try { await openExample(ex.id); } catch (e) { setHint(`could not load example: ${e}`, true); }
       });
-      holder.appendChild(card);
+      sec.appendChild(card);
     }
   }
   if (!groups.size) {
@@ -941,7 +946,7 @@ function md(src) {
 // ---------------------------------------------------------------------------
 // capture phase on window, ahead of app.js: Escape here must not also stop a run
 window.addEventListener("keydown", (ev) => {
-  if (!lesson || lesson.saving || railPanel !== "learn") return;
+  if (!lesson || lesson.saving || railPanel !== "learn" || document.querySelector("dialog[open]")) return;
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" && document.activeElement.type !== "range") return;
   if (tag === "SELECT" || tag === "TEXTAREA") return;

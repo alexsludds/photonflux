@@ -72,7 +72,10 @@ container image does this, so production runs exactly one process.
   steps (fine sampling, ~16k points).
 * **Analyses** (toolbar): transient (adaptive Diffrax PID or fixed-step BDF2 —
   auto-selects BDF2 for SKY130/OSDI devices, stiff lasers/injection rings and
-  pattern-driven circuits), DC operating point, a vectorized DC sweep of any
+  pattern-driven circuits. BDF2 runs on `photonflux/fixedstep.py`, which
+  eliminates the linear part of the circuit once and iterates only on the
+  nonlinear unknowns; it falls back to circulax's solver where that does not
+  apply, and `"newton": "full"` in the analysis forces circulax's), DC operating point, a vectorized DC sweep of any
   instance parameter (with an optional stepped second parameter for curve
   families, SPICE `.step` style; instance `* (all)` sweeps the parameter in
   lockstep on *every* instance that has it — pick `wavelength_nm` to trace

@@ -60,7 +60,7 @@ def _tdecq_report(t, values, pattern: dict, ui: float, cfg: dict,
     """
     try:
         from photonflux import tdec
-        from photonflux.ref_equalizer import common_family
+        from photonflux.ref_equalizer import common_family, oma_families
     except ImportError as exc:
         log.append(f"link report: TDECQ needs stateye ({exc})")
         return None
@@ -80,7 +80,9 @@ def _tdecq_report(t, values, pattern: dict, ui: float, cfg: dict,
               strict=False)
     try:
         raw = tdec.measure_pam4(p, dt, 1.0 / ui, ffe_taps=0, **kw)
-        eq = tdec.measure_pam4(p, dt, 1.0 / ui, symbols=sym, **kw)
+        # the raw eye is also the equalizer's OMA reference: analyse it once
+        eq = tdec.measure_pam4(p, dt, 1.0 / ui, symbols=sym,
+                               oma_reference=oma_families(raw), **kw)
     except Exception as exc:  # noqa: BLE001 -- an optional report line must
         # never take the transient result down with it
         log.append(f"link report: TDECQ unavailable "

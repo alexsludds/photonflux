@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from catalog import CATALOG, build_models
-from photonflux import solvers
+from photonflux import fixedstep, solvers
 from progress import RunCancelled
 
 # Flattened subcircuits produce dotted hierarchical refdes/probe names
@@ -802,6 +802,18 @@ def _param_path(instance: str, param: str, meta: dict) -> tuple[str, float]:
     return f"{root}.{param}", scale
 
 
+def _fast_bdf2(circuit, **kwargs):
+    """``fixedstep.transient``, or None where it does not apply or a step did
+    not converge: circulax's own BDF2 then takes the run."""
+    if not fixedstep.supported(circuit):
+        return None
+    try:
+        sol = fixedstep.transient(circuit, **kwargs)
+    except fixedstep.Unsupported:
+        return None
+    return sol if sol.ok else None
+
+
 def _locked_ring_guess(circuit, meta, params):
     """Newton start on the hot (thermally locked) branch of every self-heating
     ring modulator, or None without one. From zero, Newton finds a bistable
@@ -869,15 +881,19 @@ def _dc_solve(circuit, meta, log, params=None):
             stage[f"{inst}.delay"] = 1.0     # user-delayed: stays off
         elif ctype == "vsin":
             stage[f"{inst}.freq"] = 0.0      # hold at V*sin(phase)
-    sol = solvers.transient(
-        circuit,
-        t0=0.0, t1=t_settle, dt0=dt, y0=circuit._zero_guess(),
-        saveat=diffrax.SaveAt(t1=True), params=stage or None,
-        transient_solver=solvers.bdf2_reuse_solver(circuit.solver,
-                                                   newton_max_steps=40),
-        max_steps=int(t_settle / dt) + 10, throw=False,
-        stepsize_controller=diffrax.ConstantStepSize(),
-    )
+    y0 = circuit._zero_guess()
+    sol = _fast_bdf2(circuit, t1=t_settle, dt=dt, y0=y0, ts=[t_settle],
+                     params=stage or None)
+    if sol is None:
+        sol = solvers.transient(
+            circuit,
+            t0=0.0, t1=t_settle, dt0=dt, y0=y0,
+            saveat=diffrax.SaveAt(t1=True), params=stage or None,
+            transient_solver=solvers.bdf2_reuse_solver(circuit.solver,
+                                                       newton_max_steps=40),
+            max_steps=int(t_settle / dt) + 10, throw=False,
+            stepsize_controller=diffrax.ConstantStepSize(),
+        )
     y = solvers.dc(circuit, np.asarray(sol.ys)[-1], params=params)
     if log is not None:
         log.append(f"hard-DC device: BDF2 settle ({t_settle:g}s) "
@@ -1115,6 +1131,8 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
         dtmax = min(dtmax or 1e9, dt_n)
 
     ts = jnp.linspace(0.0, t_stop, points)
+    # (the fixed-step solver, photonflux.fixedstep, reports progress itself,
+    # between blocks of steps; the rest is for circulax's compiled loop)
     # Live progress for the web UI: the solver saves at each of these `points`
     # timestamps inside the compiled loop, so a jax.debug.callback hung off the
     # SaveAt fn fires on the host as the solve steps through simulated time,
@@ -1142,19 +1160,28 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
         saveat = diffrax.SaveAt(ts=ts)
 
     def plain(sol):
-        """The solution's ts/ys of the plain save schedule."""
-        if not isinstance(sol.ys, (tuple, list)):
-            return sol
+        """The plain save schedule, with fixedstep's interface."""
         from types import SimpleNamespace
 
-        return SimpleNamespace(ts=sol.ts[0], ys=sol.ys[0], result=sol.result)
+        t, ys = ((sol.ts[0], sol.ys[0]) if isinstance(sol.ys, (tuple, list))
+                 else (sol.ts, sol.ys))
+        return SimpleNamespace(ts=t, result=sol.result,
+                               ok=bool(sol.result == diffrax.RESULTS.successful),
+                               port=lambda name: circuit.port(ys, name))
 
     def solve_one(seed_params):
         y0 = _dc_solve(circuit, meta, None, params=seed_params)
         if solver == "bdf2":
             dt = dtmax_user or min(dtmax or 1e9,
                                    t_stop / max(points * 4, 2000))
-            if analysis.get("newton") == "full":
+            full = analysis.get("newton") == "full"
+            sol = None if full else _fast_bdf2(
+                circuit, t1=t_stop, dt=dt, y0=y0, ts=np.asarray(ts),
+                ports=list(meta["probe_domains"]), params=seed_params,
+                on_time=PROGRESS.report_time if PROGRESS.enabled else None)
+            if sol is not None:
+                return dt, sol
+            if full:
                 # circulax's own BDF2: a fresh Jacobian + LU every iteration
                 from circulax.solvers.transient import (
                     BDF2VectorizedTransientSolver,
@@ -1165,21 +1192,21 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
             else:
                 stepper = solvers.bdf2_reuse_solver(circuit.solver,
                                                     newton_max_steps=40)
-            return dt, solvers.transient(
+            return dt, plain(solvers.transient(
                 circuit,
                 t0=0.0, t1=t_stop, dt0=dt, y0=y0, saveat=saveat,
                 params=seed_params, transient_solver=stepper,
                 max_steps=int(t_stop / dt) + 10, throw=False,
                 stepsize_controller=diffrax.ConstantStepSize(),
-            )
+            ))
         controller = diffrax.PIDController(
             rtol=rtol, atol=atol, **({"dtmax": dtmax} if dtmax else {}))
-        return None, solvers.transient(
+        return None, plain(solvers.transient(
             circuit,
             t0=0.0, t1=t_stop, dt0=min(1e-12, t_stop / 1e3), y0=y0,
             saveat=saveat, params=seed_params, max_steps=400_000,
             throw=False, stepsize_controller=controller,
-        )
+        ))
 
     t0c = time.perf_counter()
     finished = []
@@ -1189,7 +1216,6 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
             {f"{i}.seed_idx": float(k) for i in meta.get("noise_insts", [])}
             or None)
         dt_k, sol = solve_one(seed_params)
-        sol = plain(sol)
         finished.append(k)
         PROGRESS.set_seed(len(finished))   # seeds run concurrently: count done
         return dt_k, sol
@@ -1199,7 +1225,7 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
     dt_used = runs[0][0]
     sols = []
     for k, (_dt, sol) in enumerate(runs):
-        if sol.result != diffrax.RESULTS.successful:
+        if not sol.ok:
             raise NetlistError(
                 f"transient solver failed (seed {k}): {sol.result}. Try the "
                 "fixed-step BDF2 solver, a smaller max step, or check for "
@@ -1231,7 +1257,7 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
     for name, domain in meta["probe_domains"].items():
         for k, sol in enumerate(sols):
             tr = _trace(name if seeds == 1 else f"{name}#{k}", domain,
-                        circuit.port(sol.ys, name))
+                        sol.port(name))
             tr["probe"] = name
             if seeds > 1:
                 tr["step_frac"] = k / (seeds - 1)
@@ -1256,7 +1282,7 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
                     f"{fs / 2e9:.0f} GHz (Nyquist) — the outer carriers ALIAS "
                     f"inward. Raise 'points' to >= {need} (or shorten t_stop) "
                     f"for an unaliased spectrum.")
-        eps = _optical_spectra(circuit, sols[0], t, spec_names,
+        eps = _optical_spectra(sols[0], t, spec_names,
                                meta.get("carrier_nm", 1310.0), log,
                                meta.get("spectrum_windows") or {})
         if eps:
@@ -1264,7 +1290,7 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
     return out
 
 
-def _optical_spectra(circuit, sol, t, names, carrier_nm, log, windows=None):
+def _optical_spectra(sol, t, names, carrier_nm, log, windows=None):
     """One OSA plot per flagged optical probe: |FFT(E)|^2 (dB) vs wavelength,
     centred on the CW-laser carrier.
 
@@ -1290,7 +1316,7 @@ def _optical_spectra(circuit, sol, t, names, carrier_nm, log, windows=None):
     windows = windows or {}
     plots = []
     for name in names:
-        E = np.asarray(circuit.port(sol.ys, name)).astype(complex)
+        E = np.asarray(sol.port(name)).astype(complex)
         win_t = windows.get(name)
         if win_t and (win_t[0] is not None or win_t[1] is not None):
             lo_t = win_t[0] if win_t[0] is not None else -np.inf

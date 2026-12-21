@@ -169,6 +169,7 @@ function renderLearn() {
         ${canSave ? `<span class="learn-edit" data-edit="${escapeHtml(id)}" title="Edit this lesson">&#9998;</span>` : ""}
       </button>`;
     }
+    if (!tr.lessons.length) html += `<div class="learn-empty">No lessons yet</div>`;
     html += `</details>`;
   }
   html += window.pfEditor ? window.pfEditor.catalogHtml() : "";

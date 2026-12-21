@@ -194,7 +194,6 @@ def _save_lesson(payload: dict) -> dict:
         tracks.append(tr)
     if lid not in tr["lessons"]:
         tr["lessons"].append(lid)
-    index["tracks"] = [t for t in tracks if t.get("lessons")]
     entry = {"title": lesson["title"],
              **({"example": str(lesson["example"])} if lesson.get("example") else {}),
              "slides": len(slides), "track": track,

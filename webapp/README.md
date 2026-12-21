@@ -110,9 +110,44 @@ container image does this, so production runs exactly one process.
   y-axis (and x, where valid) switches between linear / log / dBm, the results
   panel is resizable, and cursors are synced across plots.
 
+## Learn, Library and writing lessons
+
+The left rail switches the side panel between **Parts** (the component
+palette), **Library** (every reference testbench in `examples/`, grouped and
+searchable, replacing the old Examples dropdown) and **Learn** (interactive
+lessons, grouped into chapters). Clicking the open panel's rail button folds the panel away.
+
+A **lesson** is a slide deck tied to a live testbench. Opening one loads its
+circuit into a tab, and each slide can:
+
+* spotlight parts on the canvas with callout labels (the rest dims);
+* set parameters and the analysis, run, and flip the results tab on entry;
+* offer **knobs**, sliders bound to `INST.param` that re-run on release;
+* draw a **theory plot**, the textbook formula evaluated from the circuit's
+  current values, with a dot that follows a knob;
+* ask a multiple-choice **question** (predict-then-run works well);
+* grade a **challenge** against the next run (a statistic of a probe: max,
+  min, peak-to-peak, max/min in dB, crossing point, ...).
+
+**Present** mode hides the editor chrome and shows big slides beside the live
+circuit, for teaching; arrow keys / PageUp / PageDown page through.
+
+**Writing lessons needs no JSON.** In Learn, *+ New lesson* picks a testbench
+(a Library example or the circuit on the canvas) and opens the editor: set the
+circuit up for a slide and press *Capture my circuit changes* / *Capture
+analysis settings*, *Pick parts on the canvas* to spotlight them, and fill in
+knobs, buttons, questions and challenges from dropdowns (*use the value from
+the last run* fills a challenge target). Drafts autosave in the browser;
+*Preview* plays the lesson from the current slide. *Save to project* writes
+`static/tutorials/<id>.json` and its `index.json` entry, ready to commit. It
+is on in a git checkout and off in the packaged app (override with
+`PHOTONFLUX_ALLOW_LESSON_SAVE=0/1`); *Download .json* works everywhere. The
+pencil on a lesson row opens a shipped lesson in the editor; **Edit** inside an
+open lesson rewords its slides in place.
+
 ## SKY130 analog design examples
 
-Open the Examples menu with the SKY130 PDK configured. Example 55 explores
+Open the Library panel with the SKY130 PDK configured. Example 55 explores
 Miller compensation in a two-stage op amp. Example 56 uses a cross-coupled
 LC oscillator with MOS tuning capacitors.
 
@@ -596,7 +631,7 @@ strength in the other.
   the sky130 library (about a minute) — after that it's instant.
 * `Cmd+Z`/`Shift+Cmd+Z` undo/redo, `Del` delete, `Cmd+Enter` run,
   `Cmd+S`/Save downloads the circuit JSON, Load restores it. The schematic
-  autosaves to localStorage; the Examples menu has 34 ready-made circuits
+  autosaves to localStorage; the Library has ready-made circuits
   grouped by topic — photonic links, lasers & modulators, SKY130 device
   studies, channels & equalization, passive photonics, WDM & crosstalk, and
   standard analog (RLC, rectifier, CS amp, diff pair, Sallen-Key, envelope
@@ -672,8 +707,8 @@ The modules group by role:
 ```
 Server core
   server.py          stdlib HTTP server (static + /api/components, /api/run,
-                     /api/upload, /api/upload_va, /api/schematic; runs
-                     serialized by a lock)
+                     /api/upload, /api/upload_va, /api/schematic,
+                     /api/tutorials; runs serialized by a lock)
   session.py         live schematic mirror + SSE change feed (the notebook
                      bridge; client side is photonflux/nb.py)
   simulate.py        schematic JSON -> circulax netlist -> dc/dcsweep/
@@ -704,7 +739,10 @@ Tools (standalone, not part of the server)
 
 Frontend & data
   static/            index.html, app.js (editor), flow.js (flow editor +
-                     results), symbols.js (glyphs), style.css
+                     results), symbols.js (glyphs), style.css, learn.js (rail,
+                     Library, lesson player), learn-editor.js (lesson
+                     editor), learn.css
+  static/tutorials/  lessons (one JSON per lesson) + index.json (tracks)
   static/vendor/     uPlot 1.6.31 (vendored, no CDN needed)
   examples/*.json    example circuits (schematic + layout + analysis)
   models_user/       uploaded .va models (auto-loaded at startup)

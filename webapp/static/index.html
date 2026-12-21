@@ -8,14 +8,12 @@
 <link rel="stylesheet" href="/vendor/uPlot.min.css">
 <link rel="stylesheet" href="/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/learn.css">
 </head>
 <body>
 <header id="toolbar">
   <div class="brand">photon<span>flux</span></div>
   <button id="btn-new" title="Clear schematic">New</button>
-  <select id="sel-example" title="Load an example circuit">
-    <option value="">Examples…</option>
-  </select>
   <button id="btn-save" title="Download schematic as JSON (Cmd+S)">Save</button>
   <button id="btn-load" title="Load schematic JSON">Load</button>
   <input type="file" id="file-load" accept=".json" hidden>
@@ -57,7 +55,19 @@
 
 
 <div id="main">
-  <aside id="palette">
+  <nav id="rail" aria-label="Side panels">
+    <button type="button" class="rail-btn on" data-panel="parts" title="Parts — place components (I to search)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>
+      <span>Parts</span></button>
+    <button type="button" class="rail-btn" data-panel="library" title="Library — reference testbenches">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="M16.5 4.8l3.8-1 3.2 15.5-3.8.9z" transform="translate(-2.2 .6)"/></svg>
+      <span>Library</span></button>
+    <button type="button" class="rail-btn" data-panel="learn" title="Learn — interactive lessons with slides, knobs and challenges">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/><path d="M22 9v6"/></svg>
+      <span>Learn</span></button>
+  </nav>
+  <div id="sidepanel">
+  <aside id="palette" class="sp-pane" data-pane="parts">
     <button id="btn-upva" class="pal-btn"
       title="Upload a Verilog-A model: compiled via openvaf/bosdi to a JAX component and added to the palette (all ports electrical; bridge power-domain optical ports with the Field/Power adapters)">
       + Upload .va&hellip;</button>
@@ -71,6 +81,13 @@
       Wheel: zoom &nbsp; drag background / middle-drag: pan
     </div>
   </aside>
+  <aside id="learn" class="sp-pane" data-pane="learn" hidden></aside>
+  <aside id="library" class="sp-pane" data-pane="library" hidden>
+    <input id="library-search" type="text" placeholder="Search testbenches&hellip;"
+      autocomplete="off" spellcheck="false">
+    <div id="library-items"></div>
+  </aside>
+  </div>
 
   <div id="canvas-wrap">
     <svg id="canvas" tabindex="0">
@@ -421,5 +438,7 @@
 <script src="/symbols.js"></script>
 <script src="/app.js"></script>
 <script src="/flow.js"></script>
+<script src="/learn.js"></script>
+<script src="/learn-editor.js"></script>
 </body>
 </html>

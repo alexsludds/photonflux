@@ -98,6 +98,13 @@ from session import SESSION  # noqa: E402
 # toolchain, so a public host must turn it OFF. It defaults ON so running
 # `server.py` locally is unchanged; the container image sets this to "0".
 _ALLOW_VA_UPLOAD = os.environ.get("PHOTONFLUX_ALLOW_VA_UPLOAD", "1") == "1"
+# The in-app lesson editor's "Save to project" writes lesson JSON into
+# static/tutorials/ for committing. Only a developer checkout should accept
+# that: the packaged desktop app (no .git) keeps lessons as browser drafts.
+_ALLOW_LESSON_SAVE = os.environ.get(
+    "PHOTONFLUX_ALLOW_LESSON_SAVE",
+    "1" if (HERE.parent / ".git").exists() else "0") == "1"
+TUTORIALS = HERE / "static" / "tutorials"
 # Wall-clock guard on a single /api/run. 0 (the default) means "no limit" so
 # local dev and the heavy showcase examples (e.g. the Vernier laser, which
 # takes minutes) are unaffected. The container sets a generous ceiling to bound
@@ -145,6 +152,62 @@ def _examples_index() -> list[dict]:
     return out
 
 
+_TRACK_COLORS = ["#fbbf24", "#6ecbf5", "#f472d0", "#4ade80", "#9d8cff", "#fb923c"]
+
+
+def _save_lesson(payload: dict) -> dict:
+    """Write one lesson (from the in-app editor) to static/tutorials/<id>.json
+    and file it in index.json under its track, creating the track if new."""
+    import re
+    lesson, meta = payload.get("lesson"), payload.get("meta") or {}
+    if not isinstance(lesson, dict) or not isinstance(meta, dict):
+        raise ValueError("lesson and meta must be objects")
+    lid = str(lesson.get("id") or "")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", lid) or lid == "index":
+        raise ValueError("lesson id must be lowercase letters, digits and dashes "
+                         "(and not 'index')")
+    slides = lesson.get("slides")
+    if not str(lesson.get("title") or "").strip() or not isinstance(slides, list) or not slides:
+        raise ValueError("a lesson needs a title and at least one slide")
+    if not lesson.get("example") and not isinstance(lesson.get("document"), dict):
+        raise ValueError("a lesson needs a testbench (example or document)")
+    track = str(meta.get("track") or "My lessons").strip()[:80]
+    index_path = TUTORIALS / "index.json"
+    TUTORIALS.mkdir(exist_ok=True)
+    try:
+        index = json.loads(index_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        index = {"tracks": [], "lessons": {}}
+    tracks = index.setdefault("tracks", [])
+    for t in tracks:                       # a lesson lives in exactly one track
+        if lid in t.get("lessons", []) and t.get("title") != track:
+            t["lessons"].remove(lid)
+    tr = next((t for t in tracks if t.get("title") == track), None)
+    if tr is None:
+        slug = base = re.sub(r"[^a-z0-9]+", "-", track.lower()).strip("-") or "track"
+        taken = {t.get("id") for t in tracks}
+        n = 2
+        while slug in taken:
+            slug, n = f"{base}-{n}", n + 1
+        tr = {"id": slug, "title": track, "color": _TRACK_COLORS[len(tracks) % len(_TRACK_COLORS)],
+              "blurb": "", "lessons": []}
+        tracks.append(tr)
+    if lid not in tr["lessons"]:
+        tr["lessons"].append(lid)
+    entry = {"title": lesson["title"],
+             **({"example": str(lesson["example"])} if lesson.get("example") else {}),
+             "slides": len(slides), "track": track,
+             "level": str(meta.get("level") or "intro"),
+             "minutes": int(meta.get("minutes") or max(5, 2 * len(slides))),
+             "summary": str(meta.get("summary") or "")}
+    index.setdefault("lessons", {})[lid] = entry
+    for path, obj in ((TUTORIALS / f"{lid}.json", lesson), (index_path, index)):
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(obj, indent=1, ensure_ascii=False) + "\n")
+        tmp.replace(path)
+    return {"id": lid, "path": str((TUTORIALS / f"{lid}.json").relative_to(HERE.parent))}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -175,6 +238,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/examples":
             self._json(_examples_index())
+            return
+        if path == "/api/tutorials/config":
+            self._json({"can_save": _ALLOW_LESSON_SAVE})
             return
         if path == "/api/schematic":
             # Live mirror of the browser's active tab (see session.py).
@@ -309,7 +375,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True})
             return
         if route not in ("/api/run", "/api/upload", "/api/upload_va",
-                         "/api/schematic", "/api/eyemeasure"):
+                         "/api/schematic", "/api/eyemeasure", "/api/tutorials"):
             self._json({"error": "not found"}, 404)
             return
         try:
@@ -345,6 +411,24 @@ class Handler(BaseHTTPRequestHandler):
             return
         if route == "/api/upload":
             self._json(self._upload(payload))
+            return
+        if route == "/api/tutorials":
+            # writes repo files the app later trusts (figure HTML, plot
+            # formulas): refuse cross-site posts, which a "simple" text/plain
+            # fetch from any page the developer visits could otherwise make
+            origin = self.headers.get("Origin")
+            if (self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json"
+                    or (origin and origin.split("://", 1)[-1] != self.headers.get("Host"))):
+                self._json({"ok": False, "error": "cross-site request refused"}, 403)
+                return
+            if not _ALLOW_LESSON_SAVE:
+                self._json({"ok": False, "error": "saving lessons is disabled "
+                            "on this server (PHOTONFLUX_ALLOW_LESSON_SAVE=0)"}, 403)
+                return
+            try:
+                self._json({"ok": True, **_save_lesson(payload)})
+            except (ValueError, TypeError, AttributeError) as exc:
+                self._json({"ok": False, "error": f"bad lesson: {exc}"}, 400)
             return
         if route == "/api/eyemeasure":
             # stateye scoring of an eye the browser already has: CPU-bound

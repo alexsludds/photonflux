@@ -1063,6 +1063,8 @@ function render() {
 
   updateSweepSelectors();
   updateRunCount();
+  // the Learn panel re-applies its canvas spotlight + callouts (learn.js)
+  if (typeof learnAfterRender === "function") learnAfterRender();
 }
 
 // A note is a plain annotation box: {x, y, title?, text|lines, w?}. Text is
@@ -1562,6 +1564,7 @@ window.addEventListener("keydown", (ev) => {
     case "i": case "I":
       // focus the components search box (preventDefault so "i" isn't typed in)
       ev.preventDefault();
+      if (typeof railShow === "function") railShow("parts");
       $("palette-search")?.focus();
       break;
     case "g": case "G":
@@ -2819,6 +2822,8 @@ async function runSim(runKind) {
     return;
   }
   lastResult = res;
+  // tutorials grade their challenges against each finished run (learn.js)
+  document.dispatchEvent(new CustomEvent("pf:result", { detail: res }));
   showLog(res);
   if (!res.ok) {
     status.textContent = `failed (${dt}s)`;
@@ -4279,42 +4284,21 @@ function zoomToFit() {
   render();
 }
 
-async function loadExamples() {
-  const sel = $("sel-example");
-  try {
-    const list = await (await fetch("/api/examples")).json();
-    // one <optgroup> per example group, in first-seen (numeric) order
-    const groups = new Map();
-    for (const ex of list) {
-      const g = ex.group || "More";
-      if (!groups.has(g)) {
-        const og = document.createElement("optgroup");
-        og.label = g;
-        groups.set(g, og);
-        sel.appendChild(og);
-      }
-      const o = document.createElement("option");
-      o.value = ex.id; o.textContent = ex.title;
-      if (ex.description) o.title = ex.description;   // hover shows the full blurb
-      groups.get(g).appendChild(o);
-    }
-  } catch {}
-  sel.addEventListener("change", async () => {
-    if (!sel.value) return;
-    try {
-      const doc = await (await fetch("/api/examples/" + sel.value)).json();
-      // don't clobber work in progress: open in a fresh tab unless this one is empty
-      if (!docEmpty(state)) newTab();
-      loadDocument(doc);
-      tabs[activeTab].title = doc.title || "";
-      renderTabStrip();
-      autosave();
-      // The full write-up already lives in the on-schematic notes textbox, so
-      // don't also echo the one-line description into the bottom hint bar —
-      // that duplicated the same information in two places (ALE-43).
-    } catch (e) { setHint(`could not load example: ${e}`, true); }
-    sel.value = "";
-  });
+// Open a reference testbench (webapp/examples/<id>.json) — from the Library
+// and Learn panels (learn.js). Opens in a fresh tab unless this one is empty,
+// so work in progress is never clobbered; returns the loaded document.
+async function openExample(id) {
+  const resp = await fetch("/api/examples/" + encodeURIComponent(id));
+  if (!resp.ok) throw new Error(`no example ${id}`);
+  const doc = await resp.json();
+  if (!docEmpty(state)) newTab();
+  loadDocument(doc);
+  tabs[activeTab].title = doc.title || "";
+  renderTabStrip();
+  autosave();
+  // The full write-up already lives in the on-schematic notes textbox, so
+  // don't also echo the one-line description into the bottom hint bar (ALE-43).
+  return doc;
 }
 
 // ---------------------------------------------------------------------------
@@ -4461,7 +4445,6 @@ async function boot() {
   CAT = await (await fetch("/api/components")).json();
   ensureSymbols();
   buildPalette();
-  await loadExamples();
   $("sel-analysis").dispatchEvent(new Event("change"));
 
   let loaded = false;

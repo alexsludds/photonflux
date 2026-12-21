@@ -508,10 +508,9 @@ table.ami-adapt tr.moved td { color: var(--accent); }
 #toolbar { flex-wrap: nowrap; }
 #run-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 220px; }
 #toolbar > * { flex-shrink: 0; white-space: nowrap; }
-/* on a narrow window the example picker and status give way first, so Run
-   (and Stop) always stay on screen */
+/* on a narrow window the status gives way first, so Run (and Stop) always
+   stay on screen */
 #toolbar > .tb-spacer, #toolbar > #run-status { flex-shrink: 1; }
-#toolbar > #sel-example { flex: 0 1 220px; min-width: 92px; max-width: 220px; }
 #toolbar > label + label { margin-left: 8px; }
 #glob-baud { width: 72px; }
 @media (max-width: 1100px) {

@@ -61,6 +61,30 @@ def test_adc_before_equalization():
     assert linkpost.link_report(result, meta, cfg, [])["snr_db"] == report["snr_db"]
 
 
+def test_timing_on_the_equalized_eye():
+    # A slow one-pole channel: the raw eye is widest at the end of each symbol.
+    pattern = {"mode": "pam4", "order": 9, "seed": 1, "ui": 1e-10}
+    drive = np.repeat(wavesrc._symbols(pattern, 1024), 16)
+    wave, state = np.empty(drive.size), 0.0
+    for i, x in enumerate(drive):
+        state += (x - state) * (1 - np.exp(-1 / 40))
+        wave[i] = state
+    result = {"x": np.arange(wave.size) * pattern["ui"] / 16,
+              "traces": [{"name": "out", "unit": "V", "values": wave}]}
+
+    def report(timing):
+        adc = dict(n_bits=12, vfs=0, noise_rms=5e-3, jitter_rms=0, eq_timing=timing)
+        return linkpost.link_report(result, {"patterns": {"P": pattern}},
+                                    {"probe": "out", "ffe_taps": 3, "dfe_taps": 1, "adc": adc}, [])
+
+    raw, timed = report(0), report(1)
+    assert timed["snr_db"] >= raw["snr_db"]
+    assert timed["bathtub"] == raw["bathtub"]       # still drawn about the received eye
+    # y_k = p y_(k-1) + (1 - p) x_k, so two taps undo the channel at a symbol's end
+    p, main = np.exp(-16 / 40), max(timed["ffe_taps"], key=abs)
+    assert main == pytest.approx(1 / (1 - p), rel=0.05)
+
+
 @pytest.mark.parametrize("bits", [0, 6.5, 17])
 def test_adc_resolution_limits(bits):
     cfg = dict(n_bits=bits, vfs=1, noise_rms=0, jitter_rms=0)

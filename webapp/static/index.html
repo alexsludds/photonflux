@@ -9,6 +9,11 @@
 <link rel="stylesheet" href="/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/learn.css">
+<link rel="stylesheet" href="/experiments.css">
+<link rel="stylesheet" href="/lab.css">
+<link rel="stylesheet" href="/lab-stage.css">
+<link rel="stylesheet" href="/instrument.css">
+<link rel="stylesheet" href="/robust.css">
 </head>
 <body>
 <header id="toolbar">
@@ -47,6 +52,18 @@
   <span id="run-progress-label" hidden></span>
   <span id="run-status"></span>
 </header>
+<div id="experiment-bar">
+  <button id="pin-run">Pin baseline</button>
+  <button id="compare-run">Compare</button>
+  <button id="history-run">History</button>
+  <button id="share-run">Share / SVG</button>
+  <span id="run-source" role="status"></span>
+  <span id="run-estimate"></span>
+</div>
+<dialog id="experiments" aria-labelledby="exp-heading">
+  <header><h2 id="exp-heading"></h2><button id="exp-close">Close</button></header>
+  <div id="exp-content"></div>
+</dialog>
 
 <div id="tabbar">
   <div id="tabs"></div>
@@ -85,6 +102,7 @@
   <aside id="library" class="sp-pane" data-pane="library" hidden>
     <input id="library-search" type="text" placeholder="Search testbenches&hellip;"
       autocomplete="off" spellcheck="false">
+    <div id="lab-list"></div>
     <div id="library-items"></div>
   </aside>
   </div>
@@ -199,6 +217,7 @@
       <h3 class="rp-h"><span class="rp-num">1</span>Analysis</h3>
       <select id="sel-analysis">
       <option value="transient">Transient</option>
+      <option value="long">Long pattern (1M symbols)</option>
       <option value="dc">DC operating point</option>
       <option value="ac">AC (S-parameters)</option>
       <option value="noise">Noise (small-signal)</option>
@@ -221,6 +240,10 @@
         noise <input id="an-nz-seeds" type="text" value="" size="2"
           placeholder="off"> seeds</label>
       <label>bw <input id="an-nz-bw" type="text" value="50G" size="4"> Hz</label>
+    </span>
+    <span class="an-group" data-mode="long" hidden
+          title="Steps self-heating ring modulators over up to 2M symbols without the circuit solver. Each ring needs its own CW laser at pin and a pattern source at vp. Plots the settled optical levels and temperature against time; the Eye tab folds every symbol.">
+      <label>symbols <input id="an-lp-symbols" type="text" value="1M" size="6"></label>
     </span>
     <span class="an-group" data-mode="noise" hidden
           title="Output-referred voltage noise density at the chosen probe: resistor and SKY130 channel thermal noise, TIA in_noise and diode shot noise. Choose an electrical output.">
@@ -436,6 +459,13 @@
 <script src="/vendor/katex/katex.min.js"></script>
 <script src="/vendor/katex/contrib-auto-render.min.js"></script>
 <script src="/symbols.js"></script>
+<script src="/experiments.js"></script>
+<script src="/lab-stage.js"></script>
+<script src="/ring-lab.js"></script>
+<script src="/eq-lab.js"></script>
+<script src="/lab.js"></script>
+<script src="/instrument.js"></script>
+<script src="/robust.js"></script>
 <script src="/app.js"></script>
 <script src="/flow.js"></script>
 <script src="/learn.js"></script>

@@ -209,21 +209,42 @@ def _ls_equalize(y: np.ndarray, a: np.ndarray, n_ffe: int, n_dfe: int,
     if n_ffe <= 0:
         return y, np.array([1.0]), np.zeros(0)
     pre = n_ffe // 2
-    rows = []
-    tgts = []
-    for k in range(skip + n_ffe + n_dfe, n):
-        row = [y[k - i + pre] if 0 <= k - i + pre < n else 0.0
-               for i in range(n_ffe)]
-        row += [a[k - 1 - j] for j in range(n_dfe)]
-        rows.append(row)
-        tgts.append(a[k])
-    A = np.asarray(rows)
-    b = np.asarray(tgts)
-    w, *_ = np.linalg.lstsq(A, b, rcond=None)
-    eq = A @ w
+    # stop where the pre-cursor taps would read past the record
+    k = np.arange(skip + n_ffe + n_dfe, n - pre)
+    A = np.concatenate([y[k[:, None] + pre - np.arange(n_ffe)],
+                        a[k[:, None] - 1 - np.arange(n_dfe)]], axis=1)
+    b = a[k]
+    # fit about the means: without an offset term, a signal that is not centred
+    # like the 0..1 targets makes the taps, above all the DFE's, supply it
+    w, *_ = np.linalg.lstsq(A - A.mean(axis=0), b - b.mean(), rcond=None)
+    eq = (A - A.mean(axis=0)) @ w + b.mean()
     ffe, dfe = w[:n_ffe], w[n_ffe:]
     # rebuild the full-length equalized stream (aligned with `a[start:]`)
     return eq, ffe, dfe
+
+
+def _time_on_equalized(samples: np.ndarray, tx: np.ndarray, osr: int,
+                       phase: int, lag: int, skip: int, n_ffe: int,
+                       n_dfe: int, ui: float, adc: dict) -> tuple[int, int]:
+    """(phase, lag) with the best slicer SNR after a least-squares equalizer.
+
+    Searches half a UI around the received eye's centre, for each number of
+    FFE pre-cursor taps from 0 to n_ffe // 2. A negative lag means that the
+    FFE's middle tap reads a later symbol than its main one."""
+    nlv, centre = len(np.unique(tx)), lag * osr + phase
+    best = (-np.inf, phase, lag)
+    for at in range(centre - n_ffe // 2 * osr - osr // 2, centre + osr // 2 + 1):
+        lag_i, phase_i = divmod(at, osr)
+        y, _ = _adc(samples, phase_i, osr, len(samples) // osr, ui, adc, 0)
+        eq, _, _ = _ls_equalize(_from_lag(y, lag_i), tx, n_ffe, n_dfe, skip)
+        a = tx[skip + n_ffe + n_dfe:][:len(eq)]
+        best = max(best, (_slicer_snr_db(eq, a, nlv), phase_i, lag_i))
+    return best[1:]
+
+
+def _from_lag(y: np.ndarray, lag: int) -> np.ndarray:
+    """RX samples indexed by the TX symbol they carry."""
+    return y[lag:] if lag >= 0 else np.concatenate([np.full(-lag, y[0]), y])
 
 
 def _lms_equalize(y: np.ndarray, a: np.ndarray, n_ffe: int, n_dfe: int,
@@ -390,10 +411,10 @@ def link_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
     if pattern is None:
         log.append(f"link report: no PRBS instance {pat_inst!r}")
         return None
-    if pattern.get("sequence", "prbs") not in ("prbs", "prbs+oma"):
+    if pattern.get("sequence", "prbs") not in wavesrc.DATA_SEQUENCES:
         log.append(f"link report: skipped, {pattern['sequence']} is a level "
-                   "pattern, not data; set the PRBS source's sequence to prbs "
-                   "or prbs+oma for BER and TDECQ")
+                   "pattern, not data; set the PRBS source's sequence to prbs, "
+                   "prbs+oma or sspr for BER")
         return None
     probe = cfg.get("probe")
     # multi-seed noise runs produce a family "probe#k" sharing tr["probe"]
@@ -434,6 +455,10 @@ def link_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
         log.append("link report: Rx ADC skipped for a non-voltage probe")
         adc = None
     adc_info = None
+    eye_phase, eye_lag = phase, lag
+    if adc and eq_active and adc.get("eq_timing"):
+        phase, lag = _time_on_equalized(samples0, tx, osr, phase, lag, skip,
+                                        n_ffe, n_dfe, ui, adc)
     for i, tr in enumerate(trs):
         samples = samples0 if i == 0 else _uniform(t, tr["values"], ui, osr)[1]
         if adc:
@@ -441,8 +466,8 @@ def link_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
             adc_info = adc_info or info
         else:
             y = samples[phase::osr][:nsym_rec]
-        m = min(len(y) - lag, nsym_rec)
-        y_k = y[lag: lag + m]
+        y_k = _from_lag(y, lag)[:nsym_rec]
+        m = len(y_k)
         a_k = tx[:m]
         if eq_active:
             if mu > 0.0:
@@ -462,7 +487,7 @@ def link_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
     counted = _count_errors(eq, a_eq, nlv)
     qfit = _qfit(eq, a_eq, nlv)
     snr_db = _slicer_snr_db(eq, a_eq, nlv)
-    tub = _bathtub(samples0, tx, osr, phase, lag, skip, nlv)
+    tub = _bathtub(samples0, tx, osr, eye_phase, eye_lag, skip, nlv)
 
     if adc_info:
         log.append(

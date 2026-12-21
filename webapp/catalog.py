@@ -524,6 +524,47 @@ CATALOG: dict[str, dict] = {
             },
         },
     },
+    "ring_mod_thermal": {
+        "label": "Microring Modulator, Self-Heating",
+        "category": "Modulators",
+        "stiff": True,   # ps photon + us thermal scales: default to BDF2
+        "doc": "Depletion microring modulator (the ring_mod equations) heated by "
+               "the light it absorbs. The fraction heat_frac of the ring's loss "
+               "that is absorbed drives a one-pole thermal reservoir (rth_k_w, "
+               "tau_th_s), and the temperature rise red-shifts the resonance by "
+               "dl_dt_pm per kelvin. Absorption depends on the data, so both "
+               "optical levels wander with the data's average over about "
+               "tau_th. lambda_res_nm is the COLD resonance at 0 V. `temp` is "
+               "a monitor: probe it to read the temperature rise, 1 V = 1 K, "
+               "and leave it unloaded. Native JAX model: use the Long pattern "
+               "analysis for ~1M symbols in seconds. Not included: TPA and "
+               "free-carrier heating, photocurrent heating, and the slower "
+               "heating of the surrounding oxide.",
+        "ports": _ports("pin:o pout:o vp:e vn:e temp:e"),
+        "params": [
+            _p("lambda_nm", 1309.98, "nm", "Laser wavelength"),
+            _p("lambda_res_nm", 1310.0, "nm", "Cold resonance (0 V)"),
+            _p("radius_um", 7.5, "um", "Ring radius"),
+            _p("n_g", 4.0, "", "Group index"),
+            _p("loss_db_m", 7000.0, "dB/m", "Propagation loss"),
+            _p("kappa2", 0.10, "", "Power coupling k^2"),
+            _p("dl_dv_pm", 45.0, "pm/V", "Tuning slope"),
+            _p("cj_ff_um", 0.5, "fF/um", "Junction cap."),
+            _p("heat_frac", 0.7, "", "Absorbed fraction of loss"),
+            _p("rth_k_w", 4.0e3, "K/W", "Thermal resistance"),
+            _p("tau_th_s", 1.0e-7, "s", "Thermal time constant"),
+            _p("dl_dt_pm", 60.0, "pm/K", "Thermo-optic shift"),
+        ],
+        "expand": {
+            "instances": {
+                "ring": {"component": "_ring_mod_thermal", "settings": "ALL"},
+                # lets the monitor stay unwired
+                "tie": {"component": "resistor", "settings": {"R": 1e9}},
+            },
+            "connections": [("ring,temp", "tie,p1"), ("ring,vn", "tie,p2")],
+            "port_map": {p: f"ring,{p}" for p in ("pin", "pout", "vp", "vn", "temp")},
+        },
+    },
     # --- SOA + cavity building blocks (directed-wave VA models) ------------
     # These four carry DIRECTED waves: optical inputs are matched receivers
     # (they absorb the incoming wave, see _field_to_ri_matched), outputs are
@@ -1613,13 +1654,17 @@ CATALOG: dict[str, dict] = {
                "(peak-to-peak, centred on the signal mean; samples beyond it "
                "clip). vfs = 0 ranges the ADC on the second half of the record, "
                "like a converged AGC. The Rx FFE / DFE blocks then equalize "
-               "the quantized samples.",
+               "the quantized samples. The sampling point is the middle of the "
+               "received eye. A closed eye has no useful middle, so set "
+               "eq_timing = 1 to sample where the equalized eye is best, like "
+               "a clock recovery loop that runs after the equalizer.",
         "ports": _ports("inp:e out:e"),
         "params": [
             _p("n_bits", 6, "", "Resolution (bits)"),
             _p("vfs", 0.0, "V", "Full scale p-p (0 = auto)"),
             _p("noise_rms", 0.0, "V", "Input noise (rms)"),
             _p("jitter_rms", 0.0, "s", "Aperture jitter (rms)"),
+            _p("eq_timing", 0, "", "Time on equalized eye (0/1)"),
         ],
         "eq": "adc",
     },
@@ -1711,7 +1756,9 @@ CATALOG: dict[str, dict] = {
                "zeros) over the PRBS every 512 UI, so OMA_outer (TDECQ) "
                "and OMA_8180 (TDEC) are measurable on short records; "
                "square alternates top/bottom runs of run_ui symbols; "
-               "staircase steps PAM4 through 0,1,2,3,2,1 (RLM). "
+               "staircase steps PAM4 through 0,1,2,3,2,1 (RLM); sspr is the "
+               "OIF Short Stress Pattern Random (NRZ, 32,762 bits), at least "
+               "as hard on baseline wander as 10,000 years of random bits. "
                "mode=pulse emits one isolated, "
                "jitter-free UI for pulse-response runs. For coherent QAM drive use the QAM Source. "
                "The unit interval is set globally by the top-bar baud rate "
@@ -1724,7 +1771,7 @@ CATALOG: dict[str, dict] = {
             _p("mode", "nrz", "", "Mode", rebuild=True, kind="enum",
                choices=["nrz", "pam4", "pulse"]),
             _p("sequence", "prbs", "", "Sequence", rebuild=True, kind="enum",
-               choices=["prbs", "prbs+oma", "square", "staircase"]),
+               choices=["prbs", "prbs+oma", "square", "staircase", "sspr"]),
             _p("order", 7, "", "PRBS order", rebuild=True, kind="enum",
                choices=[7, 9, 11, 13, 15, 23, 31]),
             _p("run_ui", 8, "UI", "Run length (square / staircase / OMA)",
@@ -2579,6 +2626,43 @@ def _field_to_ri_matched():
         }, {}
 
     return FieldToRIMatched
+
+
+def _ring_mod_thermal():
+    """Self-heating depletion ring on the complex field: the CMT mode A =
+    kappa*a [sqrt(W)] and the temperature rise dT, equations in longrun.py."""
+    import jax.numpy as jnp
+    from circulax.components.base_component import Signals, States, component
+
+    from longrun import ring_detuning, ring_rates
+
+    @component(ports=("pin", "pout", "vp", "vn", "temp"),
+               states=("a", "dt", "i_out", "i_temp"))
+    def RingModThermal(
+        signals: Signals, s: States,
+        lambda_nm: float = 1309.98, lambda_res_nm: float = 1310.0,
+        radius_um: float = 7.5, n_g: float = 4.0, loss_db_m: float = 7000.0,
+        kappa2: float = 0.10, dl_dv_pm: float = 45.0, cj_ff_um: float = 0.5,
+        heat_frac: float = 0.7, rth_k_w: float = 4.0e3,
+        tau_th_s: float = 1.0e-7, dl_dt_pm: float = 60.0,
+    ) -> tuple[dict, dict]:
+        inv_i, inv_e = ring_rates(radius_um, n_g, loss_db_m, kappa2)
+        tau = 1.0 / (inv_i + inv_e)
+        delta = ring_detuning(lambda_nm, lambda_res_nm,
+                              dl_dv_pm * (signals.vp - signals.vn).real
+                              + dl_dt_pm * s.dt.real)
+        heat = rth_k_w * heat_frac * inv_i / inv_e * jnp.abs(s.a) ** 2
+        q_j = cj_ff_um * 1e-15 * 2 * jnp.pi * radius_um * (signals.vp - signals.vn)
+        return {
+            "pin": signals.pin,                       # matched, no reflection
+            "pout": s.i_out, "temp": s.i_temp, "vp": 0.0, "vn": 0.0,
+            "i_out": signals.pout - (signals.pin + 1j * s.a),
+            "i_temp": signals.temp - s.dt,
+            "a": (1 + 1j * tau * delta) * s.a - 2j * tau * inv_e * signals.pin,
+            "dt": s.dt - heat,
+        }, {"a": tau * s.a, "dt": tau_th_s * s.dt, "vp": q_j, "vn": -q_j}
+
+    return RingModThermal
 
 
 def _grating_r():
@@ -3546,6 +3630,7 @@ def _builtin_factories() -> dict[str, Any]:
         "apd": _apd,
         "iq_modulator": _iq_modulator,
         "coherent_rx": _coherent_rx,
+        "_ring_mod_thermal": _ring_mod_thermal,
         "_f2ri_m": _field_to_ri_matched,
         "_ri2f": cx.ri_to_field,
         "_ring_va": va("ring_mod"),

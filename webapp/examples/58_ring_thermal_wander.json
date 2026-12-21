@@ -1,0 +1,210 @@
+{
+  "title": "Ring modulator DC wander from self-heating",
+  "group": "Lasers & modulators",
+  "description": "1M symbols of SSPR at 53 GBd: the data changes how much light a ring absorbs, so its resonance and both optical levels wander, which costs 0.6 dB of TDEC against a heat-free twin",
+  "schematic": {
+    "notes": [
+      {
+        "x": 280,
+        "y": -70,
+        "title": "Self-heating DC wander \u2014 what this testbench does",
+        "lines": [
+          "Two ring modulators get the same 1M symbols of SSPR at 53.125",
+          "GBd NRZ (18.8 us) and 6 mW of light. HOT is warmed by what it",
+          "absorbs. COLD is the same ring with heating off, tuned to where",
+          "HOT settles, so the wander is the only difference.",
+          "A 0 sits nearer resonance and absorbs more than a 1, so dT",
+          "follows the pattern's mix of 1s and 0s over tau_th (100 ns), and",
+          "the resonance follows dT at 60 pm/K. Probe dT: 1 V = 1 K.",
+          "Waveforms: HOT's settled 1 and 0 levels keep wandering, by 16%",
+          "and 20% of the eye. COLD's are flat.",
+          "Eye: every symbol, both rings on one scale, with TDEC. HOT reads",
+          "about 1.8 dB, COLD 1.2 dB. At skip 0% HOT has no TDEC: the idle",
+          "line heats it 0.5 K more, so a 0 starts above the threshold.",
+          "Try: PAT1.sequence = prbs (PRBS7) and HOT matches COLD. It nearly",
+          "does at HOT.tau_th_s = 1e-6, skip 40%: too slow to follow SSPR."
+        ]
+      }
+    ],
+    "instances": {
+      "PAT1": {
+        "type": "prbs",
+        "x": 180,
+        "y": 100,
+        "rot": 0,
+        "settings": {
+          "mode": "nrz",
+          "sequence": "sspr",
+          "v0": 0.0,
+          "v1": 2.0,
+          "tr": 1.13e-11
+        }
+      },
+      "GNDP": {
+        "type": "ground",
+        "x": 180,
+        "y": 204,
+        "rot": 0,
+        "settings": {}
+      },
+      "LASH": {
+        "type": "cw_laser",
+        "x": 40,
+        "y": 300,
+        "rot": 0,
+        "settings": {
+          "power": 0.006,
+          "wavelength_nm": 1309.98
+        }
+      },
+      "GNDH": {
+        "type": "ground",
+        "x": 60,
+        "y": 384,
+        "rot": 0,
+        "settings": {}
+      },
+      "HOT": {
+        "type": "ring_mod_thermal",
+        "x": 320,
+        "y": 250,
+        "rot": 0,
+        "settings": {
+          "lambda_nm": 1309.98,
+          "lambda_res_nm": 1309.37,
+          "heat_frac": 0.7,
+          "rth_k_w": 4000.0,
+          "tau_th_s": 1e-07
+        }
+      },
+      "GNDA": {
+        "type": "ground",
+        "x": 480,
+        "y": 250,
+        "rot": 0,
+        "settings": {}
+      },
+      "TH": {
+        "type": "opt_term",
+        "x": 560,
+        "y": 300,
+        "rot": 0,
+        "settings": {}
+      },
+      "LASC": {
+        "type": "cw_laser",
+        "x": 40,
+        "y": 520,
+        "rot": 0,
+        "settings": {
+          "power": 0.006,
+          "wavelength_nm": 1309.98
+        }
+      },
+      "GNDC": {
+        "type": "ground",
+        "x": 60,
+        "y": 604,
+        "rot": 0,
+        "settings": {}
+      },
+      "COLD": {
+        "type": "ring_mod_thermal",
+        "x": 320,
+        "y": 470,
+        "rot": 0,
+        "settings": {
+          "lambda_nm": 1309.98,
+          "lambda_res_nm": 1310.026,
+          "heat_frac": 0.0,
+          "rth_k_w": 4000.0,
+          "tau_th_s": 1e-07
+        }
+      },
+      "GNDB": {
+        "type": "ground",
+        "x": 480,
+        "y": 470,
+        "rot": 0,
+        "settings": {}
+      },
+      "TC": {
+        "type": "opt_term",
+        "x": 560,
+        "y": 520,
+        "rot": 0,
+        "settings": {}
+      }
+    },
+    "wires": [
+      {
+        "from": "LASH,p1",
+        "to": "HOT,pin"
+      },
+      {
+        "from": "LASH,p2",
+        "to": "GNDH,p1"
+      },
+      {
+        "from": "HOT,pout",
+        "to": "TH,p1"
+      },
+      {
+        "from": "LASC,p1",
+        "to": "COLD,pin"
+      },
+      {
+        "from": "LASC,p2",
+        "to": "GNDC,p1"
+      },
+      {
+        "from": "COLD,pout",
+        "to": "TC,p1"
+      },
+      {
+        "from": "PAT1,p1",
+        "to": "HOT,vp"
+      },
+      {
+        "from": "PAT1,p1",
+        "to": "COLD,vp"
+      },
+      {
+        "from": "PAT1,p2",
+        "to": "GNDP,p1"
+      },
+      {
+        "from": "HOT,vn",
+        "to": "GNDA,p1"
+      },
+      {
+        "from": "COLD,vn",
+        "to": "GNDB,p1"
+      }
+    ],
+    "probes": [
+      {
+        "name": "p_hot",
+        "at": "HOT,pout",
+        "color": "#e6862c"
+      },
+      {
+        "name": "p_cold",
+        "at": "COLD,pout",
+        "color": "#6ecbf5"
+      },
+      {
+        "name": "dT",
+        "at": "HOT,temp",
+        "color": "#f87171"
+      }
+    ],
+    "globals": {
+      "baud": 53125000000.0
+    }
+  },
+  "analysis": {
+    "mode": "long",
+    "symbols": 1000000
+  }
+}

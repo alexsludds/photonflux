@@ -54,7 +54,27 @@ def prbs_bits(order: int, n: int, seed: int = 1) -> np.ndarray:
     return out
 
 
-SEQUENCES = ("prbs", "prbs+oma", "square", "staircase")
+def sspr_bits() -> np.ndarray:
+    """One period of the Short Stress Pattern Random, OIF-CEI-03.1 2.D.2.
+
+    Four blocks, then their inverse: PRBS28 from seed 0x0080080 (5437 bits); a
+    1 and 72 zeros; PRBS28 from all ones (5437 bits); and block 1 without its
+    last 3 bits, differentially encoded so that a 0 toggles the output.
+    """
+    def prbs28(seed: int) -> list[int]:
+        b = [seed >> i & 1 for i in range(27, -1, -1)]
+        for i in range(28, 5437):
+            b.append(b[i - 25] ^ b[i - 28])
+        return b
+
+    first = prbs28(0x0080080)
+    toggled = np.cumsum(1 - np.array(first[:-3])) % 2
+    half = np.concatenate([first, [1], np.zeros(72, int), prbs28(0xFFFFFFF), toggled])
+    return np.concatenate([half, 1 - half]).astype(np.int8)
+
+
+SEQUENCES = ("prbs", "prbs+oma", "square", "staircase", "sspr")
+DATA_SEQUENCES = ("prbs", "prbs+oma", "sspr")   # pseudo-random: BER can be counted
 # "prbs+oma" runs: the first block sits past the settling a flow and stateye
 # drop, then one every 512 symbols. Denser blocks skew TDECQ: their
 # full-swing edges after a settled level are worst-case ISI that fills the
@@ -81,6 +101,7 @@ def _symbols(settings: dict, nsym: int) -> np.ndarray:
       extinction ratio, settled levels).
     - ``staircase``: PAM4 0,1,2,3,2,1,... runs (level linearity, RLM);
       NRZ falls back to ``square``.
+    - ``sspr``: the OIF Short Stress Pattern Random, repeated (NRZ only).
     """
     mode = str(settings.get("mode", "nrz"))
     order = int(settings.get("order", 7))
@@ -97,6 +118,10 @@ def _symbols(settings: dict, nsym: int) -> np.ndarray:
         f[min(4, nsym - 1)] = 1.0        # one-UI pulse after a short runway
         return f
     pam4 = mode == "pam4"
+    if seq == "sspr":
+        if pam4:
+            raise ValueError("the sspr sequence is NRZ; set mode to nrz")
+        return np.resize(sspr_bits(), nsym).astype(float)
     k = np.arange(nsym) // run
     if seq == "square" or (seq == "staircase" and not pam4):
         return (k % 2 == 0).astype(float)

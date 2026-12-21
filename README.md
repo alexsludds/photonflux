@@ -141,8 +141,8 @@ electrical**), edit parameters, attach probes, and simulate — solved by circul
 in-process and plotted live (optical probes as `|E|²` power, electrical as
 volts).
 
-- **Six analyses:** Transient, DC operating point, AC (S-parameters), Noise
-  (small-signal), Pulse / COM, and Optimize.
+- **Seven analyses:** Transient, Long pattern (1M symbols), DC operating point,
+  AC (S-parameters), Noise (small-signal), Pulse / COM, and Optimize.
 - **Testbench flows:** chain analyses into one pre-configured run — find a
   resonance, run a PAM4 eye at a detuning, optimize under constraints, then
   evaluate the best design over a full PRBS period against a spec (relOMA,
@@ -161,7 +161,12 @@ volts).
   electrical or optical; the Link tab reports counted BER from the model's
   own recovered clock, the statistical eye, bathtubs and the adaptation
   trace (examples 50–54, [IBIS-AMI](#ibis-ami-serdes-models--examplesibis_ami)).
-- **44 example circuits**, grouped: photonic links, lasers/modulators (SOA
+- **[Learn and Library](webapp/README.md#learn-library-and-writing-lessons)** provide
+  interactive lessons, a lesson editor, and searchable reference testbenches.
+  Open **Library → Guided experiments** to drive a ring at 53 GBd with SKY130
+  or reopen a PAM4 electrical eye with equalization. [Compare runs, inspect
+  the schematic and study yield](webapp/README.md#experiments).
+- **Example circuits**, grouped: photonic links, lasers/modulators (SOA
   Fabry-Perot laser, Vernier tunable ring laser, TPA/FCA-limited high-Q ring,
   χ(3) four-wave mixing in a waveguide and resonantly enhanced inside a Kerr
   ring — all from the nonlinear VA models), SKY130 device studies, channels +

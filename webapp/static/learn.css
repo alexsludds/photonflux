@@ -49,7 +49,12 @@ body.present #sidepanel { width: min(46vw, 760px); }
   display: flex; justify-content: space-between; margin: 12px 2px 5px;
   font-size: 10.5px; text-transform: uppercase; letter-spacing: .6px; color: var(--text-dim);
 }
-.lib-n { opacity: .6; }
+.lib-n { margin-left: auto; opacity: .6; }
+.lib-sec > summary { cursor: pointer; list-style: none; }
+.lib-sec > summary::-webkit-details-marker { display: none; }
+.lib-sec > summary::after { content: "▸"; margin-left: 6px; font-size: 10px; transition: transform .15s; }
+.lib-sec[open] > summary::after { transform: rotate(90deg); }
+.lib-sec > summary:hover { color: var(--text); }
 .lib-card {
   display: block; width: 100%; text-align: left; margin-bottom: 5px; padding: 7px 9px;
   background: var(--panel2); color: var(--text); border: 1px solid var(--border);

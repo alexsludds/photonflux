@@ -1,0 +1,33 @@
+#robust {
+  width: min(760px, 96vw); max-height: 90vh; padding: 20px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: 0 20px 80px #0008;
+}
+#robust::backdrop { background: #090915ab; }
+#robust header, #robust fieldset:not([hidden]), #rb-knobs > div, #rb-goals > div {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+#robust header { justify-content: space-between; font-size: 16px; }
+#robust fieldset { padding: 0; margin: 0; border: none; min-width: 0; }
+#robust p { line-height: 1.5; color: var(--text-dim); }
+#robust button, #robust select, #robust input {
+  padding: 6px 9px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--bg); color: var(--text); font: inherit; font-size: 13px;
+}
+#robust button, #robust summary { cursor: pointer; }
+#robust button:hover { border-color: var(--accent2); }
+#robust button:disabled { opacity: .5; cursor: wait; }
+#robust input { width: 104px; }
+#robust select { max-width: min(310px, 80vw); }
+#rb-knobs, #rb-goals { width: 100%; }
+#rb-knobs > div, #rb-goals > div { margin-bottom: 8px; }
+#rb-knobs > div > span { font-variant-numeric: tabular-nums; }
+#rb-knobs label { margin-left: auto; }
+#robust #rb-run, #robust #rb-nominal { background: var(--accent); color: white; }
+#rb-status { display: block; color: var(--optical); margin-top: 12px; }
+#rb-results { overflow: auto; }
+#rb-results button { margin-right: 8px; }
+#rb-results canvas { background: var(--bg); width: 100%; border-radius: 6px; }
+#rb-results th, #rb-results td { text-align: right; padding: 5px; border-bottom: 1px solid var(--border); }
+#rb-results th:first-child, #rb-results td:first-child { text-align: left; }
+#rb-results table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

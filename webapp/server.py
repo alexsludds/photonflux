@@ -216,6 +216,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        # A shared experiment link carries someone else's schematic and results:
+        # run no inline script or handler, whatever markup reaches the page.
+        # (eval is for the lessons' formulas.)
+        self.send_header("Content-Security-Policy",
+                         "script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -233,6 +238,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
+        if path == "/api/manifest":
+            from importlib import metadata
+            import hashlib
+            import catalog
+
+            versions = {}
+            for name in ("photonflux", "circulax", "bosdi", "jax", "diffrax", "stateye", "pyibis-ami"):
+                try:
+                    versions[name] = metadata.version(name)
+                except metadata.PackageNotFoundError:
+                    continue
+            models = {}
+            for key in CATALOG:
+                src = catalog.veriloga_source(key)
+                if src:
+                    models[key] = hashlib.sha256(src[1].encode()).hexdigest()
+            self._json({"packages": versions, "model_sha256": models})
+            return
         if path == "/api/components":
             self._json(CATALOG)
             return

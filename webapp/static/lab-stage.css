@@ -103,6 +103,18 @@
 #eq-lab .g-ffe::before { background:var(--eq-ffe); } #eq-lab .g-total::before { background:#fff; }
 .eq-nofilter { margin-left:14px; }
 
+/* ring locking lab */
+#lock-lab .rl-eyes { grid-template-columns:1fr 1fr; }
+#lock-lab .rl-plots { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#lock-lab .ll-sweeping .rl-plots { grid-template-columns:1fr 1fr; }
+#lock-lab .ll-sweeping svg { max-height:none; }
+.ll-now { stroke:#fff; } .ll-light { stroke:var(--optical); } .ll-heat { stroke:var(--err); } .ll-cool { stroke:var(--electrical); }
+#lock-lab .rl-plots .ll-best { stroke:var(--ok); stroke-width:1.5; stroke-dasharray:3 4; }
+#lock-lab .rl-plots .ll-event { stroke:var(--border); stroke-width:1; }
+#lock-lab circle.ll-worst { fill:var(--err); }
+#lock-lab .k-laser::before { background:var(--optical); } #lock-lab .k-best::before { background:var(--ok); }
+#lock-lab .k-cool::before { background:var(--electrical); } #lock-lab .k-heat::before { background:var(--err); }
+
 @media (max-width: 900px) {
   .lab-stage h2 { flex:1; }
   .lab-stage nav { order:1; }
@@ -112,6 +124,6 @@
   .rl-stage { display:block; overflow:visible; }
   .rl-stage > * { margin-bottom:18px; }
   .rl-stats { grid-template-columns:1fr 1fr; }
-  .rl-eyes, #eq-lab .rl-eyes, .rl-plots { grid-template-columns:minmax(0,1fr); }
+  .rl-eyes, #eq-lab .rl-eyes, #lock-lab .rl-eyes, .rl-plots, #lock-lab .rl-plots, #lock-lab .ll-sweeping .rl-plots { grid-template-columns:minmax(0,1fr); }
   .rl-eyes figure > div { flex:none; height:210px; }
 }

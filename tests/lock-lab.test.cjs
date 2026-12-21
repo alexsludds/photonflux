@@ -65,6 +65,25 @@ test("the controllers rank the same whatever the noise", () => {
   }
 });
 
+test("the last chapter's hints always help, and reach the spec", () => {
+  const start = { ...chapters[5].start, mode: "both" }, miss = r => Math.max(0, .74 - r.worst) + Math.max(0, .95 - r.end);
+  const step = { "more gain": ["gain", 1], "less gain": ["gain", -1], "a bigger wiggle": ["dither", 1], "a smaller wiggle": ["dither", -1] };
+  const values = { gain: get("LL_GAINS"), dither: get("LL_WIGGLES") };
+  let reached = 0, all = 0;
+  for (const mode of ["level", "dither", "both"]) for (const gain of values.gain) for (const dither of values.dither) {
+    let o = { ...start, mode, gain, dither }, hint;
+    while (!get("llPasses")(run(o)) && (hint = ctx.llHint(run(o)))) {
+      const [knob, by] = step[hint], next = { ...o, [knob]: values[knob][values[knob].indexOf(o[knob]) + by] };
+      assert.ok(miss(run(next)) < miss(run(o)));
+      o = next;
+    }
+    if (mode !== "both") { assert.ok(!get("llPasses")(run(o))); continue; }
+    all++;
+    if (get("llPasses")(run(o))) reached++;
+  }
+  assert.ok(reached / all > .7, `${reached} of ${all}`);
+});
+
 test("the fixed target settles off the best eye once the laser dims", () => {
   for (const gain of [.05, .2, 1]) assert.ok(Math.abs(run({ ...chapters[3].start, gain }).end - .75) < .02);
 });

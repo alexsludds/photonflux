@@ -89,7 +89,7 @@ def check(server, shots=None):
 
         # the ring opens as an ordinary circuit and settles where the lab left it
         want = page.evaluate("""() => { const r = llRun({ ...LL_CHAPTERS[5].start, mode: "both", gain: 1, dither: .05 });
-            return llSelf(llOptics, r.pm[r.endAt], r.options.mw * (1 - r.options.dim)); }""")
+            return llSelf(llOptics, r.pm.at(-1), r.options.mw * (1 - r.options.dim)); }""")
         box.locator(".rl-edit").click()
         expect(box).to_be_hidden()
         page.wait_for_selector("#run-status:text('done')", timeout=600000)

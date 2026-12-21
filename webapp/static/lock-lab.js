@@ -206,9 +206,9 @@ function llRun(values) {
   r.endAt = llMin(r.eye, Math.round(r.bins * .95));
   r.worst = r.eye[r.worstAt];
   r.end = r.eye[r.endAt];
-  // the biggest leap of the resonance while the heater warms in a sweep
+  // the biggest leap of the resonance while the heater warms in a sweep, which can straddle two bins
   r.leap = 0;
-  if (values.mode === "sweep") for (let i = r.bins / 2 + 1; i < r.bins; i++) r.leap = Math.max(r.leap, r.pm[i] - r.pm[i - 1]);
+  if (values.mode === "sweep") for (let i = r.bins / 2 + 2; i < r.bins; i++) r.leap = Math.max(r.leap, r.pm[i] - r.pm[i - 2]);
   llRuns.set(key, r);
   return r;
 }
@@ -216,7 +216,22 @@ function llRun(values) {
 const LL_OFF = { mw: 3, mode: "fixed", gain: .2, dither: .1, cold: false, drift: 0, dim: 0, neighbour: 0 };
 const LL_ALL = { cold: true, drift: 5, dim: .3, neighbour: 2 };
 const LL_SPEC = { worst: .74, end: .95 };
+const LL_GAINS = [.01, .02, .05, .1, .2, .5, 1, 2, 5, 10], LL_WIGGLES = [.02, .05, .1, .2, .4, .8];
 const llPasses = r => r.worst >= LL_SPEC.worst && r.end >= LL_SPEC.end;
+
+// Advice for the last chapter: try the settings next door and name the one that
+// comes closest to the spec, if any beats this one.
+function llHint({ options: o }) {
+  const short = v => { const r = llRun(v); return Math.max(0, LL_SPEC.worst - r.worst) + Math.max(0, LL_SPEC.end - r.end); };
+  const near = [["more gain", "gain", LL_GAINS, 1], ["less gain", "gain", LL_GAINS, -1],
+    ["a bigger wiggle", "dither", LL_WIGGLES, 1], ["a smaller wiggle", "dither", LL_WIGGLES, -1]]
+    .filter(([, knob]) => knob === "gain" || o.mode !== "level")
+    .map(([name, knob, values, by]) => [name, knob, values[values.indexOf(o[knob]) + by]])
+    .filter(([, , value]) => value !== undefined)
+    .map(([name, knob, value]) => [name, short({ ...o, [knob]: value })]);
+  const [name, miss] = near.reduce((a, b) => b[1] < a[1] ? b : a);
+  return miss < short(o) - .005 ? name : null;
+}
 
 const LL_CHAPTERS = [
   {
@@ -266,7 +281,8 @@ const LL_CHAPTERS = [
       ["The gain is too low", () => `Try it. More gain gets it to the same wrong place sooner.`],
       ["It is holding the wrong level", () => `Yes. Less light is now the right answer, but the controller still wants the old amount. It
         slides the ring away from the laser until enough light gets past. A stored target cannot tell a dimmer laser from a drifting ring.`, true],
-      ["The heater ran out of range", ({ now: r }) => `It has room to spare: ${r.heater.at(-1).toFixed(1)} of ${LL_SLOW.heater_max} mW.`],
+      ["The heater ran out of range", ({ now: r }) => r.end < .5 ? "Not until the gain got this high and threw the ring off. Turn it down and look again."
+        : `It has room to spare: ${r.heater.at(-1).toFixed(1)} of ${LL_SLOW.heater_max} mW.`],
     ],
     goal: s => [s.answered, ""],
   },
@@ -287,15 +303,17 @@ const LL_CHAPTERS = [
       2 K. The third controller does both jobs: a fast loop holds the light level while a slow wiggle keeps correcting which level to hold.`,
     ask: "Meet both targets.",
     spec: ({ now: r }) => [
-      [r.worst >= LL_SPEC.worst, `Never below ${labPct(LL_SPEC.worst)} once locked`, labPct(r.worst)],
+      [r.worst >= LL_SPEC.worst, `Never below ${labPct(LL_SPEC.worst)}, from ${LL_SETTLE * 1e3} ms after lock`, labPct(r.worst)],
       [r.end >= LL_SPEC.end, `At least ${labPct(LL_SPEC.end)} at the end`, labPct(r.end)],
     ],
     goal({ now: r }) {
-      if (llPasses(r)) return [true, `Held through all of it. ${r.options.mode === "both" ? "The fast loop catches the shocks and the slow one removes the error it leaves."
-        : "Not many settings of this controller manage that. Try the combined one."}`];
-      if (r.worst < .1) return [false, "It lost the ring. Try less gain, or a bigger wiggle."];
-      return [false, r.options.mode === "level" ? "Quick to recover, but it settles in the wrong place after the laser dims."
-        : r.options.mode === "dither" ? "It finds the right place, but too slowly for the shocks." : "Close. A small wiggle disturbs the eye least."];
+      if (llPasses(r)) return [true, "Held through all of it. The fast loop catches the shocks and the slow one removes the error it leaves."];
+      const hint = llHint(r);
+      if (hint) return [false, `Try ${hint}.`];
+      if (r.end < .5) return [false, "It lost the ring. Use far less gain."];
+      return [false, { level: "Settings next to this one do no better. This controller recovers quickly, but settles in the wrong place once the laser dims.",
+        dither: "Settings next to this one do no better. This controller finds the right place, but too slowly for the shocks.",
+        both: "Settings next to this one do no better. Try a different part of the range." }[r.options.mode]];
     },
   },
 ];
@@ -342,7 +360,7 @@ function llDrawSweep(svg, r) {
 // What the editor needs to put example 58's hot ring where this run ended: the
 // heater, the drift and the neighbour all fold into its cold resonance.
 function llDesign(r) {
-  const { mw, dim } = r.options, left = mw * (1 - dim), pm = r.pm[r.endAt];
+  const { mw, dim } = r.options, left = mw * (1 - dim), pm = r.pm.at(-1);
   return { mw: left, res_nm: LL_RING.lambda_nm + (pm - LL_RING.dl_dt_pm * llSelf(llOptics, pm, left)) / 1000 };
 }
 
@@ -358,7 +376,7 @@ function initLockLab(openInEditor) {
     const stat = (name, value, note) => `<div><dt>${name}</dt><dd>${value}</dd><dd class="was">${note}</dd></div>`;
     const off = r.pm.at(-1);
     q(".rl-stats").innerHTML =
-      stat("Worst eye", labPct(r.worst), o.cold ? "of the best possible, once locked" : "of the best possible") +
+      stat("Worst eye", labPct(r.worst), o.cold ? `of the best, from ${LL_SETTLE * 1e3} ms after lock` : "of the best possible") +
       stat("Eye at the end", labPct(r.end), "worst of the last 5%") +
       stat("Resonance", `${off < 0 ? "−" : "+"}${Math.abs(off).toFixed(0)} pm`, `from the laser at the end, best is +${llOptics.best}`) +
       stat("Heater", r.heater.at(-1).toFixed(1) + " mW", "at the end");
@@ -375,13 +393,12 @@ function initLockLab(openInEditor) {
     }
   }
 
-  const steps = [.01, .02, .05, .1, .2, .5, 1, 2, 5, 10];
   const knobs = {
     drift: { label: "Chip warms by", values: [0, 1, 2, 3, 4, 5, 6, 8, 10], show: v => `${v} K` },
     mw: { label: "Laser power", values: [.5, 1, 1.5, 2, 2.5, 3], show: v => `${v} mW` },
     mode: { label: "Controller", values: ["level", "dither", "both"], show: v => ({ level: "Hold the light", dither: "Chase the eye", both: "Both" })[v] },
-    gain: { label: "Gain", values: steps, show: v => `${v}` },
-    dither: { label: "Wiggle", values: [.02, .05, .1, .2, .4, .8], show: v => `±${v} mW` },
+    gain: { label: "Gain", values: LL_GAINS, show: v => `${v}` },
+    dither: { label: "Wiggle", values: LL_WIGGLES, show: v => `±${v} mW` },
   };
   return async () => {
     llOptics ||= llTable();

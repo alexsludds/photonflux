@@ -147,7 +147,7 @@ open lesson rewords its slides in place.
 
 ## SKY130 analog design examples
 
-Open the Examples menu with the SKY130 PDK configured. Example 55 explores
+Open the Library panel with the SKY130 PDK configured. Example 55 explores
 Miller compensation in a two-stage op amp. Example 56 uses a cross-coupled
 LC oscillator with MOS tuning capacitors.
 
@@ -631,7 +631,7 @@ strength in the other.
   the sky130 library (about a minute) — after that it's instant.
 * `Cmd+Z`/`Shift+Cmd+Z` undo/redo, `Del` delete, `Cmd+Enter` run,
   `Cmd+S`/Save downloads the circuit JSON, Load restores it. The schematic
-  autosaves to localStorage; the Examples menu has 34 ready-made circuits
+  autosaves to localStorage; the Library has ready-made circuits
   grouped by topic — photonic links, lasers & modulators, SKY130 device
   studies, channels & equalization, passive photonics, WDM & crosstalk, and
   standard analog (RLC, rectifier, CS amp, diff pair, Sallen-Key, envelope

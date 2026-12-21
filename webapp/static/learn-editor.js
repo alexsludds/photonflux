@@ -47,6 +47,7 @@ async function newLesson(title, source) {
   while (drafts[id] || L().INDEX.lessons?.[id]) id = `${doc.id}-${n++}`;
   doc.id = id;
   await openEditor(doc, { track: "My lessons", level: "intro", minutes: 10, summary: "" });
+  persist();
 }
 
 async function openEditor(doc, meta, { load = true } = {}) {
@@ -60,7 +61,6 @@ async function openEditor(doc, meta, { load = true } = {}) {
   ed = { lesson: doc, meta, sel: 0, tab: tabs[activeTab], base: base.schematic || base,
          pick: false, open: { text: true } };
   if (ed.tab && load) { ed.tab.title = `✎ ${doc.title}`; renderTabStrip(); }
-  persist();
   L().railShow("learn");
   L().renderLearn();
   render();
@@ -157,14 +157,7 @@ function renderEditor(pane) {
   <div class="le-scroll">
     ${sec("meta", "Lesson details", "", `
       <label class="le-f"><span>Title</span><input data-m="title" value="${esc(ed.lesson.title)}"></label>
-      <label class="le-f"><span>Summary</span><textarea data-m="summary" rows="2"
-        placeholder="One or two sentences for the lesson card">${esc(ed.meta.summary)}</textarea></label>
-      <div class="le-row3">
-        <label class="le-f"><span>Track</span><input data-m="track" list="le-tracks" value="${esc(ed.meta.track)}"></label>
-        <label class="le-f"><span>Level</span><select data-m="level">${["intro", "core", "advanced"].map((v) =>
-          `<option ${ed.meta.level === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>
-        <label class="le-f"><span>Minutes</span><input data-m="minutes" type="number" min="1" value="${esc(ed.meta.minutes)}"></label>
-      </div>
+      <label class="le-f"><span>Chapter</span><input data-m="track" list="le-tracks" value="${esc(ed.meta.track)}"></label>
       <datalist id="le-tracks">${tracks.map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
       <div class="le-hint">Testbench: <b>${esc(ed.lesson.example || "circuit saved in the lesson")}</b> &middot; file
         <code>${esc(ed.lesson.id)}.json</code></div>`)}
@@ -378,7 +371,7 @@ function wire(pane) {
   pane.querySelectorAll("[data-m]").forEach((inp) => inp.addEventListener("input", () => {
     const k = inp.dataset.m;
     if (k === "title") ed.lesson.title = inp.value;
-    else ed.meta[k] = k === "minutes" ? +inp.value : inp.value;
+    else ed.meta[k] = inp.value;
     persist();
   }));
   // slide text fields
@@ -688,12 +681,18 @@ function addPicture(file) {
 async function saveProject() {
   const lesson = ed.lesson;
   if (!lesson.title.trim()) { setHint("Give the lesson a title first.", true); return; }
+  const sent = JSON.stringify([lesson, ed.meta]);
   try {
     const r = await (await fetch("/api/tutorials", { method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ lesson, meta: ed.meta }) })).json();
     if (!r.ok) throw new Error(r.error);
     setHint(`Saved ${r.path} — commit it to ship the lesson.`);
+    // the file is now the truth: a leftover draft could later revert it
+    if (!ed || JSON.stringify([ed.lesson, ed.meta]) === sent) {
+      clearTimeout(persistTimer);
+      delete drafts[lesson.id]; saveDrafts();
+    }
     await L().reloadIndex();
     const s = el("learn").querySelector(".le-saved");
     if (s) s.textContent = "saved to project";
@@ -745,7 +744,7 @@ function wireCatalog(pane) {
   pane.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", async (ev) => {
     ev.stopPropagation();
     const id = b.dataset.edit;
-    if (drafts[id] && !confirm("You have an unsaved draft of this lesson. Open the draft? (Cancel opens the saved version)")) {
+    if (drafts[id] && !confirm("You have an unsaved draft of this lesson, which may be older than the saved version. Open the draft? (Cancel discards it and opens the saved version)")) {
       delete drafts[id]; saveDrafts();
     }
     if (drafts[id]) { openEditor(JSON.parse(JSON.stringify(drafts[id].lesson)), { ...drafts[id].meta }); return; }

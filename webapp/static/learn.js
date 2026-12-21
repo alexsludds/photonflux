@@ -190,7 +190,7 @@ function renderLearn() {
 
 async function startLesson(id) {
   const meta = INDEX.lessons[id];
-  if (!meta) return;
+  if (!meta || !canLeave()) return;
   let doc;
   try { doc = await (await fetch(`/tutorials/${encodeURIComponent(id)}.json`)).json(); }
   catch (e) { setHint(`could not load lesson: ${e}`, true); return; }
@@ -228,8 +228,15 @@ async function playLesson(doc, meta, opts = {}) {
   goSlide(Math.min(opts.startAt || 0, doc.slides.length - 1), { force: true });
 }
 
+// unsaved in-place edits: ask before dropping them, never mid-save
+function canLeave() {
+  if (lesson?.saving) return false;
+  return !lesson?.dirty || confirm("Leave without saving your edits to this lesson?");
+}
+window.addEventListener("beforeunload", (ev) => { if (lesson?.dirty) ev.preventDefault(); });
+
 function exitLesson() {
-  if (lesson?.dirty && !confirm("Leave without saving your edits to this lesson?")) return;
+  if (!canLeave()) return;
   const done = lesson?.onExit;
   if (lesson) lesson.pendingRun = false;
   lesson = null;
@@ -417,8 +424,8 @@ const canEditInPlace = () => canSave && !!lesson && !lesson.preview && !!INDEX.l
 
 function editHtml(sl) {
   const f = (path, val, { rows = 0, ph = "", cls = "" } = {}) => rows
-    ? `<textarea class="lx ${cls}" data-e="${path}" rows="${rows}" placeholder="${escapeHtml(ph)}">${escapeHtml(val || "")}</textarea>`
-    : `<input class="lx ${cls}" data-e="${path}" value="${escapeHtml(val || "")}" placeholder="${escapeHtml(ph)}">`;
+    ? `<textarea class="lx ${cls}" data-e="${escapeHtml(path)}" rows="${rows}" placeholder="${escapeHtml(ph)}">${escapeHtml(val || "")}</textarea>`
+    : `<input class="lx ${cls}" data-e="${escapeHtml(path)}" value="${escapeHtml(val || "")}" placeholder="${escapeHtml(ph)}">`;
   const focus = normFocus(sl.focus);
   const { doc, slide } = lesson;
   return `
@@ -475,6 +482,7 @@ function wireEdit(pane, sl) {
     inp.addEventListener("input", () => {
       setPath(sl, inp.dataset.e, inp.value);
       if (inp.tagName === "TEXTAREA") grow(inp);
+      if (inp.dataset.e.startsWith("focus.")) render();   // relabel the canvas callout
       if (!lesson.dirty) {
         lesson.dirty = true;
         const b = pane.querySelector(".ls-edit");
@@ -494,14 +502,18 @@ function wireEdit(pane, sl) {
 }
 
 async function toggleEdit() {
-  if (!lesson.editing) { lesson.editing = true; renderSlide(); return; }
+  if (lesson.saving) return;
   if (lesson.dirty && !(await saveLessonInPlace())) return;   // stay in edit mode on failure
-  lesson.editing = false;
+  lesson.editing = !lesson.editing;
   renderSlide();
 }
 
 async function saveLessonInPlace() {
   const m = INDEX.lessons[lesson.id] || {};
+  const pane = el("learn");
+  // freeze the panel (typing, paging, leaving) until the server answers
+  lesson.saving = true;
+  pane.inert = true;
   try {
     const r = await (await fetch("/api/tutorials", { method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -513,6 +525,7 @@ async function saveLessonInPlace() {
     loadIndexes();
     return true;
   } catch (e) { setHint(`Save failed: ${e.message || e}`, true); return false; }
+  finally { lesson.saving = false; pane.inert = false; }
 }
 
 function wireSlide(pane, sl) {
@@ -928,7 +941,7 @@ function md(src) {
 // ---------------------------------------------------------------------------
 // capture phase on window, ahead of app.js: Escape here must not also stop a run
 window.addEventListener("keydown", (ev) => {
-  if (!lesson || railPanel !== "learn") return;
+  if (!lesson || lesson.saving || railPanel !== "learn") return;
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" && document.activeElement.type !== "range") return;
   if (tag === "SELECT" || tag === "TEXTAREA") return;

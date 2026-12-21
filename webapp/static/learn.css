@@ -38,7 +38,7 @@ body.lesson-wide #sidepanel { width: 400px; }
 body.present #sidepanel { width: min(46vw, 760px); }
 
 /* ---------------- library ---------------- */
-#library-search, .learn-search {
+#library-search {
   margin: 8px 8px 4px; padding: 5px 8px; font: inherit; font-size: 12px;
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--border); border-radius: 4px; outline: none;
@@ -76,50 +76,11 @@ body.present #sidepanel { width: min(46vw, 760px); }
 
 /* ---------------- learn catalog ---------------- */
 #learn { padding: 0 10px 14px; }
-.learn-hero { padding: 14px 2px 6px; }
-.learn-kicker, .ls-kicker {
+.ls-kicker {
   font-size: 10.5px; text-transform: uppercase; letter-spacing: .8px; color: var(--optical);
 }
-.learn-hero h2 { margin: 3px 0 6px; font-size: 17px; }
-.learn-hero p { margin: 0; color: var(--text-dim); font-size: 11.5px; line-height: 1.55; }
-.learn-resume {
-  display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; align-items: baseline;
-  width: 100%; margin: 10px 0 2px; padding: 9px 11px; text-align: left; cursor: pointer;
-  font: inherit; color: var(--text); border-radius: 8px;
-  border: 1px solid var(--accent);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 30%, var(--panel2)), var(--panel2));
-}
-.learn-resume-k { grid-column: 1 / -1; font-size: 10px; text-transform: uppercase;
-  letter-spacing: .7px; color: var(--accent2); }
-.learn-resume-t { font-weight: 600; }
-.learn-resume-s { color: var(--text-dim); font-size: 11px; }
-.learn-track { margin-top: 16px; }
-.learn-track-h { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 12.5px; }
 .learn-track-dot { width: 8px; height: 8px; border-radius: 50%; }
-.learn-track-b { margin: 3px 0 7px 15px; color: var(--text-dim); font-size: 11px; line-height: 1.45; }
-.learn-card {
-  display: block; width: 100%; margin: 0 0 6px; padding: 9px 10px 0; text-align: left;
-  background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
-  color: var(--text); font: inherit; cursor: pointer; overflow: hidden;
-}
-.learn-card:hover { border-color: var(--accent); transform: translateY(-1px); }
-.learn-card { transition: transform .12s ease, border-color .12s ease; }
-.learn-card-t { font-weight: 600; font-size: 12.5px; }
-.learn-card-s { margin-top: 3px; color: var(--text-dim); font-size: 11px; line-height: 1.45; }
-.learn-card-m { display: flex; gap: 8px; align-items: center; margin: 7px 0 8px;
-  color: var(--text-dim); font-size: 10.5px; }
-.chip { padding: 1px 6px; border-radius: 8px; font-size: 10px; text-transform: lowercase;
-  background: var(--bg); border: 1px solid var(--border); }
-.chip-intro { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
-.chip-core { color: var(--electrical); border-color: color-mix(in srgb, var(--electrical) 40%, transparent); }
-.chip-advanced { color: var(--select); border-color: color-mix(in srgb, var(--select) 40%, transparent); }
 .learn-done { color: var(--ok); margin-left: auto; }
-.learn-bar { height: 3px; margin: 0 -10px; background: var(--bg); }
-.learn-bar span { display: block; height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--optical)); }
-.learn-card.done .learn-bar span { background: var(--ok); }
-.learn-foot { margin-top: 18px; color: var(--text-dim); font-size: 10.5px; line-height: 1.5; }
-.learn-foot code { color: var(--text); }
 
 /* ---------------- slide viewer ---------------- */
 body.lesson-wide #learn, body.present #learn { padding: 0; }
@@ -335,7 +296,6 @@ body.present .ls-plot, body.present .ls-figure { max-width: 560px; }
 .le-sec input:focus, .le-sec select:focus, .le-sec textarea:focus { border-color: var(--accent); outline: none; }
 .le-f { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-dim); }
 .le-f.le-inline { flex-direction: row; align-items: center; gap: 8px; }
-.le-row3 { display: grid; grid-template-columns: 1.6fr 1fr .8fr; gap: 6px; }
 .le-title { font-size: 14px !important; font-weight: 600; }
 .le-tools { display: flex; gap: 3px; flex-wrap: wrap; }
 .le-tools button { background: var(--bg); color: var(--text-dim); border: 1px solid var(--border);
@@ -454,5 +414,4 @@ body.present .ls-plot, body.present .ls-figure { max-width: 560px; }
 .lx-ans.ok { color: var(--ok); font-weight: 700; }
 .lx-foot { margin-top: 10px; font-size: 10.5px; color: var(--text-dim); }
 .ls-scroll > .lx { margin-top: 8px; }
-.learn-empty { padding: 4px 10px 8px 22px; color: var(--text-dim); font-size: 11.5px; }
 .learn-empty { padding: 4px 10px 8px 22px; color: var(--text-dim); font-size: 11.5px; }

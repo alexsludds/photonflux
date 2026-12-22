@@ -100,6 +100,27 @@ const labCases = {
     },
     async show() { await runSim(); return ["eye"]; },
   },
+  ft: {
+    example: "13_ctle_copper_channel",
+    title: "Cancelling reflections with floating taps",
+    help: "Two pads echo 21 symbols late. Reach the echo with three movable taps instead of a row of fixed ones.",
+    icon: "M4 52 H96 M10 52 V14 M18 52 V30 M26 52 V42 M34 52 V47 M66 52 V44 M74 52 V60 M82 52 V46 M58 26 V20 H90 V26",
+    init: open => initFtLab(open),
+    name: s => `PAM4 link, pads ${s.gap} mm apart`,
+    apply(sch, s) {
+      labCases["13_ctle_copper_channel"].apply(sch, { loss: 0, post: 0, peaking: s.peaking, noise_rms: s.noise_rms, ffe: s.taps, dfe: 0 });
+      const i = sch.instances;
+      Object.assign(i.PAT1.settings, { ui: s.ui, v0: -2 * s.volts, v1: 2 * s.volts, tr: s.ui * .5 });
+      Object.assign(i.EQ1.settings, { f_p1: s.pole, fp2_mult: 2 });
+      i.CH1 = { ...i.CH1, type: "s2p_channel", settings: { file: s.file, z0: 50, n_poles: 60 } };
+      sch.globals = { ...sch.globals, baud: 1 / s.ui };
+    },
+    async show() {
+      const shown = await labCases["13_ctle_copper_channel"].show();
+      setHint("The editor has no floating taps, so this FFE has a tap at every delay up to the last echo.");
+      return shown;
+    },
+  },
   "59_tw_mzm_pam4_106g": {
     title: "Co-designing a traveling-wave modulator",
     help: "Impedance, velocity, loss and termination of a 106 GBd electrode, up to the TDECQ it earns.",

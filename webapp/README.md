@@ -174,6 +174,17 @@ needs the SKY130 PDK, and a transistor size the machine has not seen before can
 take minutes to compile. After changing example 45 or its device models,
 refresh the saved runs with `python scripts/capture_ring_lab.py`.
 
+**Designing a ring transmitter** has seven steps on example 46's 53 GBd PAM4 ring. Find the
+laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit error rate, and
+see that they differ. Then choose bus coupling, ring radius, drop coupling and laser power, try
+a transmit FFE with and without a receive FFE, correct the level spacing, and finish with one
+design that meets every target. `mrm-lab.js` solves the ring's field equation for a 256-symbol
+pattern in a few milliseconds. `tests/test_mrm_lab.py` holds the light to the circuit solver
+and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions, listed in
+`MR_MORE`. **Open this design in the editor** solves the transmitter live and shows its eye.
+It sets parameters that any schematic can use: `kappa2_drop` on the ring modulator, and
+`level1_shift` and `level2_shift` on the pattern source.
+
 **Reopening a PAM4 electrical eye with equalization** has six steps. See why a lossy trace
 closes the eyes, then reopen them with a transmit FFE, a CTLE, a receive FFE
 and a DFE, one at a time. The last step combines them on a 20 dB trace. Three
@@ -186,6 +197,13 @@ decisions.
 **Open this design in the editor** adds the matching ADC, FFE and DFE blocks,
 solves the circuit live and shows the Link report. After changing example 13
 or its models, run `python scripts/capture_eq_lab.py`.
+
+**Beyond the DFE with MLSD** is its sequel, in six steps. Speed the same link up
+until the FFE's noise breaks it, leave some smear for a DFE, watch one wrong decision cause the
+next, then recover the link with maximum-likelihood sequence detection (MLSD) and see what its
+memory costs. The lab decides 400,000 random symbols per setting and counts the errors. It uses
+the saved responses in `eq-lab.json`, which also give the response at other symbol rates.
+The editor has no MLSD block, so **Open this design in the editor** shows the FFE and DFE receiver.
 
 **Keeping a ring on its laser** has six steps. Watch heat pull example 58's self-heating
 ring off its laser, find the resonance with a heater sweep, then build the controller
@@ -247,7 +265,9 @@ With the server running and Playwright Chromium installed, run from the repo roo
 node --test tests/*.test.cjs
 python scripts/check_experiments.py --server http://localhost:8642
 python scripts/check_ring_lab.py --server http://localhost:8642
+python scripts/check_mrm_lab.py --server http://localhost:8642
 python scripts/check_eq_lab.py --server http://localhost:8642
+python scripts/check_mlsd_lab.py --server http://localhost:8642
 python scripts/check_lock_lab.py --server http://localhost:8642
 python scripts/check_learn.py --server http://localhost:8642
 ```

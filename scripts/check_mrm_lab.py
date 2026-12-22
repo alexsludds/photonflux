@@ -1,0 +1,114 @@
+"""Play the ring transmitter lab from start to finish with Playwright."""
+import argparse
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def check(server, shots=None):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(server)
+        page.click('[data-panel="library"]')
+        page.locator("#library .lab-card", has_text="Designing a ring transmitter").click()
+        box = page.locator("#mrm-lab")
+        expect(box).to_be_visible()
+        say, following = box.locator(".rl-say"), box.locator(".rl-next")
+
+        def shot(name):
+            page.wait_for_timeout(400)            # the score curves fill in over a few frames
+            if shots:
+                page.screenshot(path=str(Path(shots) / f"{name}.png"))
+
+        def slide(knob, value):
+            """Move a slider with the keyboard until it reads ``value``."""
+            field = box.locator(f'[data-knob="{knob}"]')
+            key = "Home"
+            for _ in range(34):
+                field.locator("input").press(key)
+                page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+                if field.locator("output").inner_text() == value:
+                    return
+                key = "ArrowRight"
+            raise AssertionError(f"{knob} never reached {value}")
+
+        def done():
+            expect(say).to_have_class("rl-say met")
+
+        expect(following).to_be_hidden()
+        shot("1-start")
+        slide("lock", "−20 pm")                   # passes all three positions on the way
+        done()
+        shot("1-done")
+        following.click()
+
+        slide("kb", "8%")
+        slide("lock", "−40 pm")
+        done()
+        shot("2-done")
+        following.click()
+
+        slide("radius", "7 µm")
+        slide("kd", "0.3%")
+        done()
+        shot("3-done")
+        following.click()
+
+        page.get_by_text("All three", exact=True).click()
+        page.get_by_text("Only the bit error rate").click()
+        slide("mw", "1.75 mW")
+        done()
+        shot("4-done")
+        following.click()
+
+        slide("post", "−0.14")
+        shot("5-tap")
+        slide("rx", "5-tap FFE")
+        slide("post", "off")
+        done()
+        shot("5-done")
+        following.click()
+
+        slide("even", "125%")
+        slide("lock", "−25 pm")
+        done()
+        shot("6-done")
+        following.click()
+
+        slide("radius", "7 µm")
+        slide("kd", "0.3%")
+        slide("even", "75%")
+        slide("mw", "1.75 mW")
+        done()
+        shot("7-done")
+        page.emulate_media(color_scheme="light")
+        shot("7-light")
+        page.emulate_media(color_scheme="dark")
+        page.set_viewport_size({"width": 390, "height": 844})
+        shot("7-phone")
+        assert page.evaluate("document.querySelector('#mrm-lab').scrollWidth") <= 390
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+        # the editor's solver puts the settled outer levels where the lab does
+        want = page.evaluate("""() => { const s = mrScope({ ...MR_CHAPTERS[6].start, radius: 7, kd: .003, even: .75, mw: 1.75 });
+            return [Math.min(...s.light) * 1.75, Math.max(...s.light) * 1.75]; }""")
+        box.locator(".rl-edit").click()
+        expect(box).to_be_hidden()
+        page.wait_for_selector("#run-status.ok", timeout=600000)
+        got = page.evaluate("""() => { const t = lastResult.traces.find(t => t.name === 'popt'), v = t.values.slice(t.values.length / 10);
+            return [Math.min(...v), Math.max(...v)]; }""")
+        assert all(abs(g - w) < 0.03 for g, w in zip(got, want)), f"the editor's light spans {got} mW, the lab's {want}"
+        shot("8-editor")
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", default="http://localhost:8642")
+    parser.add_argument("--shots", help="also save screenshots to this directory")
+    args = parser.parse_args()
+    check(args.server, args.shots)

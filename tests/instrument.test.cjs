@@ -25,6 +25,8 @@ test("zero-bias transfer reproduces the ring linewidth and critical coupling", (
   const {transmission, width} = api.instrumentRing({...p, kappa2: critical});
   assert.ok(transmission(0) < 1e-20);
   assert.ok(Math.abs(transmission(width/2) - 0.5) < 0.0001);
+  const dropped = api.instrumentRing({...p, kappa2: critical + .02, kappa2_drop: .02});
+  assert.ok(dropped.transmission(0) < 1e-20 && dropped.width > width);
 });
 
 test("eye breaks between periods and rejects flat or undersampled traces", () => {

@@ -1,7 +1,7 @@
-// The guided experiments listed in the library and the Learn panel. Each opens a full-screen lab
-// (ring-lab.js, eq-lab.js, lock-lab.js) built on a Library example.
-// "Open this design in the editor" applies the chosen design to that example
-// and solves it live.
+// The guided experiments listed in the library and the Learn panel. Each opens a full-screen
+// lab (ring-lab.js, eq-lab.js, ...) built on a Library example, which is the key here unless
+// `example` names it. "Open this design in the editor" applies the chosen design to that
+// example and solves it live.
 const labCases = {
   "45_mrm_tdec_sky130": {
     title: "Can SKY130 drive a ring at 53 GBd?",
@@ -19,6 +19,20 @@ const labCases = {
       await runSim();
       return ["eye", "popt"];
     },
+  },
+  "46_mrm_pam4_tdecq": {
+    title: "Designing a ring transmitter",
+    help: "Coupling, size, laser and equalizer pull RLM, TDECQ and errors apart. Find a design that satisfies them all.",
+    icon: "M0 56 H100 M50 8 A20 20 0 1 1 49.9 8 M18 4 H82 M12 20 V44 M6 38 L12 44 L18 38 M88 44 V20 M82 26 L88 20 L94 26",
+    init: open => initMrmLab(open),
+    name: s => `PAM4 ring, ${s.radius} µm, ${s.detune_pm} pm`,
+    apply({ instances: i }, s) {
+      Object.assign(i.RING1.settings, { radius_um: s.radius, kappa2: s.kb, kappa2_drop: s.kd, loss_db_m: s.loss_db_m });
+      i.RING1.settings.lambda_nm = i.LAS1.settings.wavelength_nm = i.RING1.settings.lambda_res_nm + s.detune_pm / 1000;
+      i.LAS1.settings.power = s.mw / 1000;
+      Object.assign(i.PRBS1.settings, { ffe_post: s.post, level1_shift: s.shifts[0], level2_shift: s.shifts[1], rj_ui: 0, sj_ui: 0, dj_ui: 0 });
+    },
+    async show() { await runSim(); return ["eye", "popt"]; },
   },
   "13_ctle_copper_channel": {
     title: "Reopening a PAM4 electrical eye with equalization",
@@ -49,6 +63,24 @@ const labCases = {
       for (const id of ["RT1", "GNDE"]) i[id].x += x - i.EQ1.x;
     },
     async show() { await runSim(); return ["link"]; },
+  },
+  mlsd: {
+    example: "13_ctle_copper_channel",
+    title: "Beyond the DFE with MLSD",
+    help: "Push a link past its DFE, then rescue it with maximum-likelihood sequence detection (MLSD).",
+    icon: "M4 8 L27 24 L50 40 L73 24 L96 56 M4 40 L27 56 L50 40 M27 24 L50 8 L73 24 M50 40 L73 56 L96 40",
+    init: open => initMlsdLab(open),
+    name: s => `PAM4 link, ${s.loss} dB trace, ${s.gbd} GBd`,
+    apply(sch, s) {
+      labCases["13_ctle_copper_channel"].apply(sch, s);
+      sch.instances.PAT1.settings.ui = 1e-9 / s.gbd;
+      sch.globals = { ...sch.globals, baud: s.gbd * 1e9 };
+    },
+    async show() {
+      const shown = await labCases["13_ctle_copper_channel"].show();
+      setHint("The editor has no MLSD block, so this is the FFE and DFE receiver.");
+      return shown;
+    },
   },
   "58_ring_thermal_wander": {
     title: "Keeping a ring on its laser",
@@ -89,7 +121,7 @@ function initLab() {
     };
     try {
       if (busy()) return;
-      const response = await fetch("/api/examples/" + id);
+      const response = await fetch("/api/examples/" + (spec.example || id));
       if (!response.ok) throw new Error("Example unavailable");
       const doc = await response.json();
       if (busy()) return;

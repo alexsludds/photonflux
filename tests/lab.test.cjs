@@ -8,8 +8,9 @@ const webapp = path.resolve(__dirname, "../webapp");
 const ctx = { structuredClone };
 vm.runInNewContext(fs.readFileSync(path.join(webapp, "static/lab.js"), "utf8"), ctx);
 const open = (id, design) => {
-  const doc = JSON.parse(fs.readFileSync(path.join(webapp, "examples", id + ".json"))), before = structuredClone(doc);
-  const out = ctx.labDocument(doc, vm.runInNewContext(`labCases["${id}"]`, ctx), design);
+  const spec = vm.runInNewContext(`labCases["${id}"]`, ctx);
+  const doc = JSON.parse(fs.readFileSync(path.join(webapp, "examples", (spec.example || id) + ".json"))), before = structuredClone(doc);
+  const out = ctx.labDocument(doc, spec, design);
   assert.deepEqual(doc, before);                // the example itself is untouched
   return out.schematic;
 };
@@ -33,4 +34,21 @@ test("an equalizer design wires only the receiver blocks it uses into the path",
   assert.equal(full.instances.RXDFE1.settings.n_taps, 2);
   assert.equal(full.instances.PAT1.settings.mode, "pam4");
   assert.equal(path_(open("13_ctle_copper_channel", { ...base, ffe: 1, dfe: 0 })), "EQ1 ADC1 RT1");
+});
+
+test("a PAM4 ring design sets the ring, the laser and the drive levels", () => {
+  const { instances: i } = open("46_mrm_pam4_tdecq",
+    { mw: 1.75, detune_pm: -40, kb: .08, kd: .003, radius: 7, loss_db_m: 7100, post: -.1, shifts: [.05, -.02] });
+  assert.equal(i.LAS1.settings.power, .00175);
+  assert.equal(i.LAS1.settings.wavelength_nm, i.RING1.settings.lambda_nm);
+  assert.ok(Math.abs(i.RING1.settings.lambda_nm - i.RING1.settings.lambda_res_nm + .04) < 1e-9);
+  assert.deepEqual([i.RING1.settings.kappa2, i.RING1.settings.kappa2_drop, i.RING1.settings.radius_um], [.08, .003, 7]);
+  assert.deepEqual([i.PRBS1.settings.level1_shift, i.PRBS1.settings.level2_shift, i.PRBS1.settings.ffe_post], [.05, -.02, -.1]);
+});
+
+test("a sequence detection design opens its example at the lab's symbol rate", () => {
+  const sch = open("mlsd", { loss: 20, gbd: 12.5, post: 0, peaking: 0, ffe: 9, dfe: 1, noise_rms: .004 });
+  assert.equal(sch.globals.baud, 12.5e9);
+  assert.ok(Math.abs(sch.instances.PAT1.settings.ui / 80e-12 - 1) < 1e-12);
+  assert.equal(sch.instances.RXFFE1.settings.n_taps, 9);
 });

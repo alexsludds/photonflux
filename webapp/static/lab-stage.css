@@ -114,6 +114,39 @@
 #lock-lab .k-laser::before { background:var(--optical); } #lock-lab .k-best::before { background:var(--ok); }
 #lock-lab .k-cool::before { background:var(--electrical); } #lock-lab .k-heat::before { background:var(--err); }
 
+/* ring transmitter lab */
+#mrm-lab .rl-eyes { grid-template-columns:1fr 1fr; }
+#mrm-lab :is(.rl-spec b, td) { white-space:nowrap; }
+.mr-curve, .mr-rlm { stroke:var(--electrical); } .mr-tdecq { stroke:var(--fig-2); } .mr-ber { stroke:var(--fig-1); }
+circle.mr-rlm { fill:var(--electrical); } circle.mr-tdecq { fill:var(--fig-2); } circle.mr-ber { fill:var(--fig-1); }
+#mrm-lab .mr-guide { stroke:var(--optical); stroke-width:1; opacity:.45; }
+.mr-dot { fill:var(--optical); } .mr-now { fill:var(--ink); }
+#mrm-lab .mr-best { stroke:var(--ok); stroke-width:3; }
+#mrm-lab :is(.k-dot, .k-now)::before { width:7px; height:7px; border-radius:50%; background:var(--optical); }
+#mrm-lab .k-now::before { background:var(--ink); } #mrm-lab .k-best::before { width:3px; height:12px; background:var(--ok); }
+
+/* sequence detection lab */
+#mlsd-lab .rl-eyes { grid-template-columns:1fr 1fr; }
+#mlsd-lab .rl-eyes svg { position:absolute; inset:0; width:100%; height:100%; background:var(--raised); border-radius:6px; }
+.ml-paths text { fill:var(--ink-2); font-size:11px; }
+.ml-paths path { fill:none; stroke-width:2.5; stroke-linejoin:round; }
+.ml-node { fill:var(--line-strong); } .ml-bad { fill:none; stroke:var(--err); stroke-width:2; }
+.lab-stage .ml-sent { stroke:var(--ok); stroke-width:8; opacity:.35; }
+.ml-ffe { stroke:var(--electrical); } .ml-dfe { stroke:var(--optical); } .ml-mlsd { stroke:var(--fig-1); }
+circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); } circle.ml-mlsd { fill:var(--fig-1); }
+.ml-paths .ml-mlsd { stroke-dasharray:7 4; }
+.ml-errors .now { stroke:var(--ink); stroke-width:2; }
+.ml-paths .ml-miss { fill:var(--ink); }
+#mlsd-lab .ml-trace { stroke:var(--grey); } #mlsd-lab .ml-now { stroke:var(--eq-ffe); }
+#mlsd-lab .ml-plain { stroke:var(--eq-ffe); stroke-width:1.5; stroke-dasharray:5 4; }
+#mlsd-lab .ml-nyq { stroke:var(--line-strong); stroke-dasharray:3 4; }
+#mlsd-lab .ml-limit { stroke:var(--ok); stroke-width:1.5; stroke-dasharray:3 4; }
+#mlsd-lab .g-now::before { background:var(--eq-ffe); }
+#mlsd-lab .g-plain::before { background:linear-gradient(90deg, var(--eq-ffe) 40%, transparent 40% 60%, var(--eq-ffe) 60%); }
+#mlsd-lab .k-bad::before { width:7px; height:7px; background:var(--err); } #mlsd-lab .k-lines::before { background:var(--ink); }
+#mlsd-lab .k-sent::before { height:7px; background:var(--ok); opacity:.5; } #mlsd-lab .k-ffe::before { background:var(--electrical); }
+#mlsd-lab .k-dfe::before { background:var(--optical); } #mlsd-lab .k-mlsd::before { background:var(--fig-1); }
+
 @media (max-width: 900px) {
   .lab-stage h2 { flex:1; }
   .lab-stage nav { order:1; }
@@ -123,6 +156,6 @@
   .rl-stage { display:block; overflow:visible; }
   .rl-stage > * { margin-bottom:18px; }
   .rl-stats { grid-template-columns:1fr 1fr; }
-  .rl-eyes, #eq-lab .rl-eyes, #lock-lab .rl-eyes, .rl-plots, #lock-lab .rl-plots, #lock-lab .ll-sweeping .rl-plots { grid-template-columns:minmax(0,1fr); }
+  .rl-eyes, #eq-lab .rl-eyes, #lock-lab .rl-eyes, #mrm-lab .rl-eyes, #mlsd-lab .rl-eyes, .rl-plots, #lock-lab .rl-plots, #lock-lab .ll-sweeping .rl-plots { grid-template-columns:minmax(0,1fr); }
   .rl-eyes figure > div { flex:none; height:210px; }
 }

@@ -19,7 +19,9 @@ PRBS conventions:
 RLM predistortion: with ``rlm_vpi`` > 0 the level ladder is warped so the
 *optical* eye of a quadrature-biased MZM (T = 0.5 + 0.5*sin(pi*v/vpi)) has
 equally spaced levels: v_k = (vpi/pi) * asin(2*T_k - 1) with T_k linearly
-spaced between the transmissions reached at v0/v1.
+spaced between the transmissions reached at v0/v1. ``level1_shift`` and
+``level2_shift`` move the inner PAM4 levels directly, by a share of the swing,
+for modulators with another curve (a ring).
 """
 from __future__ import annotations
 
@@ -147,6 +149,10 @@ def _levels(settings: dict, frac: np.ndarray) -> np.ndarray:
     """Fractions -> drive levels: RLM warp, then linear map v0..v1."""
     v0 = float(settings.get("v0", -0.5))
     v1 = float(settings.get("v1", 0.5))
+    shift = [float(settings.get(f"level{i}_shift", 0.0)) for i in (1, 2)]
+    if any(shift) and str(settings.get("mode")) == "pam4":
+        thirds = np.arange(4) / 3.0
+        frac = np.interp(frac, thirds, thirds + [0.0, *shift, 0.0])
     rlm_vpi = float(settings.get("rlm_vpi", 0.0))
     if rlm_vpi > 0.0:
         # equal *optical* spacing on T(v) = 0.5 + 0.5 sin(pi v / vpi):

@@ -73,14 +73,15 @@ function eqUnpack(json) {
   // Autocorrelation at whole UIs of white noise through the CTLE's two parts.
   // |H|² = |low|² (1/k² + (f/fp1)²), so the parts add without a cross term.
   const ui = json.circuit.PAT1.ui, fp1 = ctle.f_p1, fp2 = fp1 * ctle.fp2_mult;
-  const lags = Array.from({ length: EQ_LAGS }, (_, m) => {
-    const c = Math.PI / 2 * fp2 ** 2 / (fp2 ** 2 - fp1 ** 2), e = f => Math.exp(-2 * Math.PI * f * m * ui);
+  const lagsAt = step => Array.from({ length: EQ_LAGS }, (_, m) => {
+    const c = Math.PI / 2 * fp2 ** 2 / (fp2 ** 2 - fp1 ** 2), e = f => Math.exp(-2 * Math.PI * f * m * step);
     return [c * fp1 ** 2 * (e(fp1) / fp1 - e(fp2) / fp2), c * (fp2 * e(fp2) - fp1 * e(fp1))];
   });
+  const lags = lagsAt(ui);
   const nyq = chan.f_nyq;
   const mean = labMean(a);
   return { ...json, a, data: a.map(x => x - mean), N, len, ui, nyq, at,
-    noise: k => lags.map(([low, boost]) => EQ_NOISE ** 2 * (low / k ** 2 + boost)),
+    noise: (k, step = ui) => (step === ui ? lags : lagsAt(step)).map(([low, boost]) => EQ_NOISE ** 2 * (low / k ** 2 + boost)),
     fp1, fp2 };
 }
 
@@ -164,13 +165,13 @@ const EQ_GOAL = 20;                      // the last chapter's
 const EQ_FEWEST = 6;                     // receiver taps the best design needs there (tests/eq-lab.test.cjs)
 const eqTaps = s => (s.ffe > 1 ? s.ffe : 0) + s.dfe;
 
-function eqOdds(ber) {
-  const n = 1 / ber;
-  if (!(n < 1e12)) return "under 1 in a trillion";
-  const two = x => x >= 100 ? Math.floor(x / 10) * 10 : x >= 10 ? Math.floor(x) : labFloor(x, 1).replace(".0", "");
-  if (n >= 1e9) return `1 in ${two(n / 1e9)} billion`;
-  if (n >= 1e6) return `1 in ${two(n / 1e6)} million`;
-  return "1 in " + (n >= 1000 ? Math.floor(n / 100) * 100 : two(n)).toLocaleString("en");
+// Bit error rate, rounded up, so a value just over its target never reads as meeting it.
+function eqBer(ber) {
+  const power = x => "10" + [...String(x)].map(c => c === "-" ? "⁻" : "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]).join("");
+  if (!(ber >= 1e-12)) return "under " + power(-12);
+  let e = Math.floor(Math.log10(ber)), m = Math.ceil(ber / 10 ** e * 10 - 1e-6) / 10;
+  if (m >= 10) { m = 1; e++; }
+  return `${m.toFixed(1)}×${power(e)}`;
 }
 const eqShare = x => (100 * x).toFixed(1) + "%";
 const eqDb = r => labFloor(r.snr, 1) + " dB";
@@ -437,7 +438,7 @@ function initEqLab(openInEditor) {
       stat("SNR", eqDb(r), "levels against smear plus noise") +
       stat("Smear", eqShare(r.smear), "of the level spacing, rms") +
       stat("Noise", eqShare(r.noise), "of the level spacing, rms") +
-      stat("Wrong bits", eqOdds(r.ber), "estimated");
+      stat("Bit error rate", eqBer(r.ber), "estimated");
     const list = v => v.map(x => (x < 0 ? "−" : "") + Math.abs(x).toFixed(2)).join("  ");
     const main = r.w.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a);
     q(".eq-taps").textContent = [r.ffe > 1 && "FFE taps  " + list(r.w.map(x => x / main)),
@@ -468,7 +469,7 @@ function initEqLab(openInEditor) {
       about: `This is example 13's link: 10 GBd PAM4 at 1 V peak to peak through a trace with skin-effect loss and no reflections.
         The link is linear, so its eyes are built by adding up the photonflux solver's response to a single symbol. Full
         transients agree within 0.1%. SNR compares the spread of the levels with smear plus noise,
-        as the Link report does. Wrong bits are estimated from ${d.N} symbols of smear plus Gaussian noise. That noise is
+        as the Link report does. The bit error rate is estimated from ${d.N} symbols of smear plus Gaussian noise. That noise is
         ${(Math.sqrt(d.noise(1)[0]) * 1e3).toFixed(1)} mV rms, set high on purpose to stand in for crosstalk too. There is no jitter.
         All of the noise enters ahead of the CTLE and the sampler is ideal and perfectly timed. Real samplers add noise of their own, which is
         a good reason to keep some CTLE. The DFE is assumed to have made the right past decisions.`,

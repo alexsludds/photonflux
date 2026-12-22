@@ -25,6 +25,10 @@ test("the normal tail and the linear solver are right", () => {
   near(x[0], 1 / 11, 1e-12); near(x[1], 7 / 11, 1e-12);
 });
 
+test("a bit error rate is rounded up", () => {
+  assert.deepEqual([2.4e-4, 2.41e-4, 9.96e-5, 1, 3e-13].map(ctx.eqBer), ["2.4×10⁻⁴", "2.5×10⁻⁴", "1.0×10⁻⁴", "1.0×10⁰", "under 10⁻¹²"]);
+});
+
 test("noise through the CTLE matches its spectrum", () => {
   const f1 = d.fp1, f2 = d.fp2, n0 = vm.runInContext("EQ_NOISE", ctx) ** 2, df = 2e7, end = 4e12;
   for (const k of [1, 4]) for (const m of [0, 1, 3]) {

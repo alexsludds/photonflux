@@ -33,6 +33,7 @@ def _drive(build, settings, t):
     {"mode": "pam4", "rj_ui": 0.05, "dj_ui": 0.05},
     {"mode": "pam4", "ffe_pre": -0.1, "ffe_post": -0.25},
     {"mode": "pam4", "sequence": "prbs+oma"},
+    {"mode": "pam4", "level1_shift": -0.05, "level2_shift": 0.1},
     {"mode": "pam4", "sequence": "staircase", "run_ui": 4},
     {"mode": "nrz", "sequence": "square", "run_ui": 3},
 ])
@@ -56,6 +57,14 @@ def test_qam_drive_is_affine_in_its_levels():
     np.testing.assert_allclose(off + gain * unit,
                                _drive(wavesrc.qam_drive_waveform, s, t),
                                rtol=0, atol=1e-12)
+
+
+def test_level_shifts_move_only_the_inner_pam4_levels():
+    thirds = np.arange(4) / 3
+    shift = {"v0": 1.0, "v1": 3.0, "level1_shift": -0.05, "level2_shift": 0.1}
+    np.testing.assert_allclose(wavesrc._levels({"mode": "pam4", **shift}, thirds),
+                               1 + 2 * (thirds + [0, -0.05, 0.1, 0]))
+    np.testing.assert_allclose(wavesrc._levels({"mode": "nrz", **shift}, thirds), 1 + 2 * thirds)
 
 
 def test_rlm_ladder_keeps_its_levels_baked():

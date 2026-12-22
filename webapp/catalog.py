@@ -492,7 +492,8 @@ CATALOG: dict[str, dict] = {
         "label": "Microring Modulator (VA)",
         "category": "Modulators",
         "doc": "models/optical_field/ring_mod.va — coupled-mode-theory microring modulator "
-               "compiled from Verilog-A to JAX. gnd must be grounded.",
+               "compiled from Verilog-A to JAX. kappa2_drop loads the ring with a "
+               "drop (monitor) bus, whose port is not modelled. gnd must be grounded.",
         "ports": _ports("pin:o pout:o vp:e vn:e gnd:e"),
         "params": [
             _p("lambda_nm", 1309.9772, "nm", "Laser wavelength"),
@@ -502,6 +503,7 @@ CATALOG: dict[str, dict] = {
             _p("n_eff", 2.4, "", "Effective index"),
             _p("loss_db_m", 7000.0, "dB/m", "Propagation loss"),
             _p("kappa2", 0.10, "", "Power coupling k^2"),
+            _p("kappa2_drop", 0.0, "", "Drop coupling k^2 (0 = none)"),
             _p("dl_dv_pm", 45.0, "pm/V", "Tuning slope"),
             _p("cj_ff_um", 0.5, "fF/um", "Junction cap."),
         ],
@@ -1744,7 +1746,9 @@ CATALOG: dict[str, dict] = {
                "the main; negative de-emphasizes, 0 = off; the taps are "
                "scaled so the peak swing stays v0..v1), RLM "
                "predistortion for a quadrature-biased MZM (set rlm_vpi to "
-               "its V-pi), and jitter on the edge times: random (RJ, "
+               "its V-pi) or for anything else (level1_shift and "
+               "level2_shift move the inner PAM4 levels by a share of the "
+               "swing), and jitter on the edge times: random (RJ, "
                "Gaussian rms), sinusoidal (SJ, peak amplitude at sj_freq), "
                "deterministic (DJ, dual-Dirac: each edge shifted by +-DJ/2 "
                "at random, so dj_ui is the peak-to-peak DJ(dd) that "
@@ -1787,6 +1791,8 @@ CATALOG: dict[str, dict] = {
             _p("ffe_post", 0.0, "", "TX FFE post-cursor (c+1/c0)",
                rebuild=True),
             _p("rlm_vpi", 0.0, "V", "RLM V-pi (0 = off)", rebuild=True),
+            _p("level1_shift", 0.0, "", "PAM4 level 1 shift (of the swing)", rebuild=True),
+            _p("level2_shift", 0.0, "", "PAM4 level 2 shift (of the swing)", rebuild=True),
             # a clean source by default, like every other ideal source: the
             # old 0.05 UI of RJ, SJ and DJ each is ~0.85 UI of TJ at 1e-12
             _p("rj_ui", 0.0, "UI", "Random jitter (rms)", rebuild=True),
@@ -2118,7 +2124,7 @@ CATALOG["ami_tx"] = {
            choices=["pf_tx"]),
         _p("ami_params", "", "", "Overrides (text)", rebuild=True, kind="line"),
     ] + [dict(p) for p in CATALOG["prbs"]["params"]
-         if p["name"] not in ("ffe_pre", "ffe_post", "rlm_vpi")],
+         if p["name"] not in ("ffe_pre", "ffe_post", "rlm_vpi", "level1_shift", "level2_shift")],
     "wave": "prbs",
     "ami": "tx",
 }

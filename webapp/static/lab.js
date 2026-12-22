@@ -1,5 +1,5 @@
 // The guided experiments listed in the Library. Each opens a full-screen lab
-// (ring-lab.js, eq-lab.js) built on saved solver runs of a Library example.
+// (ring-lab.js, eq-lab.js, lock-lab.js) built on a Library example.
 // "Open this design in the editor" applies the chosen design to that example
 // and solves it live.
 const labCases = {
@@ -49,6 +49,23 @@ const labCases = {
       for (const id of ["RT1", "GNDE"]) i[id].x += x - i.EQ1.x;
     },
     async show() { await runSim(); return ["link"]; },
+  },
+  "58_ring_thermal_wander": {
+    title: "Keeping a ring on its laser",
+    help: "Heat, drift and a dimming laser pull a ring away. Build the controller that holds it.",
+    icon: "M0 14 H34 Q46 14 50 50 Q54 14 66 14 H100 M50 4 V60 M22 34 H40 M34 28 L40 34 L34 40 M78 34 H60 M66 28 L60 34 L66 40",
+    init: open => initLockLab(open),
+    name: ({ mw }) => `53 GBd ring, held at ${+mw.toFixed(2)} mW`,
+    apply(sch, { mw, res_nm }) {
+      const i = sch.instances, twin = ["LASC", "GNDC", "COLD", "GNDB", "TC"];
+      i.LASH.settings.power = mw / 1000;
+      i.HOT.settings.lambda_res_nm = res_nm;
+      i.PAT1.settings.sequence = "prbs";
+      for (const id of twin) delete i[id];
+      sch.wires = sch.wires.filter(w => ![w.from, w.to].some(end => twin.includes(end.split(",")[0])));
+      sch.probes = sch.probes.filter(p => !twin.includes(p.at.split(",")[0]));
+    },
+    async show() { await runSim(); return ["eye"]; },
   },
 };
 

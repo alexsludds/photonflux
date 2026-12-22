@@ -117,13 +117,17 @@
 /* ring transmitter lab */
 #mrm-lab .rl-eyes { grid-template-columns:1fr 1fr; }
 #mrm-lab :is(.rl-spec b, td) { white-space:nowrap; }
-.mr-curve, .mr-rlm { stroke:var(--electrical); } .mr-tdecq { stroke:var(--fig-2); } .mr-ber { stroke:var(--fig-1); }
-circle.mr-rlm { fill:var(--electrical); } circle.mr-tdecq { fill:var(--fig-2); } circle.mr-ber { fill:var(--fig-1); }
+#mrm-lab .rl-stats { grid-template-columns:repeat(6,1fr); }
+#mrm-lab .rl-stats dd:not(.was) { font-size:21px; }
+#mrm-lab .rl-plots { grid-template-columns:2fr 3fr; }
+#mrm-lab .rl-plots svg { max-height:300px; }
+.mr-curve { stroke:var(--electrical); } .mr-try { fill:var(--electrical); }
 #mrm-lab .mr-guide { stroke:var(--optical); stroke-width:1; opacity:.45; }
 .mr-dot { fill:var(--optical); } .mr-now { fill:var(--ink); }
-#mrm-lab .mr-best { stroke:var(--ok); stroke-width:3; }
+#mrm-lab path.mr-best { stroke:var(--ok); stroke-width:1.5; stroke-dasharray:3 3; }
+#mrm-lab circle.mr-best { fill:none; stroke:var(--ok); stroke-width:2.5; } #mrm-lab text.mr-best { fill:var(--ok); font-weight:600; }
 #mrm-lab :is(.k-dot, .k-now)::before { width:7px; height:7px; border-radius:50%; background:var(--optical); }
-#mrm-lab .k-now::before { background:var(--ink); } #mrm-lab .k-best::before { width:3px; height:12px; background:var(--ok); }
+#mrm-lab .k-now::before { background:var(--ink); } #mrm-lab .k-best::before { width:7px; height:7px; border:2px solid var(--ok); border-radius:50%; background:none; }
 
 /* sequence detection lab */
 #mlsd-lab .rl-eyes { grid-template-columns:1fr 1fr; }
@@ -155,7 +159,8 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
   .rl-side { border-right:0; border-bottom:1px solid var(--line); overflow:visible; }
   .rl-stage { display:block; overflow:visible; }
   .rl-stage > * { margin-bottom:18px; }
-  .rl-stats { grid-template-columns:1fr 1fr; }
-  .rl-eyes, #eq-lab .rl-eyes, #lock-lab .rl-eyes, #mrm-lab .rl-eyes, #mlsd-lab .rl-eyes, .rl-plots, #lock-lab .rl-plots, #lock-lab .ll-sweeping .rl-plots { grid-template-columns:minmax(0,1fr); }
+  .rl-stats, #mrm-lab .rl-stats { grid-template-columns:1fr 1fr; }
+  .rl-eyes, #eq-lab .rl-eyes, #lock-lab .rl-eyes, #mrm-lab .rl-eyes, #mlsd-lab .rl-eyes, .rl-plots, #lock-lab .rl-plots, #mrm-lab .rl-plots, #lock-lab .ll-sweeping .rl-plots { grid-template-columns:minmax(0,1fr); }
   .rl-eyes figure > div { flex:none; height:210px; }
+  .mr-scores { overflow-x:auto; } #mrm-lab .mr-scores svg { width:660px; }
 }

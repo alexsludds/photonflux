@@ -7,8 +7,8 @@ const vm = require("node:vm");
 const webapp = path.resolve(__dirname, "../webapp"), read = f => fs.readFileSync(path.join(webapp, f), "utf8");
 const ctx = vm.createContext({});
 for (const f of ["lab-stage.js", "eq-lab.js", "mrm-lab.js"]) vm.runInContext(read("static/" + f), ctx);
-const [chapters, LIMITS, POWERS, LOCKS, PICKS, FIT] =
-  vm.runInContext("[MR_CHAPTERS, MR_LIMITS, MR_POWERS, MR_LOCKS, MR_PICKS, MR_FIT]", ctx);
+const [chapters, best, LIMITS, POWERS, LOCKS, PICKS, FIT] =
+  vm.runInContext("[MR_CHAPTERS, mrBest, MR_LIMITS, MR_POWERS, MR_LOCKS, MR_PICKS, MR_FIT]", ctx);
 const text = s => s.replace(/\s+/g, " ");
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
 
@@ -62,6 +62,13 @@ test("each score has its own best laser position", () => {
   assert.deepEqual([at(r => -r.rlm), at(r => r.ber), at(r => r.tdecq)], [-20, -30, -160]);
 });
 
+test("OMA minus TDECQ peaks close to the lowest bit error rate, and extinction ratio does not", () => {
+  for (const kb of [.06, .08, .1]) {
+    const at = f => best({ ...chapters[0].start, kb }, f).lock;
+    assert.ok(Math.abs(at(r => -r.net) - at(r => r.ber)) <= 10 && at(r => -r.er) > at(r => r.ber) + 20);
+  }
+});
+
 test("what the chapters say about the levels, the taps and the power", () => {
   const r = o => ctx.mrRun({ ...chapters[5].start, ...o });
   for (const lock of [-10, -40, -100]) near(r({ lock, even: 1 }).rlm, 1, .01);
@@ -87,9 +94,9 @@ test("no design passes the last chapter with less laser power", () => {
 });
 
 test("the table's designs are each the best at their own score", () => {
-  const [rlm, tdecq, ber] = PICKS.map(p => ctx.mrRun(p[1]));
+  const [rlm, tdecq, net, ber] = PICKS.map(p => ctx.mrRun(p[1]));
   for (const kb of [.06, .08, .1, .2]) for (const lock of LOCKS.filter((_, i) => i % 2 || i === 32)) {
     const r = o => ctx.mrRun({ ...FIT, kb, lock, ...o });
-    assert.ok(r({}).rlm <= rlm.rlm && r({ post: -.3 }).tdecq >= tdecq.tdecq && r({ even: 1.25 }).ber >= ber.ber);
+    assert.ok(r({}).rlm <= rlm.rlm && r({ post: -.3 }).tdecq >= tdecq.tdecq && r({}).net <= net.net && r({ post: -.14 }).net <= net.net && r({ even: 1.25 }).ber >= ber.ber);
   }
 });

@@ -291,7 +291,8 @@ function mrRun(values) {
   if (mrRuns.has(key)) return mrRuns.get(key);
   const s = mrScope(values), { ring } = s;
   const kelvin = mw * 1e-3 * s.absorbed * MR_MORE.heat_k_w * 7.5 / radius;
-  const r = { lock, kb, kd, radius, mw, post, rx, even, rlm: s.rlm, tdecq: s.tdecq, ceq: s.ceq, oma: s.oma, er: s.er, levels: s.levels,
+  const oma = 10 * Math.log10(s.oma * mw);          // [dBm]
+  const r = { lock, kb, kd, radius, mw, post, rx, even, rlm: s.rlm, tdecq: s.tdecq, swing: s.oma, oma, net: oma - s.tdecq, er: s.er, levels: s.levels,
     ghz: ring.ghz, fsr: ring.fsr_nm, loss: ring.loss_db_m, drop: 1000 * mw * s.dropped, kelvin, ber: mrReceive(s, mw, rx).ber };
   mrRuns.set(key, r);
   return r;
@@ -308,6 +309,7 @@ function mrRunaway({ lock, kb, kd, radius }) {
 const mrBest = (values, score) => MR_LOCKS.map(lock => mrRun({ ...values, lock })).reduce((a, b) => score(b) < score(a) ? b : a);
 const mrRlm = r => labFloor(r.rlm, 2), mrPm = x => `${x ? "−" : ""}${Math.abs(x)} pm`;
 const mrDb = x => x === Infinity ? "none" : (x < 0 ? "−" : "") + Math.abs(x).toFixed(2) + " dB";
+const mrDbm = x => x === -Infinity ? "none" : mrDb(x) + "m";
 const mrShare = x => +(100 * x).toFixed(2) + "%";
 const mrSystem = r => r.fsr >= MR_LIMITS.fsr;
 const mrPasses = r => r.rlm >= MR_LIMITS.rlm && r.tdecq <= MR_LIMITS.tdecq && r.ber <= MR_LIMITS.ber && r.drop >= MR_LIMITS.drop && mrSystem(r);
@@ -316,6 +318,7 @@ const MR_FIT = { ...MR_OFF, radius: 7, kd: .003, mw: MR_LIMITS.mw };
 const MR_PICKS = [
   ["RLM, uncorrected", { ...MR_FIT, kb: .2, lock: -85 }],
   ["TDECQ", { ...MR_FIT, kb: .2, lock: -160, post: -.3 }],
+  ["OMA − TDECQ", { ...MR_FIT, kb: .08, lock: -45 }],
   ["Bit error rate", { ...MR_FIT, kb: .08, lock: -30, even: 1.25 }],
 ];
 
@@ -324,8 +327,8 @@ const MR_CHAPTERS = [
     name: "Place the laser", start: { ...MR_OFF, kb: .06, lock: -5 }, knobs: ["lock"], hide: true,
     text: `A ring turns voltage into light: the drive slides its notch past the laser, and the four PAM4 symbols are the four dots.
       Three scores judge the result. RLM is 1 when the light levels are evenly spaced. TDECQ is what the eye loses against a perfect one of
-      the same swing. The last score is what counts in the end: the bit error rate at the receiver.`,
-    ask: "Find the best laser position for each score.",
+      the same swing. The last score is what counts in the end: the bit error rate at the receiver. The sweep also shows the extinction ratio, OMA (the swing between the outer levels) and OMA minus TDECQ.`,
+    ask: "Find the best laser detuning for each score.",
     spec: s => [
       ["Best RLM", r => -r.rlm, mrRlm], ["Lowest bit error rate", r => r.ber, r => eqBer(r.ber)], ["Lowest TDECQ", r => r.tdecq, r => mrDb(r.tdecq)],
     ].map(([what, score, show]) => {
@@ -336,7 +339,8 @@ const MR_CHAPTERS = [
       const [rlm, ber, tdecq] = [r => -r.rlm, r => r.ber, r => r.tdecq].map(f => mrBest(s.values, f));
       if ([rlm, ber, tdecq].every(r => s.tried.has(r))) return [true, `Three scores, three places. RLM only wants even steps, and it gets them with the dots
         centred on the steepest part of the curve. The bit error rate also depends on swing and speed. TDECQ is measured against the swing,
-        so it flatters a tiny, clean eye: ${mrDb(tdecq.tdecq)} at ${mrPm(tdecq.lock)}, where the bit error rate is ${eqBer(tdecq.ber)}.`];
+        so it flatters a tiny, clean eye: ${mrDb(tdecq.tdecq)} at ${mrPm(tdecq.lock)}, where the bit error rate is ${eqBer(tdecq.ber)}.
+        OMA minus TDECQ, which standards also limit, puts the swing back in. It peaks at ${mrPm(mrBest(s.values, r => -r.net).lock)}, right by the lowest bit error rate.`];
       if (!s.tried.has(rlm)) return [false, "RLM is best when the dots straddle the steepest part of the curve evenly."];
       if (!s.tried.has(ber)) return [false, "Now the bit error rate. Look close to where RLM was best."];
       return [false, "Now TDECQ. Keep going, and watch the swing."];
@@ -346,15 +350,15 @@ const MR_CHAPTERS = [
     name: "Size the coupling", start: { ...MR_OFF, kb: .06, lock: -20 }, knobs: ["kb", "lock"],
     text: `The gap to the bus waveguide sets how much light crosses into the ring on each pass. Weak coupling gives a narrow notch and
       a big swing, but light lingers and smears one symbol into the next. Strong coupling is fast, and the same voltage barely moves the light.`,
-    ask: "Get the bit error rate down to 4.5×10⁻⁵. Each coupling has its own best laser position.",
+    ask: "Get the bit error rate down to 4.5×10⁻⁵. Each coupling has its own best detuning.",
     goal({ now: r }) {
       const wide = mrRun({ ...r, kb: .15, lock: -65 });
       if (r.ber <= 4.5e-5) return [true, `${eqBer(r.ber)}, with a ${r.ghz.toFixed(0)} GHz linewidth. The laser had to move as well: the knobs do not
         separate. TDECQ would rather go on to 15%, where it reads ${mrDb(wide.tdecq)}. That ring is faster, but its swing is
-        ${(wide.oma / r.oma * 100).toFixed(0)}% of this one, and its bit error rate ${eqBer(wide.ber)}.`];
+        ${(wide.swing / r.swing * 100).toFixed(0)}% of this one, and its bit error rate ${eqBer(wide.ber)}.`];
       const best = mrBest(r, x => x.ber);
       return [false, best.ber > 4.5e-5 ? (r.kb < .08 ? `The ${r.ghz.toFixed(0)} GHz linewidth is too slow for this data, wherever the laser sits.`
-        : `The notch is now so wide that the drive only moves the light by ${(r.oma * 100).toFixed(0)}%.`)
+        : `The notch is now so wide that the drive only moves the light by ${(r.swing * 100).toFixed(0)}%.`)
         : "This coupling can do it. Move the laser."];
     },
   },
@@ -416,7 +420,8 @@ const MR_CHAPTERS = [
         const on = r.rx > 1 && r.post ? r : [...s.tried].filter(x => x.rx > 1 && x.post).at(-1), none = mrRun({ ...on, post: 0 });
         return [true, `Without a receive FFE, the tap removes smear nobody else would. With one, the receiver removes it and keeps the full swing: a tap of
           −${(-on.post).toFixed(2)} takes the bit error rate from ${eqBer(none.ber)} to ${eqBer(on.ber)}. TDECQ still calls it an improvement,
-          ${mrDb(none.tdecq)} to ${mrDb(on.tdecq)}, because it measures against the smaller swing.`];
+          ${mrDb(none.tdecq)} to ${mrDb(on.tdecq)}, because it measures against the smaller swing.
+          OMA minus TDECQ sees the loss: ${mrDbm(none.net)} to ${mrDbm(on.net)}.`];
       }
       if (!plain) return [false, r.rx > 1 ? "Take the receive FFE away again first." : r.post ? `${eqBer(r.ber)}, from ${eqBer(off.ber)} without the tap.` : ""];
       return [false, r.rx === 1 ? "That works. Now give the receiver an FFE." : r.post ? "Now turn the tap off." : "Now turn the tap on."];
@@ -505,38 +510,49 @@ function mrDrawEyes(q, r) {
 
 // Light passed against distance from resonance, with a dot where each symbol settles.
 function mrDrawRing(svg, r) {
-  const X = pm => 44 + (pm + 250) / 350 * 400, Y = t => 178 - t * 150, ring = mrRing(r), span = MR_RING.dl_dv_pm * MR_DRIVE.volts;
+  const X = pm => 44 + (pm + 250) / 350 * 400, Y = t => 270 - t * 242, ring = mrRing(r), span = MR_RING.dl_dv_pm * MR_DRIVE.volts;
   const curve = Array.from({ length: 176 }, (_, i) => -250 + 2 * i).map((pm, i) => (i ? "L" : "M") + X(pm).toFixed(1) + " " + Y(ring.through(pm)).toFixed(1)).join("");
   const dots = r.levels.map(l => r.lock - span * l);
-  svg.innerHTML = `<path class="rl-axis" d="M44 28V178H444M40 28h4M40 103h4M40 178h4"/>
+  svg.innerHTML = `<path class="rl-axis" d="M44 28V270H444M40 28h4M40 149h4M40 270h4"/>
     ${[[1, "100%"], [.5, "50%"], [0, "0"]].map(([t, s]) => `<text x="36" y="${Y(t) + 4}" text-anchor="end">${s}</text>`).join("")}
-    ${[-200, -100, 0].map(p => `<text x="${X(p)}" y="195" text-anchor="middle">${p < 0 ? "−" + -p : p}</text>`).join("")}
-    <text x="244" y="212" text-anchor="middle">Laser from the notch (pm)</text>
+    ${[-200, -100, 0].map(p => `<text x="${X(p)}" y="287" text-anchor="middle">${mrInt(p)}</text>`).join("")}
+    <text x="244" y="304" text-anchor="middle">Laser detuning from the notch (pm)</text>
     ${dots.map(p => `<path class="mr-guide" d="M${X(p)} ${Y(ring.through(p))}H452"/>`).join("")}
     <path class="mr-curve" d="${curve}"/>
     ${dots.map((p, i) => `<circle class="mr-dot" cx="${X(p)}" cy="${Y(ring.through(p))}" r="5"/>
       <text x="458" y="${Y(ring.through(p)) + 4}">${i}</text>`).join("")}`;
 }
 
-// The three scores against laser position. Runs that are not solved yet are left out.
-const MR_ROWS = [
-  ["RLM", r => r.rlm, [0, 1], [[0, "0"], [1, "1"]], "mr-rlm", r => -r.rlm],
-  ["TDECQ (dB)", r => r.tdecq, [4, -1], [[4, "4"], [0, "0"]], "mr-tdecq", r => r.tdecq],
-  ["Bit error rate", r => Math.log10(r.ber), [-1, -6], [[-1, "10⁻¹"], [-6, "10⁻⁶"]], "mr-ber", r => r.ber],
-];
+// The scores against detuning, each with its best point marked. Runs that are not solved
+// yet are left out. With `dotsOnly`, only what was tried shows, best points included.
+const mrRows = mw => {
+  const top = Math.round(10 * Math.log10(mw)) - 2, power = [[top - 8, top], [[top - 8, mrInt(top - 8)], [top, mrInt(top)]]];   // [dBm]
+  return [
+    ["RLM", r => r.rlm, [0, 1], [[0, "0"], [1, "1"]]],
+    ["TDECQ (dB)", r => -r.tdecq, [-4, 1], [[-4, "4"], [0, "0"]]],
+    ["Bit error rate", r => -Math.log10(r.ber), [1, 6], [[1, "10⁻¹"], [6, "10⁻⁶"]]],
+    ["Extinction ratio (dB)", r => r.er, [0, 30], [[0, "0"], [30, "30"]]],
+    ["OMA (dBm)", r => r.oma, ...power],
+    ["OMA − TDECQ (dBm)", r => r.net, ...power],
+  ];
+};
+const mrInt = x => x < 0 ? "−" + -x : String(x);
 function mrDrawScores(svg, now, runs, dotsOnly) {
-  const X = pm => 64 + (pm + 160) / 160 * 416;
-  svg.innerHTML = MR_ROWS.map(([name, get, [lo, hi], ticks, cls, score], i) => {
-    const base = 62 + i * 58, Y = r => base - (Math.min(Math.max((get(r) - lo) / (hi - lo), 0), 1) || 0) * 44;
-    const best = !dotsOnly && runs.length === MR_LOCKS.length && runs.reduce((a, b) => score(b) < score(a) ? b : a);
-    return `<path class="rl-axis" d="M64 ${base - 44}V${base}H480"/><text x="70" y="${base - 46}">${name}</text>
-      ${ticks.map(([v, s]) => `<text x="58" y="${base - (v - lo) / (hi - lo) * 44 + 4}" text-anchor="end">${s}</text>`).join("")}
-      ${dotsOnly ? runs.map(r => `<circle class="${cls}" cx="${X(r.lock)}" cy="${Y(r)}" r="3"/>`).join("")
-        : `<path class="${cls}" d="${runs.map((r, j) => (j ? "L" : "M") + X(r.lock).toFixed(1) + " " + Y(r).toFixed(1)).join("")}"/>`}
-      ${best ? `<path class="mr-best" d="M${X(best.lock)} ${Y(best) - 7}v14"/>` : ""}
-      <circle class="mr-now" cx="${X(now.lock)}" cy="${Y(now)}" r="4.5"/>`;
-  }).join("") + [-160, -120, -80, -40, 0].map(p => `<text x="${X(p)}" y="195" text-anchor="middle">${p < 0 ? "−" + -p : p}</text>`).join("") +
-    `<text x="272" y="212" text-anchor="middle">Laser position (pm)</text>`;
+  svg.innerHTML = mrRows(now.mw).map(([name, get, [lo, hi], ticks], i) => {
+    const x0 = i < 3 ? 50 : 410, base = 88 + i % 3 * 88, X = pm => x0 + (pm + 160) / 160 * 290;
+    const Y = r => base - Math.min(Math.max((get(r) - lo) / (hi - lo), 0), 1) * 70;
+    const top = (dotsOnly || runs.length === MR_LOCKS.length) && mrBest(now, r => -get(r)), best = runs.includes(top) && top;
+    const right = best && best.lock < -50;           // which side of the marker has room for its label
+    return `<path class="rl-axis" d="M${x0} ${base - 70}V${base}H${x0 + 290}"/><text x="${x0 + 6}" y="${base - 73}">${name}</text>
+      ${ticks.map(([v, t]) => `<text x="${x0 - 6}" y="${base - (v - lo) / (hi - lo) * 70 + 4}" text-anchor="end">${t}</text>`).join("")}
+      ${dotsOnly ? runs.map(r => `<circle class="mr-try" cx="${X(r.lock)}" cy="${Y(r)}" r="3"/>`).join("")
+        : `<path class="mr-curve" d="${runs.map((r, j) => (j ? "L" : "M") + X(r.lock).toFixed(1) + " " + Y(r).toFixed(1)).join("")}"/>`}
+      ${best ? `<path class="mr-best" d="M${X(best.lock)} ${Y(best)}V${base}"/><circle class="mr-best" cx="${X(best.lock)}" cy="${Y(best)}" r="7"/>
+        <text class="mr-best" x="${X(best.lock) + (right ? 10 : -10)}" y="${base - 5}" text-anchor="${right ? "start" : "end"}">best at ${mrPm(best.lock)}</text>` : ""}
+      <circle class="mr-now" cx="${X(now.lock)}" cy="${Y(now)}" r="4"/>
+      ${i % 3 < 2 ? "" : [-160, -120, -80, -40, 0].map(p => `<text x="${X(p)}" y="281" text-anchor="middle">${mrInt(p)}</text>`).join("") +
+        `<text x="${x0 + 145}" y="298" text-anchor="middle">Laser detuning (pm)</text>`}`;
+  }).join("");
 }
 
 function initMrmLab(openInEditor) {
@@ -549,7 +565,9 @@ function initMrmLab(openInEditor) {
       stat("RLM", mrRlm(r), "1 is evenly spaced") +
       stat("TDECQ", mrDb(r.tdecq), r.tdecq === Infinity ? "too smeared to score" : "lost against a perfect eye") +
       stat("Bit error rate", eqBer(r.ber), "at the receiver, estimated") +
-      stat("Swing", (r.oma * r.mw).toFixed(2) + " mW", `outer levels, ${r.er.toFixed(1)} dB apart`);
+      stat("Extinction ratio", r.er.toFixed(1) + " dB", "between the outer levels") +
+      stat("OMA", mrDbm(r.oma), "swing of the outer levels") +
+      stat("OMA − TDECQ", mrDbm(r.net), "swing left after the penalty");
     mrDrawEyes(q, r);
     mrDrawRing(q(".mr-ring svg"), r);
     q(".mr-picks").hidden = !s.last;
@@ -559,7 +577,7 @@ function initMrmLab(openInEditor) {
     cancelAnimationFrame(job);
     const svg = q(".mr-scores svg");
     if (hide) return mrDrawScores(svg, r, [...s.tried], true);
-    // solve the other laser positions a few at a time, so the sliders stay quick
+    // solve the other detunings a few at a time, so the sliders stay quick
     const done = [];
     const fill = () => {
       const until = performance.now() + 12;
@@ -575,7 +593,7 @@ function initMrmLab(openInEditor) {
     kb: { label: "Bus coupling", values: [.03, .04, .05, .06, .07, .08, .09, .1, .12, .15, .2], show: mrShare },
     kd: { label: "Drop coupling", values: [0, .001, .002, .003, .004, .005, .0075, .01, .015, .02], show: v => v ? mrShare(v) : "none" },
     radius: { label: "Ring radius", values: [4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10], show: v => `${v} µm` },
-    lock: { label: "Laser position", values: MR_LOCKS.toReversed(), show: mrPm },
+    lock: { label: "Laser detuning", values: MR_LOCKS.toReversed(), show: mrPm },
     mw: { label: "Laser power", values: MR_POWERS, show: v => `${v} mW` },
     post: { label: "Transmit FFE tap", values: steps(16, .02).map(x => -x || 0), show: v => v ? "−" + (-v).toFixed(2) : "off" },
     rx: { label: "Receiver", values: [1, 5], show: v => v > 1 ? "5-tap FFE" : "no equalizer" },
@@ -600,9 +618,9 @@ function initMrmLab(openInEditor) {
         </div>
         <div class="rl-plots">
           <figure class="mr-ring"><figcaption>Light passed by the ring <i class="k-dot">symbols 0 to 3</i></figcaption>
-            <svg viewBox="0 0 490 218" role="img" aria-label="Light passed by the ring against laser position, with the four symbols"></svg></figure>
-          <figure class="mr-scores"><figcaption>Scores, better is up <i class="k-now">now</i> <i class="k-best">best position</i></figcaption>
-            <svg viewBox="0 0 490 218" role="img" aria-label="RLM, TDECQ and bit error rate against laser position"></svg></figure>
+            <svg viewBox="0 0 490 310" role="img" aria-label="Light passed by the ring against laser detuning, with the four symbols"></svg></figure>
+          <figure class="mr-scores"><figcaption>Detuning sweep, better is up <i class="k-now">now</i> <i class="k-best">best</i></figcaption>
+            <svg viewBox="0 0 710 304" role="img" aria-label="RLM, TDECQ, bit error rate, extinction ratio, OMA and OMA minus TDECQ against laser detuning, with the best point of each"></svg></figure>
         </div>`,
       edit: ({ now }) => openInEditor(mrDesign(now)),
     });

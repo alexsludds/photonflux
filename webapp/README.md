@@ -176,7 +176,8 @@ refresh the saved runs with `python scripts/capture_ring_lab.py`.
 
 **Designing a ring transmitter** has seven steps on example 46's 53 GBd PAM4 ring. Find the
 laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit error rate, and
-see that they differ. Then choose bus coupling, ring radius, drop coupling and laser power, try
+see that they differ. The detuning sweep marks the best point of each, and of extinction ratio,
+OMA and OMA − TDECQ. Then choose bus coupling, ring radius, drop coupling and laser power, try
 a transmit FFE with and without a receive FFE, correct the level spacing, and finish with one
 design that meets every target. `mrm-lab.js` solves the ring's field equation for a 256-symbol
 pattern in a few milliseconds. `tests/test_mrm_lab.py` holds the light to the circuit solver

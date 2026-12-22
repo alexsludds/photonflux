@@ -59,7 +59,7 @@ lightQuery.addEventListener("change", () => { if (themeMode() === "system") them
 // darken each until it reads (3:1 against white), keeping its hue.
 const inkCache = new Map();
 function traceInk(hex) {
-  if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return hex;
+  if (!/^#[0-9a-f]{6}$/i.test(hex || "")) hex = "#a5afab";   // a probe saved without a colour
   const light = isLight(), key = light + hex;
   if (inkCache.has(key)) return inkCache.get(key);
   let rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);

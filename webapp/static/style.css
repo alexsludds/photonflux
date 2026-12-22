@@ -189,6 +189,7 @@ input.stab-rename { width: 150px; height: 22px; padding: 0 4px; font: inherit; }
 #btn-run, #btn-stop, #btn-run-menu { display: flex; align-items: center; gap: 5px; height: 30px; font-weight: 600; }
 #btn-run { background: var(--ink); color: var(--canvas); border-radius: var(--r); padding: 0 15px 0 10px; }
 #btn-run:hover, #btn-run-menu:hover { opacity: .88; }
+#btn-run[hidden] + #btn-run-menu { display: none; }
 #btn-run-menu { background: var(--ink); color: var(--canvas); padding: 0 5px; margin-left: 1px;
   border-radius: 0 var(--r) var(--r) 0; }
 #btn-run:has(+ #btn-run-menu:not([hidden])) { border-radius: var(--r) 0 0 var(--r); }
@@ -358,9 +359,7 @@ g:hover > .wire { stroke-width: 3; }
 #insp-ami .insp-row label { overflow: hidden; text-overflow: ellipsis; font: 11px var(--mono); }
 #insp-ami .insp-row.ami-set label { color: var(--ink); font-weight: 700; }
 .about { color: var(--ink-2); line-height: 1.55; font-size: 12px; } .about div { white-space: pre-line; padding: 4px 0 6px; }
-.about summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; padding: 4px 0; font-size: 13px; }
-.about summary::-webkit-details-marker { display: none; }
-.about summary:hover { color: var(--ink); } .about summary svg { width: 12px; height: 12px; transform: rotate(-90deg); } .about[open] summary svg { transform: none; }
+.about summary { padding: 4px 0; font-size: 13px; }
 .out-h { display: flex; font-weight: 600; margin-top: 12px; }
 .out-h span { margin-left: auto; color: var(--ink-3); font-weight: 400; }
 .out-row { display: flex; align-items: center; gap: 8px; min-height: 30px; width: calc(100% + 16px); margin: 0 -8px; padding: 0 8px;
@@ -431,7 +430,10 @@ body.results-max #results { flex: 1; height: auto !important; border-top: 0; }
 #tab-eye.none > :not(#eye-hint) { display: none; }
 #eye-stage { min-width: 0; min-height: 0; padding: 12px; overflow: auto; }
 #eye-pair { display: grid; gap: 14px; height: 100%; }
-#eye-pair.paired { grid-template-columns: 1fr 1fr; }
+/* caption, eye and figures share rows, so the two eyes stay the same height */
+#eye-pair.paired { grid-template: auto minmax(130px, 1fr) auto / 1fr 1fr; row-gap: 6px; }
+#eye-pair.paired .eye-panel { display: grid; grid-template-rows: subgrid; grid-row: span 3; }
+#eye-pair.paired canvas { height: 0; min-height: 100%; }
 .eye-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .eye-panel canvas { display: block; width: 100%; flex: 1 1 0; min-height: 130px; }
 .eye-cap { font-size: 12px; color: var(--ink-2); flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -443,6 +445,7 @@ body.results-max #results { flex: 1; height: auto !important; border-top: 0; }
 #eye-side .f { grid-template-columns: minmax(0, 1fr) 124px; }
 .sec-h { display: flex; align-items: center; justify-content: space-between; }
 #tq-details .fields { padding-top: 10px; }
+#tq-result .stat .v { color: var(--ink); }
 #tq-result:empty { display: none; }
 #tq-result { font-size: 12px; line-height: 1.5; color: var(--ink-2); display: flex; flex-direction: column; gap: 8px; }
 #tq-result .tq-dim { color: var(--ink-3); } #tq-result .tq-err { color: var(--err); }

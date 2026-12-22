@@ -755,8 +755,9 @@ function renderTabStrip() {
     name.addEventListener("dblclick", () => beginTabRename(t, name));
     holder.appendChild(el);
   });
-  holder.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  showActiveTab();
 }
+const showActiveTab = () => $("tabs").querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
 function beginTabRename(t, nameEl) {
   const inp = document.createElement("input");
@@ -2034,7 +2035,7 @@ function renderOutline(body) {
     <button class="icon-btn" data-hide="${i}" title="${p.hide ? "Show in plots" : "Hide from plots"}">${
       icon(p.hide ? "eye-off" : "eye")}</button></div>`).join("");
   body.innerHTML = `<div class="insp-title">${escapeHtml(tabTitle(tabs[activeTab] || {}))}</div>
-    ${(sheet.notes || []).map((n) => `<details class="about"><summary>${icon("chevron")}About this circuit</summary>
+    ${(sheet.notes || []).map((n) => `<details class="about"><summary>About this circuit</summary>
       <div>${escapeHtml((n.lines || String(n.text || "").split("\n")).join("\n"))}</div></details>`).join("")}
     <div class="out-h">Probes<span>${sheet.probes.length || ""}</span></div>
     ${probes || `<p class="note">Press P and click a port to record its signal.</p>`}
@@ -3293,6 +3294,7 @@ function renderPlots(res) {
 {
   let eyeTimer = 0;
   new ResizeObserver(() => { if (view.fit) zoomToFit(); }).observe($("canvas-wrap"));
+  new ResizeObserver(showActiveTab).observe($("tabs"));
   new ResizeObserver(() => {
     layoutPlots();
     clearTimeout(eyeTimer);
@@ -3754,10 +3756,12 @@ function drawEye(canvas, shown, t, perSweep, metricsEl) {
   ctx.textBaseline = "middle";
   const raw = (hi - lo) / Math.max(2, plotH / 48), mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].find((m) => m * mag >= raw) * mag;
+  const top = Math.max(Math.abs(lo), Math.abs(hi));
+  const num = top >= 0.1 && top < 1e4 ? plainNum : tickNum(unit);
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
     const val = Math.abs(v) < step / 1e6 ? 0 : v;
     ctx.fillRect(plotX - 4, py(val), 4, 1);
-    ctx.fillText(fmtSI(val), plotX - 8, py(val));
+    ctx.fillText(num(val), plotX - 8, py(val));
   }
   ctx.textAlign = "center";
   ctx.textBaseline = "top";

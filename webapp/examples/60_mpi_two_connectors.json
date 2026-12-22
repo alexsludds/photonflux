@@ -1,0 +1,136 @@
+{
+ "title": "Multipath interference: two connectors",
+ "group": "Passive photonics",
+ "description": "Two connectors with −26 dB of reflectance on 10 m of fiber. Light reflected twice is 52 dB down, yet its field moves the received power by ±0.5% as the laser drifts by c/(2nL) ≈ 10 MHz",
+ "schematic": {
+  "notes": [
+   {
+    "x": 40,
+    "y": -53,
+    "title": "Multipath interference — what this testbench does",
+    "lines": [
+     "CW laser LAS feeds a 40 dB pad PAD, then two connectors C1",
+     "and C2 (mirrors, R = 0.0025 or -26 dB) on 10 m of fiber.",
+     "Light that reflects at C2 and again at C1 is 52 dB weaker",
+     "than the signal, but its field adds to it. Sweeping the",
+     "laser over 0.23 pm (40 MHz) moves rx by +/-0.5%.",
+     "The pad keeps the laser, itself a mirror, out of it.",
+     "",
+     "Raise R of both connectors to 0.01 (-20 dB): +/-2%."
+    ]
+   }
+  ],
+  "instances": {
+   "LAS": {
+    "type": "cw_laser",
+    "x": 40,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "power": 0.1,
+     "wavelength_nm": 1310.0
+    }
+   },
+   "GND": {
+    "type": "ground",
+    "x": 40,
+    "y": 250,
+    "rot": 0,
+    "settings": {}
+   },
+   "PAD": {
+    "type": "opt_atten",
+    "x": 160,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "atten_db": 40.0
+    }
+   },
+   "C1": {
+    "type": "opt_mirror",
+    "x": 300,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "R": 0.002512,
+     "il_db": 0.0
+    }
+   },
+   "FIB": {
+    "type": "waveguide",
+    "x": 430,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "length_m": 10.0,
+     "loss_dB_cm": 0.0,
+     "neff": 1.468,
+     "n_group": 1.468,
+     "center_wavelength_nm": 1310.0,
+     "wavelength_nm": 1310.0
+    }
+   },
+   "C2": {
+    "type": "opt_mirror",
+    "x": 580,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "R": 0.002512,
+     "il_db": 0.0
+    }
+   },
+   "TT": {
+    "type": "opt_term",
+    "x": 720,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "return_loss_db": 80.0
+    }
+   }
+  },
+  "wires": [
+   {
+    "from": "LAS,p1",
+    "to": "PAD,p1"
+   },
+   {
+    "from": "LAS,p2",
+    "to": "GND,p1"
+   },
+   {
+    "from": "PAD,p2",
+    "to": "C1,p1"
+   },
+   {
+    "from": "C1,p2",
+    "to": "FIB,p1"
+   },
+   {
+    "from": "FIB,p2",
+    "to": "C2,p1"
+   },
+   {
+    "from": "C2,p2",
+    "to": "TT,p1"
+   }
+  ],
+  "probes": [
+   {
+    "name": "rx",
+    "at": "C2,p2",
+    "color": "#e6862c"
+   }
+  ]
+ },
+ "analysis": {
+  "mode": "dcsweep",
+  "instance": "*",
+  "param": "wavelength_nm",
+  "start": 1309.999883099,
+  "stop": 1310.000116901,
+  "points": 401
+ }
+}

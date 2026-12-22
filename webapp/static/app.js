@@ -3164,6 +3164,9 @@ const tickNum = (unit) => (["mW", "nm", "dB", "dBm", "V/V"].includes(unit) ? pla
 const linTicks = (unit) => (u, splits) => {
   const top = Math.max(...splits.map((v) => Math.abs(v || 0)));
   const num = top >= 0.1 && top < 1e4 ? plainNum : tickNum(unit);   // no prefix needed
+  const step = Math.abs(splits[1] - splits[0]);
+  if (step > 0 && num === plainNum && step < top * 2e-6)            // a very narrow sweep: long labels, so every second one
+    return splits.map((v, i) => (v == null || i % 2 ? "" : v.toFixed(Math.min(9, Math.ceil(-Math.log10(step))))));
   return splits.map((v) => (v == null ? "" : num(v)));
 };
 // On log axes uPlot splits every mantissa 1..9 per decade; label only the

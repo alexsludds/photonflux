@@ -44,5 +44,20 @@
       [{"kp": 0.0001}, {"kp": 3e-05}],
       [{"dfe": true, "before": true}, {"kp": 0.0005, "ki": 1e-08}]
     ]
+  },
+  "mpi": {
+    "card": "Reading an eye through its own echoes",
+    "names": ["MP_CHAPTERS", "mpRun", "MP_KNOBS", "mpStats"],
+    "moves": [
+      [{"refl": -26}],
+      [{"drift": 2}, {"drift": 5}],
+      [{"er": 5}, {"er": 7}],
+      [{"metres": 50}, {"width": 1000000.0}],
+      [{"follow": 1000000.0}, {"width": 100000.0}],
+      [{"n": 4}, {"n": 8}],
+      [{"refl": -22}, {"refl": -25}],
+      [{"clean": 2}, {"clean": 4}],
+      [{"refl": -24, "er": 5}, {"follow": 1000000.0}]
+    ]
   }
 }

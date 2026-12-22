@@ -157,6 +157,24 @@ const labCases = {
     },
     async show() { await runSim(); return ["eye", "ptx"]; },
   },
+  "60_mpi_two_connectors": {
+    title: "Reading an eye through its own echoes",
+    help: "Reflections 50 dB down still close a PAM4 eye. Find out why, and write the connector limit.",
+    icon: "M0 32 H100 M28 14 V50 M72 14 V50 M66 24 H34 L42 18 M34 24 L42 30 M34 42 H94 L86 36 M94 42 L86 48",
+    init: open => initMpiLab(open),
+    name: d => `Two connectors at ${d.refl} dB, ${d.metres} m apart`,
+    apply({ instances: i }, d, analysis) {
+      const span = 4 * (MP_LAMBDA * 1e9) ** 2 * 1e-9 / (2 * MP_N * d.metres);       // four fringes [nm]
+      i.C1.settings.R = i.C2.settings.R = +(10 ** (d.refl / 10)).toPrecision(4);
+      i.FIB.settings.length_m = d.metres;
+      Object.assign(analysis, { start: 1310 - span / 2, stop: 1310 + span / 2 });
+    },
+    async show() {
+      await runSim();
+      setHint("This is the still picture: how one pair moves the power as the laser drifts. The editor does not add up the pairs or count errors.");
+      return ["plots"];
+    },
+  },
 };
 
 function labDocument(doc, spec, design) {

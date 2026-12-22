@@ -20,7 +20,7 @@ const PROGRESS_KEY = "photonflux.learn.v1";
 const el = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------------------
-// left panel: Parts or Learn
+// left panel: Parts, Library or Learn
 // ---------------------------------------------------------------------------
 let railPanel = "parts";
 const learnShown = () => railPanel === "learn" && !document.body.classList.contains("no-left");
@@ -81,6 +81,7 @@ async function loadIndexes() {
     if (m.example) (lessonsByExample[m.example] = lessonsByExample[m.example] || []).push(id);
   }
   renderLearn();
+  renderLibrary();       // its cards link to the lessons
 }
 
 // ---------------------------------------------------------------------------

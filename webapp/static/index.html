@@ -47,7 +47,6 @@
     <symbol id="i-up" viewBox="0 0 16 16"><path d="M4.500 9.500 8 6l3.500 3.500"/></symbol>
     <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 3v7M5 7.500 8 10.500l3-3M3.500 13h9"/></symbol>
     <symbol id="i-learn" viewBox="0 0 16 16"><path d="M1.5 6.300 8 3.200l6.500 3.100L8 9.400zM4 7.700v3.500c0 .9 1.800 1.800 4 1.800s4-.9 4-1.800V7.700"/></symbol>
-    <symbol id="i-library" viewBox="0 0 16 16"><path d="M3 3h2.700v10H3zM5.700 3h2.700v10H5.700zM9.300 3.900l2.500-.7 2.300 9-2.500.7z"/></symbol>
     <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.500 8.500 3 3 6-7"/></symbol>
     <symbol id="i-pin" viewBox="0 0 16 16"><path d="M5.500 2.500h5M6.500 2.500v4L4.300 9.300h7.400L9.500 6.500v-4M8 9.300v4.200"/></symbol>
     <symbol id="i-compare" viewBox="0 0 16 16"><path d="M1.800 11c2.500 0 2.500-6 5-6s2.500 6 7.400 6"/><path d="M1.800 8c3 0 3.500 3.500 5.500 3.500S10 5.500 14.200 5.500" stroke-dasharray="1.500 2"/></symbol>
@@ -66,8 +65,6 @@
   <div id="tabs" role="tablist" aria-label="Open schematics"></div>
   <button id="btn-newtab" class="icon-btn" title="New schematic"><svg class="ico"><use href="#i-plus"/></svg></button>
   <span class="tb-spacer"></span>
-  <button id="btn-library" class="text-btn" title="Example circuits and guided experiments (E)"><svg class="ico"><use href="#i-library"/></svg><span>Library</span></button>
-  <button id="btn-learn" class="text-btn" title="Interactive lessons (L)"><svg class="ico"><use href="#i-learn"/></svg><span>Learn</span></button>
   <button id="btn-command" title="Search parts, circuits, lessons and actions">
     <svg class="ico"><use href="#i-search"/></svg><span>Search</span><kbd>&#8984;K</kbd></button>
   <span id="run-progress-label" hidden></span>
@@ -83,7 +80,7 @@
     <button data-run="only">Run the selected step only <kbd>&#8997;&#8984;&#8629;</kbd></button>
   </div>
   <div id="pane-toggles">
-    <button id="btn-pane-left" class="icon-btn" title="Parts panel"><svg class="ico"><use href="#i-left"/></svg></button>
+    <button id="btn-pane-left" class="icon-btn" title="Left panel"><svg class="ico"><use href="#i-left"/></svg></button>
     <button id="btn-results-toggle" class="icon-btn" title="Results panel"><svg class="ico"><use href="#i-bottom"/></svg></button>
     <button id="btn-pane-right" class="icon-btn" title="Setup panel"><svg class="ico"><use href="#i-right"/></svg></button>
   </div>
@@ -101,8 +98,9 @@
 <div id="main">
   <aside id="sidepanel">
     <div id="rail" class="seg" role="tablist" aria-label="Left panel">
-      <button type="button" role="tab" class="rail-btn on" data-panel="parts">Parts</button>
-      <button type="button" role="tab" class="rail-btn" data-panel="learn">Learn</button>
+      <button type="button" role="tab" class="rail-btn on" data-panel="parts" title="Parts (I)">Parts</button>
+      <button type="button" role="tab" class="rail-btn" data-panel="library" title="Example circuits and guided experiments (E)">Library</button>
+      <button type="button" role="tab" class="rail-btn" data-panel="learn" title="Interactive lessons (L)">Learn</button>
     </div>
     <div id="palette" class="sp-pane" data-pane="parts">
     <div class="search-field">
@@ -116,6 +114,14 @@
       <button id="btn-upva" class="text-btn"
         title="Compile a Verilog-A model via openvaf/bosdi to a JAX component and add it to the parts list. All ports are electrical; bridge power-domain optical ports with the Field/Power adapters."><svg class="ico"><use href="#i-plus"/></svg><span>Verilog-A model&hellip;</span></button>
     </div>
+    </div>
+    <div id="library" class="sp-pane" data-pane="library" hidden>
+    <div class="search-field">
+      <svg class="ico"><use href="#i-search"/></svg>
+      <input id="library-search" type="text" placeholder="Find a circuit" title="Find a circuit (E)"
+        autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div id="library-items"></div>
     </div>
     <div id="learn" class="sp-pane" data-pane="learn" hidden></div>
   </aside>
@@ -141,7 +147,7 @@
       <div id="canvas-empty" hidden>
         <h2>Start with a circuit</h2>
         <p>Open a working circuit and change it, follow a lesson, or drag parts in from the left.</p>
-        <div><button class="btn primary" data-act="examples">Browse the library</button>
+        <div><button class="btn primary" data-act="library">Browse the library</button>
           <button class="btn" data-act="learn">Start a lesson</button>
           <button class="btn" data-act="parts">Find a part</button></div>
       </div>

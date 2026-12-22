@@ -128,11 +128,10 @@ examples and the parts of the open circuit. `E` opens the Library, `L` opens Lea
 
 ## Learn, Library and writing lessons
 
-**Library** and **Learn** are in the top bar. Library opens a searchable gallery:
-the guided experiments first, then every reference testbench in `examples/`,
-grouped. Learn shows the interactive lessons, grouped into chapters, in the left
-panel. The tabs at the top of that panel switch between **Parts** (the component
-palette) and **Learn**.
+The left panel has three tabs. **Parts** is the component palette. **Library**
+holds the guided experiments, then every reference testbench in `examples/`, in
+collapsible groups with a search. **Learn** holds the interactive lessons,
+grouped into chapters.
 
 A **lesson** is a slide deck tied to a live testbench. Opening one loads its
 circuit into a tab, and each slide can:
@@ -164,7 +163,7 @@ open lesson rewords its slides in place.
 
 ## Experiments
 
-Open **Library** in the top bar. The guided experiments are at the top.
+Open the **Library** tab in the left panel. The guided experiments are at the top.
 
 **Can SKY130 drive a ring at 53 GBd?** opens a full-screen challenge in four steps. Start from a
 closed optical eye, find what closes it, size the SKY130 driver, place the laser,

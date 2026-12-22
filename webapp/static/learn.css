@@ -126,7 +126,7 @@
 .spot-tag text { fill: var(--canvas); font: 600 11px var(--sans); }
 
 /* ---- presentation: slides beside the live circuit ----------------------- */
-body.present :is(#rail, #rightcol, #tabs, #btn-newtab, #btn-library, #btn-learn, #btn-command, #pane-toggles, #run-actions, #canvas-tools) { display: none; }
+body.present :is(#rail, #rightcol, #tabs, #btn-newtab, #btn-command, #pane-toggles, #run-actions, #canvas-tools) { display: none; }
 body.present #sidepanel:has(#learn) { width: min(46vw, 760px); display: flex; }
 body.present .ls-scroll { padding: 8px 36px 28px; }
 body.present .ls-dots { padding: 4px 36px 14px; }

@@ -1728,7 +1728,7 @@ window.addEventListener("keydown", (ev) => {
     case "+": case "=": zoomBy(1.25); break;
     case "-": zoomBy(0.8); break;
     case "n": case "N": toggleNotes(); break;
-    case "e": case "E": ev.preventDefault(); openGallery(); break;
+    case "e": case "E": ev.preventDefault(); showLibrary(); break;
     case "l": case "L": ev.preventDefault(); railShow("learn"); break;
     case "?": openShortcuts(); break;
     case "Delete": case "Backspace": ev.preventDefault(); deleteSelection(); break;

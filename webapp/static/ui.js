@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // Shell UI: theme, toasts, dialogs, the main menu, the command palette, the
-// example gallery and the shortcut sheet. Loaded before app.js, whose globals
+// library and the shortcut sheet. Loaded before app.js, whose globals
 // ($, state, sheet, CAT, ...) are only touched from inside functions.
 // ---------------------------------------------------------------------------
 "use strict";
@@ -168,7 +168,7 @@ function openMainMenu() {
   showContextMenu(r.left, r.bottom + 6, [
     { label: "New schematic", action: newTab },
     { label: "Open file…", action: () => $("file-load").click() },
-    { label: "Library…", hint: "E", action: () => openGallery() },
+    { label: "Library…", hint: "E", action: showLibrary },
     { label: "Lessons", hint: "L", action: () => railShow("learn") },
     { label: "Run history…", action: () => $("history-run").click() },
     { label: "Save as JSON", hint: "⌘S", action: saveJSON },
@@ -216,7 +216,7 @@ function commandItems() {
   const act = (t, sub, run) => ({ g: "Actions", t, sub: keyText(sub), run });
   const items = [
     act("Run simulation", "⌘↩", () => runSim("all")),
-    act("Browse the library", "E", () => openGallery()),
+    act("Browse the library", "E", showLibrary),
     act("Browse lessons", "L", () => railShow("learn")),
     act("Run history", "", () => $("history-run").click()),
     act("Robustness study", "", () => $("robust-run").click()),
@@ -377,72 +377,72 @@ async function fillThumb(el) {
   el.innerHTML = thumbCache.get(id);
 }
 
-function openGallery() {
-  const groups = [...new Set(EXAMPLES.map((e) => e.group || "More"))];
-  const m = openModal(`${modalHead("Library", `<div class="search-field">${icon("search")}
-      <input type="text" placeholder="Filter the library" spellcheck="false" aria-label="Filter the library"></div>`)}
-    <div class="gal-main"><nav class="gal-nav"></nav><div class="gal-list"></div></div>`, "gallery", "Library");
-  const list = m.el.querySelector(".gal-list"), nav = m.el.querySelector(".gal-nav");
-  const inp = m.el.querySelector("input");
-  const io = new IntersectionObserver((es) => es.forEach((e) => {
-    if (e.isIntersecting) { io.unobserve(e.target); fillThumb(e.target); }
+// The Library tab of the left panel. Groups fold like the parts list; a search
+// shows every match, and Enter opens the first.
+const LAB_GROUP = "Guided experiments";
+let openGroups = new Set([LAB_GROUP, "Links & receivers"]);
+try { openGroups = new Set(JSON.parse(localStorage.getItem("photonflux_groups")) || openGroups); } catch {}
+let thumbWatch = null;
+
+function renderLibrary() {
+  const list = $("library-items"), q = $("library-search").value.trim().toLowerCase();
+  const hit = (text) => q.split(/\s+/).every((w) => text.toLowerCase().includes(w));
+  const groups = new Map();
+  const add = (g, html) => (groups.get(g) || groups.set(g, []).get(g)).push(html);
+  for (const [id, l] of Object.entries(labCases))
+    if (hit(`${LAB_GROUP} ${l.title} ${l.help}`)) add(LAB_GROUP, labCard(id));
+  for (const e of EXAMPLES) {
+    if (!hit(`${e.title} ${e.description} ${e.group} ${e.id}`)) continue;
+    // the description often repeats the title: only show what it adds
+    const d = e.description && e.description !== e.title ? e.description : "";
+    add(e.group || "More", `<div class="lib-item"><button class="lib-card" data-id="${uiEsc(e.id)}" title="${uiEsc(d)}">
+      <span class="lib-thumb" data-ex="${uiEsc(e.id)}"></span>
+      <span><b>${uiEsc(e.title)}</b><small>${/^\d+/.exec(e.id)?.[0] || ""}${d ? ` · ${uiEsc(d)}` : ""}</small></span></button>${
+        pfLearn.lessonsFor(e.id).map((l) => `<button class="lib-lesson" data-lesson="${uiEsc(l)}">${
+          icon("learn")}<span>Lesson: ${uiEsc(pfLearn.INDEX.lessons[l].title)}</span></button>`).join("")}</div>`);
+  }
+  list.innerHTML = [...groups].map(([g, rows]) => {
+    const open = !!q || openGroups.has(g);
+    return `<button class="pal-cat${open ? " open" : ""}" data-group="${uiEsc(g)}" aria-expanded="${open}">${
+      icon("chevron")}${uiEsc(g)}<span class="n">${rows.length}</span></button>${open ? rows.join("") : ""}`;
+  }).join("") || `<div class="empty">Nothing in the library matches “${uiEsc(q)}”.</div>`;
+  // each schematic is fetched and drawn as it scrolls into view
+  thumbWatch?.disconnect();
+  thumbWatch = new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.isIntersecting) { thumbWatch.unobserve(e.target); fillThumb(e.target); }
   }), { root: list, rootMargin: "240px" });
-  m.onclose = () => io.disconnect();
-  const fill = () => {
-    const q = inp.value.trim().toLowerCase();
-    const hit = EXAMPLES.filter((e) => !q || q.split(/\s+/).every((w) =>
-      `${e.title} ${e.description} ${e.group} ${e.id}`.toLowerCase().includes(w)));
-    const labs = Object.entries(labCases).filter(([, l]) => !q || q.split(/\s+/).every((w) =>
-      `guided experiments ${l.title} ${l.help}`.toLowerCase().includes(w)));
-    list.innerHTML = (labs.length ? `<section data-g="labs"><h3>Guided experiments</h3><div class="gal-grid">${
-      labs.map(([id]) => labCard(id)).join("")}</div></section>` : "") + (groups.map((g, gi) => {
-      const xs = hit.filter((e) => (e.group || "More") === g);
-      return xs.length ? `<section data-g="${gi}"><h3>${uiEsc(g)}</h3><div class="gal-grid">${xs.map((e) => {
-        // the description often repeats the title: only show what it adds
-        const d = e.description && e.description !== e.title ? e.description : "";
-        return `<button class="gal-card" data-id="${uiEsc(e.id)}"><div class="gal-thumb" data-ex="${uiEsc(e.id)}"></div>
-          <div class="t"><span class="num">${/^\d+/.exec(e.id)?.[0] || ""}</span>${uiEsc(e.title)}</div><div class="d">${uiEsc(d)}</div>${
-            pfLearn.lessonsFor(e.id).map((l) => `<span class="gal-lesson" role="link" tabindex="0" data-lesson="${uiEsc(l)}">${
-              icon("learn")}${uiEsc(pfLearn.INDEX.lessons[l].title)}</span>`).join("")}</button>`;
-      }).join("")}</div></section>` : "";
-    }).join("") || (labs.length ? "" : `<div class="empty">Nothing in the library matches “${uiEsc(q)}”.</div>`));
-    nav.innerHTML = (labs.length ? `<button data-g="labs">Guided experiments<span>${labs.length}</span></button>` : "") + groups.map((g, gi) => {
-      const n = hit.filter((e) => (e.group || "More") === g).length;
-      return n ? `<button data-g="${gi}">${uiEsc(g)}<span>${n}</span></button>` : "";
-    }).join("");
-    list.querySelectorAll(".gal-thumb").forEach((el) => io.observe(el));
-    spy();
-  };
-  const spy = () => {
-    const top = list.getBoundingClientRect().top + 40;
-    let cur = null;
-    list.querySelectorAll("section").forEach((s) => { if (!cur || s.getBoundingClientRect().top <= top) cur = s.dataset.g; });
-    nav.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.g === cur));
-  };
-  list.addEventListener("scroll", spy, { passive: true });
-  nav.addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (b) list.scrollTo({ top: list.querySelector(`section[data-g="${b.dataset.g}"]`).offsetTop - list.offsetTop });
-  });
-  list.addEventListener("click", (e) => {
-    const lesson = e.target.closest("[data-lesson]"), b = e.target.closest(".gal-card, .lab-card");
-    if (!b) return;
-    m.close();
-    if (lesson) pfLearn.startLesson(lesson.dataset.lesson);
-    else if (b.dataset.lab) openLab(b.dataset.lab);
-    else loadExample(b.dataset.id);
-  });
-  list.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.matches("[data-lesson]")) { e.preventDefault(); e.target.click(); }
-  });
-  inp.addEventListener("input", fill);
-  inp.addEventListener("keydown", (e) => {
+  list.querySelectorAll(".lib-thumb").forEach((el) => thumbWatch.observe(el));
+}
+
+function showLibrary() {
+  railShow("library");
+  $("library-search").focus();
+  $("library-search").select();
+}
+
+function initLibrary() {
+  $("library-search").addEventListener("input", renderLibrary);
+  $("library-search").addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
-    e.preventDefault();   // or the same key also presses the button that gets the focus back
-    list.querySelector(".gal-card, .lab-card")?.click();
+    e.preventDefault();
+    e.target.blur();        // so the canvas shortcuts work on what opens
+    $("library-items").querySelector(".lib-card, .lab-card")?.click();
   });
-  fill();
-  inp.focus();
+  $("library-items").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const { group, lesson, lab, id } = b.dataset;
+    if (lesson) pfLearn.startLesson(lesson);
+    else if (lab) openLab(lab);
+    else if (id) loadExample(id);
+    else if (!$("library-search").value.trim()) {
+      if (!openGroups.delete(group)) openGroups.add(group);
+      try { localStorage.setItem("photonflux_groups", JSON.stringify([...openGroups])); } catch {}
+      const top = $("library-items").scrollTop;
+      renderLibrary();
+      $("library-items").scrollTop = top;
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -485,15 +485,14 @@ function initShell() {
   if (!isMac) document.querySelectorAll("kbd").forEach((k) => { k.textContent = keyText(k.textContent); });
   $("btn-menu").addEventListener("click", openMainMenu);
   $("btn-command").addEventListener("click", openCommand);
-  $("btn-library").addEventListener("click", openGallery);
-  $("btn-learn").addEventListener("click", () => railShow("learn"));
+  initLibrary();
   $("right-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (b) setRightView(b.dataset.view, true);
   });
   $("canvas-empty").addEventListener("click", (e) => {
     const a = e.target.closest("button")?.dataset.act;
-    if (a === "examples") openGallery();
+    if (a === "library") showLibrary();
     if (a === "learn") railShow("learn");
     if (a === "parts") { railShow("parts"); $("palette-search").focus(); }
   });

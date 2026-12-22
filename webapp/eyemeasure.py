@@ -148,7 +148,7 @@ def measure(payload: dict) -> dict:
         n_taps, n_pre, n_dfe = ref["ffe_taps"], ref["ffe_pre"], ref["dfe_taps"]
         pam = dict(common, ser=ref["ser"])
         _status("unequalized eye")
-        raw = tdec.measure_pam4(p, dt, baud, ffe_taps=0, **pam)
+        raw = tdec.measure_pam4(p, dt, baud, ffe_taps=0, symbols=symbols, **pam)
 
         def progress(i, n, v, best):
             _status(f"TDECQ search: evaluation {i}/{n}, {describe_score(v)}, "

@@ -452,8 +452,9 @@ def measure_pam4(
     :func:`photonflux.ref_equalizer.ffe_mmse` (sum to 1) and their noise enhancement
     ``C_eq = sqrt(sum c^2)`` feeds TDECQ. Pass the transmitted PAM-4
     ``symbols`` (any rotation) whenever they are known -- as a TDECQ scope
-    knows its test pattern; without them the design is decision-directed
-    and only reliable while the unequalized eye is still open. The metrics
+    knows its test pattern; without them the design is decision-directed,
+    the OMA is measured on decided runs, and both are only reliable while the
+    unequalized eye is still open. The metrics
     gain ``ffe_taps`` (list), ``ceq`` and ``ffe_rms_error_before/after``.
 
     ``ffe_method`` picks how the taps adapt: ``"mmse"`` (block least
@@ -509,7 +510,7 @@ def measure_pam4(
         if oma_reference is None:        # OMA at the equalizer input
             oma_reference = req.oma_families(req.eye_tdecq(
                 p, dt_sec, baud / 1e9, nx=nx, ny=ny, s_noise=s_noise_mW,
-                ser=ser)[1])
+                ser=ser, symbols=symbols)[1])
         # the Wiener design charges FFE taps for the receiver noise at the
         # FFE input; TDECQ's S is that noise (the default is 2 % of OMA)
         noise = float(s_noise_mW) if s_noise_mW > 0 else None
@@ -586,7 +587,8 @@ def measure_pam4(
 
     eye, msmts = req.eye_tdecq(
         p, dt_sec, baud / 1e9, nx=nx, ny=ny, s_noise=s_noise_mW, ser=ser,
-        ceq=eq.get("ceq", 1.0), oma_reference=oma_reference if eq else None)
+        ceq=eq.get("ceq", 1.0), symbols=symbols,
+        oma_reference=oma_reference if eq else None)
     msmts = {k: (float(v) if isinstance(v, np.generic) else v)
              for k, v in msmts.items()}
     counts = dict(eye.get_measurement_counts())

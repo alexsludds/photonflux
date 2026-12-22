@@ -224,7 +224,7 @@ def main() -> None:
     print(f"transient: {p.size} points in {time.time() - t0:.0f} s")
 
     kw = dict(s_noise_mW=args.s_noise, ser=args.ser, strict=False)
-    raw = tdec.measure_pam4(p, dt, spec.baud, ffe_taps=0, **kw)
+    raw = tdec.measure_pam4(p, dt, spec.baud, ffe_taps=0, symbols=sym, **kw)
     def progress(i, n, v, best):
         print(f"  TDECQ search {i:3d}/{n}: {describe_score(v):>22s}   "
               f"best: {describe_score(best)}", flush=True)

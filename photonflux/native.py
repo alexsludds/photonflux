@@ -218,6 +218,10 @@ class _Writer:
             with jax.ensure_compile_time_eval():
                 value = np.asarray(eqn.primitive.bind(*known, **p))
             return [self.literal(value, out.dtype)]
+        if np.issubdtype(out.dtype, np.integer) and name not in (
+                "select_n", "convert_element_type", "max", "min", "sign",
+                "reduce_max", "reduce_min"):
+            raise Unavailable(f"integer {name}")      # doubles do not wrap
         re, im = zip(*args) if args else ((), ())
         cplx = any(i is not None for i in im)
         if name == "real":
@@ -843,9 +847,12 @@ def compiler() -> tuple[str, ...] | None:
     for name in ("cc", "clang", "gcc"):
         path = shutil.which(name)
         # macOS has a /usr/bin/cc that only offers to install one
-        if path and subprocess.run([path, "--version"], capture_output=True,
-                                   check=False).returncode == 0:
-            return (path,)
+        try:
+            if path and subprocess.run([path, "--version"], capture_output=True,
+                                       check=False, timeout=20).returncode == 0:
+                return (path,)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     if importlib.util.find_spec("ziglang"):
         return (sys.executable, "-m", "ziglang", "cc")
     return None
@@ -877,8 +884,9 @@ def _build(source: str) -> ctypes.CDLL:
         src.write_text(source)
         try:
             run = subprocess.run([*command, str(src), "-o", str(lib), "-lm"],
-                                 capture_output=True, text=True, check=False)
-        except OSError as e:
+                                 capture_output=True, text=True, check=False,
+                                 timeout=300)
+        except (OSError, subprocess.TimeoutExpired) as e:
             raise Unavailable(str(e)) from e
         if run.returncode:
             raise Unavailable(f"{cc[0]}: {run.stderr[-500:]}")
@@ -978,4 +986,4 @@ def _pointer(x: np.ndarray) -> ctypes.c_void_p:
     if not x.flags.c_contiguous or x.dtype not in (
             np.float64, np.int64, np.int32):
         raise TypeError("the kernel takes contiguous float64 and integer arrays")
-    return ctypes.c_void_p(x.ctypes.data)
+    return x.ctypes.data_as(ctypes.c_void_p)        # (keeps x alive)

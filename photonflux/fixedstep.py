@@ -518,9 +518,11 @@ def _program(groups: dict, cplx: bool) -> _Program:
     import equinox as eqx
     import jax
 
-    _, static = eqx.partition(groups, eqx.is_array)
+    arrays, static = eqx.partition(groups, eqx.is_array)
     leaves, tree = jax.tree.flatten(static)
-    key = (cplx, tree, tuple(leaves))
+    # the number of devices may differ, but not the shape of one's parameters
+    shapes = tuple((a.shape[1:], str(a.dtype)) for a in jax.tree.leaves(arrays))
+    key = (cplx, tree, tuple(leaves), shapes)
     with _LOCK:
         prog = _PROGRAMS.pop(key, None) or _Program(groups, cplx)
         _PROGRAMS[key] = prog
@@ -851,6 +853,8 @@ def transient(circuit: Any, *, t1: float, dt: float, y0: Any, ts: Any,
     system = _System(prog, groups, dyn, circuit, save)
     state = system.at_rest(y0)
 
+    if prog.other and not len(system.z_ix):
+        raise Unsupported("charges that vary with time only")
     kernel = prog.kernel(groups, len(system.x_ix), len(system.z_ix))
     block = (_JaxBlock(system, newton_max_steps) if kernel is None else
              _NativeBlock(system, newton_max_steps, kernel, groups))

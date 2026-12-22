@@ -257,3 +257,70 @@ def test_a_missing_compiler_leaves_the_run_to_jax(monkeypatch):
                               ports=list(meta["probe_domains"]))
     fixedstep._PROGRAMS.clear()
     assert run.ok and not run.stats["native"]
+
+
+# --- models no catalog circuit has ------------------------------------------
+
+def _rc_with(model, **settings):
+    """A driven RC node loaded by one custom device."""
+    from circulax import compile_circuit
+    from circulax.components.electronic import Capacitor, CurrentSource, Resistor
+
+    parts = {"r1": ("r", {"R": 1e3}), "c1": ("c", {"C": 1e-13}),
+             "i1": ("i", {"I": 1e-3}), "x1": ("x", settings)}
+    circuit = compile_circuit(
+        {"instances": {"GND": {"component": "ground"}, **{
+            k: {"component": m, "settings": s} for k, (m, s) in parts.items()}},
+         "connections": {"r1,p1": ("c1,p1", "x1,p1", "i1,p2"), "r1,p2": "GND,p1",
+                         "c1,p2": "GND,p1", "x1,p2": "GND,p1", "i1,p1": "GND,p1"},
+         "ports": {}},
+        {"r": Resistor, "c": Capacitor, "i": CurrentSource, "x": model,
+         "ground": lambda: 0}, backend="dense")
+    return circuit, np.zeros(circuit.sys_size)
+
+
+def _run(circuit, y0):
+    return fixedstep.transient(circuit, t1=1e-9, dt=1e-12, y0=y0,
+                               ts=np.linspace(0, 1e-9, 11))
+
+
+def test_parameter_shapes_are_part_of_the_program():
+    from circulax.components.base_component import component
+
+    @component(ports=("p1", "p2"))
+    def Poly(signals, s, a: float = 1e-3):
+        v = signals.p1 - signals.p2
+        i = jnp.sum(a * v ** (1 + 2 * jnp.arange(a.shape[0])))
+        return {"p1": i, "p2": -i}, {}
+
+    long = _rc_with(Poly, a=jnp.array([1e-3, 2e-3, 3e-3]))
+    fixedstep._PROGRAMS.clear()
+    alone = _run(*long)
+    fixedstep._PROGRAMS.clear()
+    _run(*_rc_with(Poly, a=jnp.array([1e-3, 1e-3])))
+    np.testing.assert_array_equal(_run(*long).ys, alone.ys)
+
+
+def test_integers_that_wrap_are_left_to_jax():
+    from circulax.components.base_component import component
+
+    @component(ports=("p1", "p2"))
+    def Hash(signals, s, k: float = 3.0):
+        h = jnp.uint32(k) * jnp.uint32(2654435761) + jnp.uint32(12345)
+        i = 1e-3 * (signals.p1 - signals.p2) ** 3 * (h.astype(float) / 2 ** 32)
+        return {"p1": i, "p2": -i}, {}
+
+    run = _run(*_rc_with(Hash))
+    assert run.ok and not run.stats["native"]
+
+
+def test_charges_that_vary_with_time_only_are_unsupported():
+    from circulax.components.base_component import source
+
+    @source(ports=("p1", "p2"))
+    def Pump(signals, s, t, C: float = 1e-12):
+        q = C * (signals.p1 - signals.p2 - jnp.sin(1e9 * t))
+        return {}, {"p1": q, "p2": -q}
+
+    with pytest.raises(fixedstep.Unsupported):
+        _run(*_rc_with(Pump))

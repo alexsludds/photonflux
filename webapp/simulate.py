@@ -809,7 +809,12 @@ def _fast_bdf2(circuit, **kwargs):
         return None
     try:
         sol = fixedstep.transient(circuit, **kwargs)
+    except RunCancelled:
+        raise
     except fixedstep.Unsupported:
+        return None
+    except Exception:       # a model it trips over; circulax may still run it
+        traceback.print_exc()
         return None
     return sol if sol.ok else None
 

@@ -174,13 +174,14 @@ needs the SKY130 PDK, and a transistor size the machine has not seen before can
 take minutes to compile. After changing example 45 or its device models,
 refresh the saved runs with `python scripts/capture_ring_lab.py`.
 
-**Designing a ring transmitter** has seven steps on example 46's 53 GBd PAM4 ring. Find the
+**Designing a ring transmitter** has eight steps on example 46's 53 GBd PAM4 ring. Find the
 laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit error rate, and
 see that they differ. The detuning sweep marks the best point of each, and of extinction ratio,
 OMA and OMA − TDECQ, among detunings with 3.5 dB of extinction ratio. Then choose bus coupling,
-ring radius, drop coupling and laser power, share the equalizing between a transmit and a receive
-FFE by choosing their pre- and post-cursor taps (the lab finds the values), switch on level
-correction, which holds RLM at 1, and finish with one design that meets every target. Buttons
+ring radius, drop coupling and laser power. Next, rescue a transmitter whose slow driver closes its
+eye: choose the pre- and post-cursor taps of its FFE (the lab finds the values), see that tuning
+them for TDECQ alone gives away too much OMA, balance the two, and leave the rest of the
+intersymbol interference to the receive FFE. Then switch on level correction, which holds RLM at 1, and finish with one design that meets every target. Buttons
 there load the best design for RLM, TDECQ, OMA − TDECQ or bit error rate alone. `mrm-lab.js` solves the ring's field equation for a 256-symbol
 pattern in a few milliseconds. `tests/test_mrm_lab.py` holds the light to the circuit solver
 and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions, listed in

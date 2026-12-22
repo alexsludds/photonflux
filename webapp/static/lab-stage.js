@@ -12,7 +12,8 @@ const labText = s => s.replace(/\s+/g, " ").trim();
 // Fold a record into a two-UI eye with its sampling instant in the middle.
 // Overlaps add up, so the paths most symbols take glow brightest.
 // `eyes` marks openings at that instant: [{ top, bottom, open, cut, label }].
-function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13) {
+// `back` is a picture to stretch over the canvas first.
+function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back) {
   const ratio = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
   if (!W || !H) return;
   if (canvas.width !== Math.round(W * ratio)) canvas.width = Math.round(W * ratio);
@@ -20,6 +21,7 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13) {
   const g = canvas.getContext("2d");
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   g.clearRect(0, 0, W, H);
+  if (back) g.drawImage(back, 0, 0, W, H);
   const y = a => H - (a - lo) / (hi - lo) * H;
   g.globalCompositeOperation = "lighter";
   g.strokeStyle = `rgba(${rgb},${glow})`;

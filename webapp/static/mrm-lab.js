@@ -87,7 +87,7 @@ function mrWave({ tx = MR_PLAIN, ...o }, bits = MR_BITS) {
     const u = ((i + .5) * h - (i < S / 2 ? 0 : MR_DRIVE.ui)) / MR_DRIVE.tr + .5;
     return .5 - .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, u)));
   });
-  const rc = MR_DRIVE.ohms * MR_RING.cj_ff_um * 1e-15 * 2 * Math.PI * o.radius, relax = 1 - Math.exp(-h / rc);
+  const rc = (o.ohms || MR_DRIVE.ohms) * MR_RING.cj_ff_um * 1e-15 * 2 * Math.PI * o.radius, relax = 1 - Math.exp(-h / rc);
   const w0 = ring.w(o.lock), w1 = ring.w(MR_RING.dl_dv_pm * MR_DRIVE.volts), g = Math.exp(-ring.total * h);
   const out = new Float64Array(N * S), decay = ring.total, pump = 2 * ring.bus;
   let re = 0, im = 0, v = sent[N - 12], stored = 0;
@@ -214,7 +214,8 @@ function mrFfe(y, bits, noise, { centre, main, taps = MR_TAPS, ahead = MR_PRE } 
 // away, and a transmitter earns a good score for a useless eye. Thresholds sit at the
 // average and a third of the OMA either side, trimmed by up to 2% of the OMA, and the
 // worse of two instants 0.1 UI apart counts. The room is zero if no taps meet the target.
-function mrRoom(y, bits, oma) {
+// `near`, the result for a similar waveform, makes this much quicker.
+function mrRoom(y, bits, oma, near) {
   const N = bits.length, S = LAB_OSR, n = y.length, avg = labMean(y), P = MR_TAPS;
   const read = t => {                    // one sample per symbol, `t` samples after the pattern starts
     const v = new Float64Array(N), j = Math.floor(t), f = t - j;
@@ -287,6 +288,14 @@ function mrRoom(y, bits, oma) {
     if (room > best.room) best = { room, ceq, w, main, at };
     return { z, room };
   };
+  if (near) {
+    let { main, at } = near, r = fit(main, at, near.w.filter((_, j) => j !== main), near.room);
+    if (r.room) for (const way of [1, -1]) {
+      const next = fit(main, at + way, r.z, r.room);
+      if (next.room > r.room) { r = next; at += way; break; }
+    }
+    return best;
+  }
   // least squares finds the interval the symbol falls in and the first taps, for each place of the main tap
   const centre = mrCentre(y), noise = .05 * oma;
   const starts = [0, 1, 2].map(main => {
@@ -319,7 +328,7 @@ function mrScope(o, bits = MR_BITS) {
   let eq = null;
   return { ...wave, y, rest, oma, er: 10 * Math.log10(rest[3] / rest[0]), average,
     rlm: Math.min(3 * es[0], 3 * es[1], 2 - 3 * es[0], 2 - 3 * es[1]),
-    get eq() { return eq ||= mrRoom(y, bits, oma); },    // slow, so only on request
+    get eq() { return eq ||= mrRoom(y, bits, oma, o.near); },    // slow, so only on request
     get tdecq() { return this.eq.room ? 10 * Math.log10(oma / 6 / MR_QT / this.eq.room) : Infinity; } };
 }
 
@@ -348,35 +357,62 @@ function mrReceive({ y, average }, mw, { pre, post }, bits = MR_BITS) {
   return { eq, cuts, noise, ber: errors / N / 2 };   // Gray coding: one bit error per slip
 }
 
-// The transmit taps that give the lowest bit error rate with this receiver, as link training
-// would find them: move one tap at a time for as long as it helps, in ever smaller steps.
-function mrTrain(o) {
-  const { txpre: pre, txpost } = o, side = [...Array(pre + 1 + txpost).keys()].filter(j => j !== pre);
-  const ber = c => mrReceive(mrScope({ ...o, tx: mrTx(pre, c) }), o.mw, { pre: o.rxpre, post: o.rxpost }).ber;
-  let taps = Array.from({ length: pre + 1 + txpost }, (_, j) => +(j === pre)), least = side.length && ber(taps);
-  for (const step of [.08, .04, .02, .01]) for (let more = true; more;) {
+// The transmit taps that score best on a scope at the transmitter, which knows nothing of the
+// receiver: the lowest TDECQ or, to `keep` the swing, the highest OMA minus TDECQ. One tap moves at
+// a time, or one hands over to another, for as long as it helps and in ever smaller steps. An
+// extinction ratio that is high enough stays so.
+const mrTrained = new Map();
+function mrTrain({ txpre: pre, txpost, keep, lock, kb, kd, radius, even, ohms }) {
+  const key = [pre, txpost, keep, lock, kb, kd, radius, even, ohms].join(), n = pre + 1 + txpost;
+  if (n === 1) return MR_PLAIN;
+  if (mrTrained.has(key)) return mrTrained.get(key);
+  const side = [...Array(n).keys()].filter(j => j !== pre), moves = [];
+  for (const i of side) moves.push({ [i]: 1 }, { [i]: -1 });
+  for (const i of side) for (const j of side) if (i !== j) moves.push({ [i]: 1, [j]: -1 });
+  const score = (taps, near) => {
+    const s = mrScope({ lock, kb, kd, radius, even, ohms, tx: mrTx(pre, taps), near });
+    return { taps, er: s.er, eq: s.eq, value: (keep ? 10 * Math.log10(s.oma) : 0) - s.tdecq };
+  };
+  // the nearest neighbours' taps first, then those further out
+  const inner = n > 2 && (pre > 1 || txpost > 1) && mrTrain({ txpre: Math.min(pre, 1), txpost: Math.min(txpost, 1), keep, lock, kb, kd, radius, even, ohms });
+  const from = tx => score(Array.from({ length: n }, (_, j) => (tx.taps[j - pre + tx.pre] || 0) / tx.taps[tx.pre]));
+  let best = from(inner || MR_PLAIN);
+  const floor = best.er >= MR_LIMITS.er ? MR_LIMITS.er : 0;
+  for (const step of inner ? [.02, .01] : [.08, .04, .02, .01]) for (let more = true; more;) {
     more = false;
-    for (const j of side) for (const by of [-step, step]) {
-      const next = taps.map((c, i) => i === j ? c + by : c), b = ber(next);
-      if (b < least) { least = b; taps = next; more = true; break; }
+    for (const move of moves) for (;;) {
+      const next = score(best.taps.map((c, i) => c + step * (move[i] || 0)), best.eq.room ? best.eq : undefined);
+      if (!(next.er >= floor && next.value > best.value)) break;
+      best = next; more = true;
     }
   }
-  return mrTx(pre, taps);
+  let tx = mrTx(pre, best.taps);
+  if (!keep) {                           // the search can stall at the extinction ratio's floor
+    const balanced = mrTrain({ txpre: pre, txpost, keep: true, lock, kb, kd, radius, even, ohms });
+    if (from(balanced).value > best.value) tx = balanced;
+  }
+  mrTrained.set(key, tx);
+  return tx;
 }
 
 // ---------------- designs ----------------
-const MR_OFF = { lock: -40, kb: .08, kd: 0, radius: 7.5, mw: 2, txpre: 0, txpost: 0, rxpre: 1, rxpost: 3, even: false };
+const MR_OFF = { lock: -40, kb: .08, kd: 0, radius: 7.5, mw: 2, txpre: 0, txpost: 0, keep: true, rxpre: 1, rxpost: 3, even: false, ohms: MR_DRIVE.ohms };
+// a poor transmitter: a slow driver on a narrow ring, with a bare receiver
+const MR_SLOW = { ...MR_OFF, lock: -15, kb: .05, mw: 3, keep: false, rxpre: 0, rxpost: 0, ohms: 350 };
+const MR_TDECQ = 3.4;                    // the most that 802.3cd allows a transmitter [dB]
+const mrDriverGhz = r => 1e-9 / (2 * Math.PI * r.ohms * MR_RING.cj_ff_um * 1e-15 * 2 * Math.PI * r.radius);
 const MR_LOCKS = Array.from({ length: 33 }, (_, i) => -5 * i);
 const MR_FEC = 2.4e-4;                   // bit error rate that KP4 error correction can clean up
 const MR_LIMITS = { rlm: .95, tdecq: 1.2, ber: MR_FEC, fsr: 9.16, drop: 45, mw: 1.75, er: 3.5 };   // the last chapter's; `er` holds in every sweep
 const mrRuns = new Map(), mrPenalties = new Map();   // TDECQ by optics alone: laser power does not change it
 
 // Every score of a design. Waveforms are left out and drawn afresh by mrDraw.
+// `fixed` transmit taps take the place of trained ones.
 function mrRun(values) {
-  const { lock, kb, kd, radius, mw, txpre, txpost, rxpre, rxpost, even } = values;
-  const key = [lock, kb, kd, radius, mw, txpre, txpost, rxpre, rxpost, even].join();
+  const { lock, kb, kd, radius, mw, txpre, txpost, keep, rxpre, rxpost, even, ohms, fixed } = values;
+  const key = [lock, kb, kd, radius, mw, txpre, txpost, keep, rxpre, rxpost, even, ohms, fixed && fixed.taps].join();
   if (mrRuns.has(key)) return mrRuns.get(key);
-  const tx = mrTrain(values), optics = [lock, kb, kd, radius, even, ...tx.taps, tx.pre].join();
+  const tx = fixed || mrTrain(values), optics = [lock, kb, kd, radius, even, ohms, ...tx.taps, tx.pre].join();
   const design = { ...values, tx }, s = mrScope(design), { ring } = s, got = mrReceive(s, mw, { pre: rxpre, post: rxpost });
   const kelvin = mw * 1e-3 * s.absorbed * MR_MORE.heat_k_w * 7.5 / radius;
   const oma = 10 * Math.log10(s.oma * mw);          // [dBm]
@@ -384,7 +420,7 @@ function mrRun(values) {
     if (!mrPenalties.has(optics)) mrPenalties.set(optics, mrScope(design).tdecq);
     return mrPenalties.get(optics);
   };
-  const r = { lock, kb, kd, radius, mw, txpre, txpost, rxpre, rxpost, even, tx, rx: { pre: rxpre, taps: got.eq.w }, rlm: s.rlm, swing: s.oma, oma, er: s.er,
+  const r = { lock, kb, kd, radius, mw, txpre, txpost, keep, rxpre, rxpost, even, ohms, tx, rx: { pre: rxpre, taps: got.eq.w }, rlm: s.rlm, swing: s.oma, oma, er: s.er,
     get tdecq() { return penalty(); }, get net() { return oma - penalty(); }, levels: s.levels,
     ghz: ring.ghz, fsr: ring.fsr_nm, loss: ring.loss_db_m, drop: 1000 * mw * s.dropped, kelvin, ber: got.ber };
   mrRuns.set(key, r);
@@ -404,6 +440,18 @@ const mrBest = (values, score) => {
   const runs = MR_LOCKS.map(lock => mrRun({ ...values, lock })), usable = runs.filter(r => r.er >= MR_LIMITS.er);
   return (usable.length ? usable : runs).reduce((a, b) => score(b) < score(a) ? b : a);
 };
+// The share of the drive that the transmit FFE's side taps take.
+const mrSpent = r => 1 - r.tx.taps[r.tx.pre];
+// Transmit taps from none, by way of the balanced ones, to those with the lowest TDECQ and beyond.
+function mrPath(values) {
+  const [none, some, most] = [[0, 0, true], [values.txpre, values.txpost, true], [values.txpre, values.txpost, false]]
+    .map(([txpre, txpost, keep]) => mrTrain({ ...values, txpre, txpost, keep }));
+  if (values.txpre + values.txpost === 0) return [none];
+  const rel = tx => tx.taps.map(c => c / tx.taps[tx.pre]), a = rel(some), b = rel(most), at = f => mrTx(some.pre, a.map((_, j) => f(j)));
+  const steps = n => Array.from({ length: n }, (_, i) => (i + 1) / n);
+  return [at(j => +(j === some.pre)), ...steps(5).map(u => at(j => j === some.pre ? 1 : a[j] * u)), ...steps(5).map(u => at(j => a[j] + (b[j] - a[j]) * u)),
+    ...[1.15, 1.3].map(u => at(j => j === some.pre ? 1 : b[j] * u))].sort((x, y) => y.taps[y.pre] - x.taps[x.pre]);
+}
 const mrRlm = r => labFloor(r.rlm, 2), mrPm = x => `${x ? "−" : ""}${Math.abs(x)} pm`;
 const mrDb = x => x === Infinity ? "none" : (x < 0 ? "−" : "") + Math.abs(x).toFixed(2) + " dB";
 const mrDbm = x => x === -Infinity ? "none" : mrDb(x) + "m";
@@ -415,7 +463,7 @@ const mrPasses = r => r.rlm >= MR_LIMITS.rlm && r.tdecq <= MR_LIMITS.tdecq && r.
 const MR_FIT = { ...MR_OFF, radius: 7, kd: .003, mw: MR_LIMITS.mw };
 const MR_PICKS = [
   ["RLM", { ...MR_FIT, kb: .07, lock: -30, even: true }],
-  ["TDECQ", { ...MR_FIT, kb: .15, lock: -60, even: true }],
+  ["TDECQ", { ...MR_FIT, kb: .1, lock: -30, even: true, txpre: 1, txpost: 1, keep: false }],
   ["OMA − TDECQ", { ...MR_FIT, kb: .08, lock: -45 }],
   ["Bit error rate", { ...MR_FIT, kb: .07, lock: -40 }],
 ];
@@ -501,33 +549,54 @@ const MR_CHAPTERS = [
     },
   },
   {
-    name: "Share the equalizing", start: { ...MR_OFF, kb: .06, lock: -30, rxpre: 0, rxpost: 0 }, knobs: ["txpre", "txpost", "rxpre", "rxpost"],
-    text: `Back to the narrow ring, with its intersymbol interference (ISI). A feed-forward equalizer (FFE) adds scaled copies of the neighbouring symbols to cancel it.
-      Post-cursor taps remove what earlier symbols leave behind, pre-cursor taps what the next symbol brings early. It can sit in the driver, in the receiver, or both.
-      You choose how many taps. The lab finds the values: the transmit taps that give the lowest bit error rate, and the receive taps that fit best.`,
-    ask: "Get the bit error rate down to 2.4×10⁻⁴ with transmit taps alone. Then remove them and get to 1.0×10⁻⁴ with receive taps alone.",
-    spec(s) {
-      const least = f => Math.min(...[...s.tried].filter(f).map(r => r.ber)), tx = least(r => !mrCount(r.rx)), rx = least(r => !mrCount(r.tx));
+    name: "Rescue the Tx eye", start: MR_SLOW, knobs: ["txpre", "txpost", "keep"], bench: true,
+    text: `A poor transmitter: with a ${mrDriverGhz(MR_SLOW).toFixed(0)} GHz driver and a narrow ring, intersymbol interference (ISI) closes its eye.
+      It must pass on its own, whatever receiver it meets. A TDECQ scope judges it through a standard 5-tap reference equalizer.
+      A feed-forward equalizer (FFE) in the driver helps: post-cursor taps cancel what earlier symbols leave behind, pre-cursor taps what the next one brings early.
+      You choose how many taps, and the lab finds their values.`,
+    ask: "Get TDECQ under the standard's 3.4 dB, and OMA − TDECQ up to −2.25 dBm.",
+    spec: ({ now: r }) => [
+      [r.tdecq <= MR_TDECQ, "TDECQ of 3.4 dB or less", mrDb(r.tdecq)],
+      [r.net >= -2.25, "OMA − TDECQ of −2.25 dBm or more", mrDbm(r.net)],
+    ],
+    goal({ now: r }) {
+      const bare = mrRun({ ...r, txpre: 0, txpost: 0 }), greedy = mrRun({ ...r, keep: false });
+      if (r.tdecq <= MR_TDECQ && r.net >= -2.25) return [true, `Balanced. These taps spend ${Math.round(100 * mrSpent(r))}% of the drive. TDECQ falls by ${mrDb(bare.tdecq - r.tdecq)} and OMA by only ${mrDb(bare.oma - r.oma)}.
+        Tuned for TDECQ alone, they would spend ${Math.round(100 * mrSpent(greedy))}% and read a fine ${mrDb(greedy.tdecq)}, but with ${mrDb(r.oma - greedy.oma)} less OMA. The eye is still not clean, and it does not have to be. The rest is the receiver's job.`];
+      if (!mrCount(r.tx)) return [false, `TDECQ is ${mrDb(r.tdecq)}, so this transmitter fails. Give the driver some taps.`];
+      if (!r.keep) return [false, `TDECQ is down to ${mrDb(r.tdecq)}, but look at the swing. The driver's peak voltage is fixed, so drive spent on side taps is taken from the signal: OMA fell by ${mrDb(bare.oma - r.oma)}.
+        ${r.net > bare.net ? `OMA − TDECQ gained only ${mrDb(r.net - bare.net)}.` : "OMA − TDECQ is worse than without any taps."} Switch on the balance.`];
+      return [false, "Close. Both neighbours leave ISI here, so use a tap on each side."];
+    },
+  },
+  {
+    name: "Leave the rest to the Rx", start: { ...MR_SLOW, txpre: 1, txpost: 1, keep: true }, knobs: ["rxpre", "rxpost", "keep"],
+    text: `The same transmitter, with its balanced taps. On the right is now what a real receiver decides on, noise included. Without an equalizer of its own it still sees a lot of ISI.
+      Its taps cost no optical swing. They only raise the noise a little, and they are fitted to the signal that arrives.`,
+    ask: "Give the receiver taps until the bit error rate is 1.0×10⁻⁴ or less. Then try the transmitter that was tuned for TDECQ alone.",
+    spec: s => {
+      const greedy = [...s.tried].filter(r => !r.keep && mrCount(r.rx)), least = Math.min(...[...s.tried].map(r => r.ber));
       return [
-        [tx <= MR_FEC, "Transmit taps alone: 2.4×10⁻⁴ or less", tx < Infinity ? eqBer(tx) : "–"],
-        [rx <= 1e-4, "Receive taps alone: 1.0×10⁻⁴ or less", rx < Infinity ? eqBer(rx) : "–"],
+        [least <= 1e-4, "Bit error rate of 1.0×10⁻⁴ or less", eqBer(least <= 1e-4 ? least : s.now.ber)],
+        [greedy.length > 0, "Tried with the TDECQ-only transmitter", greedy.length ? eqBer(Math.min(...greedy.map(r => r.ber))) : "–"],
       ];
     },
     goal(s) {
-      const r = s.now, [tx, rx] = this.spec(s).map(x => x[0]), at = o => mrRun({ ...MR_CHAPTERS[4].start, ...o });
-      if (tx && rx) {
-        const sent = at({ txpre: 1, txpost: 1 }), got = at({ rxpre: 1, rxpost: 3 }), both = at({ txpre: 1, txpost: 1, rxpre: 1, rxpost: 3 });
-        return [true, `The receiver does it better: ${eqBer(got.ber)} with 1 pre- and 3 post-cursor taps, against ${eqBer(sent.ber)} with 1 of each in the driver. The driver's peak voltage is fixed,
-          so its taps cost swing: OMA fell from ${mrDbm(got.oma)} to ${mrDbm(sent.oma)}. Receive taps keep the swing and raise the noise a little instead.
-          With both, the driver's taps have little left to do. They settle at ${both.tx.taps.filter((_, j) => j !== 1).map(mrTap).join(" and ")}, for ${eqBer(both.ber)}.`];
+      const r = s.now, [met, tried] = this.spec(s).map(x => x[0]);
+      if (met && tried) {
+        const at = o => mrRun({ ...this.start, rxpre: 1, rxpost: 3, ...o }), [even, greedy, bare] = [{}, { keep: false }, { txpre: 0, txpost: 0 }].map(at);
+        return [true, `With the same 1 pre- and 3 post-cursor receive taps, the balanced transmitter gives ${eqBer(even.ber)}, and the one with the best TDECQ ${eqBer(greedy.ber)}. The receiver can remove ISI, but it
+          cannot bring back swing. With no transmit taps it reaches ${eqBer(bare.ber)}, but that transmitter fails its own test. So equalize the transmitter until OMA − TDECQ peaks, and leave the rest to the receiver.
+          In the sweep, the bit error rate is best at nearly the same place.`];
       }
-      if (!tx) return [false, mrCount(r.rx) ? "Take the receive taps away first." : r.txpre && r.txpost ? "" : mrCount(r.tx) ? `${eqBer(r.ber)}. There is ISI from both neighbours, so try a tap on the other side too.` : ""];
-      return [false, mrCount(r.tx) ? "That works. Now remove the transmit taps and equalize in the receiver." : mrCount(r.rx) ? `${eqBer(r.ber)}. Give it more taps, on both sides.` : "Now give the receiver taps."];
+      if (met) return [false, `${eqBer(Math.min(...[...s.tried].map(x => x.ber)))}: the receiver finished the job. Now switch the balance off, and keep the receiver as it is.`];
+      if (!mrCount(r.rx)) return [false, `${eqBer(r.ber)}. Give the receiver taps.`];
+      return [false, r.keep ? `${eqBer(r.ber)}. More taps, on both sides.` : `${eqBer(r.ber)}. Switch the balance back on.`];
     },
   },
   {
     name: "Even levels", start: { ...MR_OFF }, knobs: ["even", "lock"],
-    text: `The ring's curve is not straight, so equal voltage steps make unequal steps of light. With level correction on, the SerDes watches
+    text: `Back to the fast driver. The ring's curve is not straight, so equal voltage steps make unequal steps of light. With level correction on, the SerDes watches
       the light leaving the ring and moves its two inner voltages until the levels are evenly spaced. RLM is then 1, wherever the laser sits.`,
     ask: "Get the bit error rate down to 3.7×10⁻⁵ with an RLM of 0.95 or more.",
     spec: ({ now: r }) => [
@@ -545,7 +614,7 @@ const MR_CHAPTERS = [
     },
   },
   {
-    name: "Your design", start: { ...MR_OFF, mw: 2.5 }, knobs: ["kb", "kd", "radius", "lock", "mw", "txpre", "txpost", "even"],
+    name: "Your design", start: { ...MR_OFF, mw: 2.5 }, knobs: ["kb", "kd", "radius", "lock", "mw", "even", "txpre", "txpost", "keep"],
     text: `Everything at once, with a receiver FFE of 1 pre-cursor, 1 main and 3 post-cursor taps. The buttons load the best design for one score at ${MR_LIMITS.mw} mW,
       among those that fit the channels, feed the lock loop and have ${MR_LIMITS.er} dB of extinction ratio.`,
     ask: "Meet every target with the least laser power.",
@@ -559,7 +628,7 @@ const MR_CHAPTERS = [
     ],
     goal({ now: r }) {
       if (mrPasses(r)) return r.mw <= MR_LIMITS.mw ? [true, `That is the least power that works here. No score got its own favourite, and
-        ${mrCount(r.tx) ? "your transmit taps had little to add to the receiver's" : "you did not need a transmit FFE, because the receiver has one"}.`]
+        ${mrCount(r.tx) ? "your transmit taps left the rest of the ISI to the receiver" : "this fast driver passes without a transmit FFE, so the receiver does all the equalizing"}.`]
         : [false, `Passes at ${r.mw} mW. Less will do.`];
       if (!mrSystem(r) || r.drop < MR_LIMITS.drop) return [false, "Start with what the system needs: channel spacing and light for the lock."];
       if (r.rlm < MR_LIMITS.rlm) return [false, "Switch the level correction on."];
@@ -573,43 +642,78 @@ const mrLeast = r => MR_POWERS.find(mw => mrRun({ ...r, mw }).ber <= MR_FEC);
 
 // What the editor needs to build this design from example 46.
 function mrDesign(r) {
-  return { mw: r.mw, detune_pm: r.lock, kb: r.kb, kd: r.kd, radius: r.radius, loss_db_m: r.loss,
+  return { mw: r.mw, detune_pm: r.lock, kb: r.kb, kd: r.kd, radius: r.radius, loss_db_m: r.loss, ohms: r.ohms,
     ffe: [-2, -1, 1, 2].map(j => (r.tx.taps[r.tx.pre + j] || 0) / r.tx.taps[r.tx.pre]),   // against the main tap
     shifts: [r.levels[1] - 1 / 3, r.levels[2] - 2 / 3] };
 }
 
 // ---------------- plots ----------------
-const mrNoise = (() => {                 // one pattern of filtered receiver noise with an rms of 1
-  let made = null;
-  return () => {
-    if (made) return made;
-    let seed = 11;
-    const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    const y = mrFilter(Float64Array.from({ length: MR_BITS.length * LAB_OSR }, () =>
-      Math.sqrt(-2 * Math.log(rand())) * Math.cos(2 * Math.PI * rand())));
-    const rms = Math.sqrt(labMean(Array.from(y, x => x * x)));
-    return made = y.map(x => x / rms);
-  };
-})();
+// The eye as probability: how often the signal passes each height at each instant, with its
+// noise counted exactly instead of sampled. `sd(v)` is the noise at a height. One hue, brighter where likelier.
+function mrDrawDensity(canvas, v, phase, [lo, hi], sd, eyes, soft) {
+  const W = 320, H = 260, S = LAB_OSR, n = v.length, row = (hi - lo) / H, hits = new Float64Array(H), sum = new Float64Array(W * H);
+  // the noise as a kernel for each height, whose weights add up to 1
+  const kernels = Array.from({ length: H }, (_, i) => {
+    const s = Math.max(sd(lo + (i + .5) * row) / row, .7), reach = Math.ceil(3.5 * s), k = Array.from({ length: 2 * reach + 1 }, (_, j) => Math.exp(-(((j - reach) / s) ** 2) / 2));
+    const all = k.reduce((a, b) => a + b, 0);
+    return { reach, k: k.map(x => x / all) };
+  });
+  for (let x = 0; x < W; x++) {
+    hits.fill(0);
+    for (let c = phase; c < n; c += S) {
+      const at = (c - S + 2 * S * x / (W - 1) + n) % n, i = Math.floor(at), f = at - i;
+      const h = (v[i] * (1 - f) + v[(i + 1) % n] * f - lo) / row - .5, j = Math.floor(h);
+      if (j >= 0 && j < H - 1) { hits[j] += 1 - (h - j); hits[j + 1] += h - j; }
+    }
+    for (let i = 0; i < H; i++) if (hits[i]) {
+      const { reach, k } = kernels[i];
+      for (let j = Math.max(0, i - reach); j <= Math.min(H - 1, i + reach); j++) sum[j * W + x] += hits[i] * k[j - i + reach];
+    }
+  }
+  const small = document.createElement("canvas"), top = sum.reduce((a, b) => Math.max(a, b), 0);
+  small.width = W; small.height = H;
+  const g = small.getContext("2d"), image = g.createImageData(W, H), stops = [[10, 14, 20], [20, 62, 104], [46, 124, 184], [104, 184, 226], [226, 244, 255]];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = (sum[y * W + x] / top) ** (soft ? .55 : 1) * 4, i = Math.min(3, Math.floor(u)), at = ((H - 1 - y) * W + x) * 4;
+    for (let c = 0; c < 3; c++) image.data[at + c] = stops[i][c] + (stops[i + 1][c] - stops[i][c]) * (u - i);
+    image.data[at + 3] = Math.min(1, u * 2) * 255;
+  }
+  g.putImageData(image, 0, 0);
+  labDrawEye(canvas, [], 0, [lo, hi], "0,0,0", eyes, 0, small);
+}
 
-function mrDrawEyes(q, r) {
-  const s = mrScope(r), { eq, cuts, noise } = mrReceive(s, r.mw, { pre: r.rxpre, post: r.rxpost }), S = LAB_OSR, n = s.y.length;
-  labDrawEye(q(".mr-light canvas"), s.light, eq.at % S, [0, 1], "225,140,28", [], .1);
-  // the receiver's noise passes through the same taps as the light
-  const white = mrNoise(), rms = labMean(noise) / Math.hypot(...eq.w), out = Float64Array.from(eq.out);
-  eq.w.forEach((c, j) => { for (let i = 0; i < n; i++) out[i] += c * rms * white[(i - (j - eq.pre) * S + n) % n]; });
+function mrDrawEyes(q, r, bench) {
+  const s = mrScope(r), S = LAB_OSR, N = MR_BITS.length, n = s.y.length;
+  let at, out, cuts, noise;
+  if (bench) {                           // a TDECQ scope: the reference FFE, and hardly any noise
+    const { eq } = s;
+    at = eq.room ? eq.at : mrCentre(s.y);
+    out = new Float64Array(n);
+    if (eq.room) eq.w.forEach((c, j) => { for (let i = 0; i < n; i++) out[i] += c * s.y[(i - (j - eq.main) * S + n) % n]; }); else out.set(s.y);
+    cuts = [-1, 0, 1].map(e => labMean(s.y) + e * s.oma / 3);
+    noise = () => .008 * s.oma;
+  } else {
+    const got = mrReceive(s, r.mw, { pre: r.rxpre, post: r.rxpost });
+    ({ out, at } = got.eq);
+    cuts = got.cuts;
+    const level = [0, 1, 2, 3].map(l => labMean([...got.noise].filter((_, k) => MR_BITS[k] === l)));
+    noise = v => { const u = Math.min(2.999, Math.max(0, (v - s.rest[0]) / s.oma * 3)), i = Math.floor(u); return level[i] + (level[i + 1] - level[i]) * (u - i); };
+  }
+  labDrawEye(q(".mr-light canvas"), s.light, ((Math.round(at) % S) + S) % S, [0, 1], "225,140,28", [], .1);
   const top = Array(4).fill(-Infinity), bottom = Array(4).fill(Infinity), mean = Array(4).fill(0);
   MR_BITS.forEach((b, k) => {
-    const v = eq.out[(k * S + eq.at) % n];
-    mean[b] += v / MR_BITS.length * 4;
+    const v = out[((Math.round(k * S + at) % n) + n) % n];
+    mean[b] += v / N * 4;
     top[b] = Math.max(top[b], v); bottom[b] = Math.min(bottom[b], v);
   });
-  const swing = mean[3] - mean[0], pad = .3 * s.oma;
-  labDrawEye(q(".mr-decide canvas"), out, eq.at % S, [s.rest[0] - pad, s.rest[3] + pad], "80,165,215",
+  const swing = mean[3] - mean[0], pad = (bench ? .3 : .24) * s.oma;
+  mrDrawDensity(q(".mr-decide canvas"), out, ((at % S) + S) % S, [s.rest[0] - pad, s.rest[3] + pad], noise,
     cuts.map((cut, e) => {
       const open = (bottom[e + 1] - top[e]) / swing;
       return { open, top: bottom[e + 1], bottom: top[e], cut, label: labPct(open) + " of swing" };
-    }), .1);
+    }), bench);
+  q(".mr-decide figcaption").textContent = (bench ? "On the TDECQ scope, after its reference equalizer." : "At the receiver's decision, noise included.")
+    + " Openings are without noise, as a share of the swing from level 0 to 3: 33% is perfect";
 }
 
 // Light passed against distance from resonance, with a dot where each symbol settles.
@@ -628,9 +732,10 @@ function mrDrawRing(svg, r) {
 }
 
 // The taps of both FFEs, in the order they reach the wire: pre-cursor taps, main tap, post-cursor taps.
-function mrDrawTaps(svg, r) {
+function mrDrawTaps(svg, r, bench) {
   const X = j => 78 + j * 25;            // `j` symbols after the main tap
-  svg.innerHTML = [["Transmit FFE", r.tx, "in the driver"], ["Receive FFE", r.rx, "after the photodiode"]].map(([name, { pre, taps }, where], row) => {
+  const eq = bench && mrScope(r).eq;
+  svg.innerHTML = [["Transmit FFE", r.tx, "in the driver"], bench ? ["Reference FFE", { pre: eq.main ?? 1, taps: eq.w }, "in the TDECQ scope"] : ["Receive FFE", r.rx, "after the photodiode"]].map(([name, { pre, taps }, where], row) => {
     const top = 6 + row * 118, base = top + 74, main = taps[pre], post = taps.length - 1 - pre, last = Math.max(post, 0);
     const Y = c => base - Math.max(-.5, Math.min(c / main, 1)) * 32;
     const group = (kind, from, to, text) => from > to ? "" : `<path class="mr-${kind}" d="M${X(from) - 10} ${top + 32}H${X(to) + 10}"/>`
@@ -651,7 +756,7 @@ const mrRows = mw => {
   const top = Math.round(10 * Math.log10(mw)) - 2, power = [[top - 8, top], [[top - 8, mrInt(top - 8)], [top, mrInt(top)]]];   // [dBm]
   return [
     ["RLM", r => r.rlm, [0, 1], [[0, "0"], [1, "1"]]],
-    ["TDECQ (dB)", r => -r.tdecq, [-4, 1], [[-4, "4"], [0, "0"]]],
+    ["TDECQ (dB)", r => -r.tdecq, [-5, 1], [[-5, "5"], [0, "0"]]],
     ["Bit error rate", r => -Math.log10(r.ber), [1, 6], [[1, "10⁻¹"], [6, "10⁻⁶"]]],
     ["Extinction ratio (dB)", r => r.er, [0, 30], [[0, "0"], [30, "30"]]],
     ["OMA (dBm)", r => r.oma, ...power],
@@ -659,22 +764,28 @@ const mrRows = mw => {
   ];
 };
 const mrInt = x => x < 0 ? "−" + -x : String(x);
-function mrDrawScores(svg, now, runs, dotsOnly) {
+const MR_BY_LOCK = { at: r => r.lock, from: -160, to: 0, half: 2.5, ticks: [-160, -120, -80, -40, 0], text: mrInt, name: "Laser detuning (pm)", best: r => `best at ${mrPm(r.lock)}` };
+const MR_BY_TAPS = { at: r => 100 * mrSpent(r), from: 0, to: 40, half: 0, ticks: [0, 10, 20, 30, 40], text: x => x + "%", name: "Drive spent on the transmit side taps", best: r => `best at ${Math.round(100 * mrSpent(r))}%` };
+function mrDrawScores(svg, now, runs, { dotsOnly, all = MR_LOCKS.length, axis = MR_BY_LOCK, skip } = {}) {
   svg.innerHTML = mrRows(now.mw).map(([name, get, [lo, hi], ticks], i) => {
-    const x0 = i < 3 ? 50 : 410, base = 88 + i % 3 * 88, X = pm => x0 + (pm + 160) / 160 * 290;
+    if (name === skip) return "";
+    const x0 = i < 3 ? 50 : 410, base = 88 + i % 3 * 88, X = x => x0 + (x - axis.from) / (axis.to - axis.from) * 290;
     const Y = r => base - Math.min(Math.max((get(r) - lo) / (hi - lo), 0), 1) * 70;
-    const top = (dotsOnly || runs.length === MR_LOCKS.length) && mrBest(now, r => -get(r)), held = now.even && name === "RLM", best = !held && runs.includes(top) && top;
-    const right = best && best.lock < -50;           // which side of the marker has room for its label
-    const low = dotsOnly ? 0 : runs.filter(r => r.er < MR_LIMITS.er).length && runs.find(r => r.er < MR_LIMITS.er).lock;
-    return `${low ? `<rect class="mr-low" x="${x0}" y="${base - 70}" width="${X(low + 2.5) - x0}" height="70"/>` : ""}<path class="rl-axis" d="M${x0} ${base - 70}V${base}H${x0 + 290}"/><text x="${x0 + 6}" y="${base - 73}">${name}</text>
+    const enough = r => r.er >= MR_LIMITS.er, byLock = axis === MR_BY_LOCK;
+    const top = byLock ? (dotsOnly || runs.length === all) && mrBest(now, r => -get(r)) : runs.length === all && all > 1 && runs.filter(enough).reduce((a, b) => get(b) > get(a) ? b : a, runs[0]);
+    const held = now.even && name === "RLM", best = !held && runs.includes(top) && top;
+    const right = best && X(axis.at(best)) < x0 + 200;           // which side of the marker has room for its label
+    // where the extinction ratio is too low: far detunings, or too much equalizing
+    const low = dotsOnly ? [] : runs.filter(r => !enough(r)).map(axis.at), edge = low.length && (byLock ? [x0, X(Math.max(...low) + axis.half)] : [X(Math.min(...low)), x0 + 290]);
+    return `${edge ? `<rect class="mr-low" x="${edge[0]}" y="${base - 70}" width="${edge[1] - edge[0]}" height="70"/>` : ""}<path class="rl-axis" d="M${x0} ${base - 70}V${base}H${x0 + 290}"/><text x="${x0 + 6}" y="${base - 73}">${name}</text>
       ${ticks.map(([v, t]) => `<text x="${x0 - 6}" y="${base - (v - lo) / (hi - lo) * 70 + 4}" text-anchor="end">${t}</text>`).join("")}
-      ${dotsOnly ? runs.map(r => `<circle class="mr-try" cx="${X(r.lock)}" cy="${Y(r)}" r="3"/>`).join("")
-        : `<path class="mr-curve" d="${runs.map((r, j) => (j ? "L" : "M") + X(r.lock).toFixed(1) + " " + Y(r).toFixed(1)).join("")}"/>`}
-      ${best ? `<path class="mr-best" d="M${X(best.lock)} ${Y(best)}V${base}"/><circle class="mr-best" cx="${X(best.lock)}" cy="${Y(best)}" r="7"/>
-        <text class="mr-best" x="${X(best.lock) + (right ? 10 : -10)}" y="${Y(best) > base - 20 ? Y(best) - 12 : base - 5}" text-anchor="${right ? "start" : "end"}">best at ${mrPm(best.lock)}</text>` : held ? `<text class="mr-best" x="${x0 + 10}" y="${base - 5}">held at 1 by level correction</text>` : ""}
-      <circle class="mr-now" cx="${X(now.lock)}" cy="${Y(now)}" r="4"/>
-      ${i % 3 < 2 ? "" : [-160, -120, -80, -40, 0].map(p => `<text x="${X(p)}" y="281" text-anchor="middle">${mrInt(p)}</text>`).join("") +
-        `<text x="${x0 + 145}" y="298" text-anchor="middle">Laser detuning (pm)</text>`}`;
+      ${dotsOnly ? runs.map(r => `<circle class="mr-try" cx="${X(axis.at(r))}" cy="${Y(r)}" r="3"/>`).join("")
+        : `<path class="mr-curve" d="${runs.map((r, j) => (j ? "L" : "M") + X(axis.at(r)).toFixed(1) + " " + Y(r).toFixed(1)).join("")}"/>`}
+      ${best ? `<path class="mr-best" d="M${X(axis.at(best))} ${Y(best)}V${base}"/><circle class="mr-best" cx="${X(axis.at(best))}" cy="${Y(best)}" r="7"/>
+        <text class="mr-best" x="${X(axis.at(best)) + (right ? 10 : -10)}" y="${Y(best) > base - 20 ? Y(best) - 12 : base - 5}" text-anchor="${right ? "start" : "end"}">${axis.best(best)}</text>` : held ? `<text class="mr-best" x="${x0 + 10}" y="${base - 5}">held at 1 by level correction</text>` : ""}
+      <circle class="mr-now" cx="${X(axis.at(now))}" cy="${Y(now)}" r="4"/>
+      ${i % 3 < 2 && !(i === 1 && skip) ? "" : axis.ticks.map(p => `<text x="${X(p)}" y="${base + 17}" text-anchor="middle">${axis.text(p)}</text>`).join("") +
+        `<text x="${x0 + 145}" y="${base + 34}" text-anchor="middle">${axis.name}</text>`}`;
   }).join("");
 }
 
@@ -682,23 +793,24 @@ function initMrmLab(openInEditor) {
   let stage = null, job = 0, mine = null;
 
   function draw(s, q) {
-    const r = s.now, hide = MR_CHAPTERS[s.chapter].hide && !s.met;
+    const r = s.now, c = MR_CHAPTERS[s.chapter], hide = c.hide && !s.met, tapsHere = !s.last && c.knobs.includes("keep");
     const stat = (name, value, note) => `<div><dt>${name}</dt><dd>${value}</dd><dd class="was">${note}</dd></div>`;
     q(".rl-stats").innerHTML =
       stat("RLM", mrRlm(r), "1 is evenly spaced") +
       stat("TDECQ", mrDb(r.tdecq), r.tdecq === Infinity ? "eye closed at the target error rate" : "lost against a perfect eye") +
-      stat("Bit error rate", eqBer(r.ber), "at the receiver, estimated") +
+      (c.bench ? "" : stat("Bit error rate", eqBer(r.ber), "at the receiver, estimated")) +
       stat("Extinction ratio", r.er.toFixed(1) + " dB", "between the outer levels") +
       stat("OMA", mrDbm(r.oma), "swing of the outer levels") +
       stat("OMA − TDECQ", mrDbm(r.net), "swing left after the penalty");
-    mrDrawEyes(q, r);
+    mrDrawEyes(q, r, c.bench);
     mrDrawRing(q(".mr-ring svg"), r);
     // the taps take the ring's place where they are the subject, and sit beside the sliders at the end
-    const taps = q(".mr-taps"), shown = MR_CHAPTERS[s.chapter].knobs.includes("txpre"), main = shown && !s.last;
-    if (main) q(".rl-plots").prepend(taps); else q(".rl-go").before(taps);
-    taps.hidden = !shown;
-    q(".mr-ring").hidden = main;
-    mrDrawTaps(q(".mr-taps svg"), r);
+    const taps = q(".mr-taps");
+    if (tapsHere) q(".rl-plots").prepend(taps); else q(".rl-go").before(taps);
+    taps.hidden = !tapsHere && !s.last;
+    q(".mr-ring").hidden = tapsHere;
+    q(".mr-sweep").textContent = tapsHere ? "Transmit FFE sweep, better is up" : "Detuning sweep, better is up";
+    mrDrawTaps(q(".mr-taps svg"), r, c.bench);
     q(".mr-picks").hidden = !s.last;
     if (s.last) {
       const rows = MR_PICKS.map(([name, o]) => [name, mrRun(o)]), loaded = rows.findIndex(([, x]) => x === r);
@@ -708,14 +820,15 @@ function initMrmLab(openInEditor) {
     }
     cancelAnimationFrame(job);
     const svg = q(".mr-scores svg");
-    if (hide) return mrDrawScores(svg, r, [...s.tried], true);
-    // solve the other detunings a few at a time, so the sliders stay quick
-    const done = [];
+    if (hide) return mrDrawScores(svg, r, [...s.tried], { dotsOnly: true });
+    // solve the other designs a few at a time, so the sliders stay quick
+    const others = tapsHere ? mrPath(r).map(fixed => ({ ...r, fixed })) : MR_LOCKS.map(lock => ({ ...r, lock }));
+    const look = { all: others.length, ...tapsHere && { axis: MR_BY_TAPS }, ...c.bench && { skip: "Bit error rate" } }, done = [];
     const fill = () => {
       const until = performance.now() + 12;
-      while (done.length < MR_LOCKS.length && performance.now() < until) done.push(mrRun({ ...r, lock: MR_LOCKS[done.length] }));
-      mrDrawScores(svg, r, done);
-      if (done.length < MR_LOCKS.length) job = requestAnimationFrame(fill);
+      while (done.length < others.length && performance.now() < until) { const x = mrRun(others[done.length]); x.tdecq; done.push(x); }
+      mrDrawScores(svg, r, done, look);
+      if (done.length < others.length) job = requestAnimationFrame(fill);
     };
     fill();
   }
@@ -731,6 +844,7 @@ function initMrmLab(openInEditor) {
     txpost: { label: "Transmit FFE: post-cursor taps", values: [0, 1, 2], show: count },
     rxpre: { label: "Receive FFE: pre-cursor taps", values: [0, 1, 2, 3], show: count },
     rxpost: { label: "Receive FFE: post-cursor taps", values: [0, 1, 2, 3, 4, 6, 8], show: count },
+    keep: { label: "Balance TDECQ against OMA", values: [false, true] },
     even: { label: "Level correction", values: [false, true] },
   };
   return async () => {
@@ -744,6 +858,7 @@ function initMrmLab(openInEditor) {
         receiver behind ${MR_MORE.link_db} dB of loss, with ${MR_MORE.noise_a * 1e12} pA/√Hz of input noise, shot noise, ${(10 * Math.log10(MR_MORE.rin)).toFixed(0)} dB/Hz of laser noise and its own thresholds.
         That link, the bend loss (${Math.round((mrLoss(5) - mrLoss(7.5)) / 100)} dB/cm extra at 5 µm) and the heating are plausible values chosen for this lab, not measurements.
         Heat is worked out from the average light and the lock loop is assumed to cancel it. Two-photon absorption, which limits strong lasers, is left out.
+        The transmit taps are tuned at the transmitter, for the lowest TDECQ or, balanced, for the highest OMA minus TDECQ, with an extinction ratio of ${MR_LIMITS.er} dB or more. The slow driver has ${MR_SLOW.ohms} Ω instead of 50.
         The editor opens the transmitter and scores RLM and TDECQ. It leaves out the receiver and the heat.`,
       extra: `<figure class="mr-taps"><svg viewBox="0 0 300 232" role="img" aria-label="Pre-cursor, main and post-cursor taps of the transmit and receive FFE"></svg></figure>
         <div class="eq-solo mr-picks" hidden><table><thead><tr><th>Optimize for</th><th>RLM</th><th>TDECQ<br>dB</th><th>OMA − TDECQ<br>dBm</th><th>Bit error<br>rate</th></tr></thead><tbody></tbody></table></div>`,
@@ -755,8 +870,8 @@ function initMrmLab(openInEditor) {
         <div class="rl-plots">
           <figure class="mr-ring"><figcaption>Light passed by the ring <i class="k-dot">symbols 0 to 3</i></figcaption>
             <svg viewBox="0 0 490 310" role="img" aria-label="Light passed by the ring against laser detuning, with the four symbols"></svg></figure>
-          <figure class="mr-scores"><figcaption>Detuning sweep, better is up <i class="k-now">now</i> <i class="k-best">best</i> <i class="k-low">extinction ratio below ${MR_LIMITS.er} dB</i></figcaption>
-            <svg viewBox="0 0 710 304" role="img" aria-label="RLM, TDECQ, bit error rate, extinction ratio, OMA and OMA minus TDECQ against laser detuning, with the best point of each"></svg></figure>
+          <figure class="mr-scores"><figcaption><span class="mr-sweep"></span> <i class="k-now">now</i> <i class="k-best">best</i> <i class="k-low">extinction ratio below ${MR_LIMITS.er} dB</i></figcaption>
+            <svg viewBox="0 0 716 304" role="img" aria-label="RLM, TDECQ, bit error rate, extinction ratio, OMA and OMA minus TDECQ, swept, with the best point of each"></svg></figure>
         </div>`,
       edit: ({ now }) => openInEditor(mrDesign(now)),
     });

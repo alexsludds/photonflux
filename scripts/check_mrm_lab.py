@@ -64,21 +64,29 @@ def check(server, shots=None):
         shot("4-done")
         following.click()
 
+        balance = box.get_by_role("switch", name="Balance TDECQ against OMA")
+        shot("5-start")
         slide("txpre", "1")
         slide("txpost", "1")
-        shot("5-tap")
-        slide("txpre", "none")
-        slide("txpost", "none")
-        slide("rxpost", "3")
-        slide("rxpre", "1")
+        shot("5-tdecq-only")
+        balance.check()
         done()
         shot("5-done")
+        following.click()
+
+        shot("6-start")
+        slide("rxpre", "1")
+        slide("rxpost", "3")
+        shot("6-taps")
+        balance.uncheck()
+        done()
+        shot("6-done")
         following.click()
 
         box.get_by_role("switch", name="Level correction").check()
         slide("lock", "−25 pm")
         done()
-        shot("6-done")
+        shot("7-done")
         following.click()
 
         slide("radius", "7 µm")
@@ -86,23 +94,23 @@ def check(server, shots=None):
         box.get_by_role("switch", name="Level correction").check()
         slide("mw", "1.75 mW")
         done()
-        shot("7-done")
+        shot("8-done")
         for pick in ("RLM", "TDECQ", "OMA − TDECQ", "Bit error rate"):
             box.get_by_role("button", name=pick, exact=True).click()
             expect(box.get_by_role("button", name=pick, exact=True)).to_have_attribute("aria-pressed", "true")
-            shot("7-best-" + pick.split()[0].lower() + ("-net" if "−" in pick else ""))
+            shot("8-best-" + pick.split()[0].lower() + ("-net" if "−" in pick else ""))
         box.get_by_role("button", name="Your design", exact=True).click()
         done()
         page.emulate_media(color_scheme="light")
-        shot("7-light")
+        shot("8-light")
         page.emulate_media(color_scheme="dark")
         page.set_viewport_size({"width": 390, "height": 844})
-        shot("7-phone")
+        shot("8-phone")
         assert page.evaluate("document.querySelector('#mrm-lab').scrollWidth") <= 390
         page.set_viewport_size({"width": 1440, "height": 900})
 
         # the editor's solver puts the settled outer levels where the lab does
-        want = page.evaluate("""() => { const s = mrScope({ ...MR_CHAPTERS[6].start, radius: 7, kd: .003, even: true, mw: 1.75 });
+        want = page.evaluate("""() => { const s = mrScope({ ...MR_CHAPTERS.at(-1).start, radius: 7, kd: .003, even: true, mw: 1.75 });
             return [Math.min(...s.light) * 1.75, Math.max(...s.light) * 1.75]; }""")
         box.locator(".rl-edit").click()
         expect(box).to_be_hidden()
@@ -110,7 +118,7 @@ def check(server, shots=None):
         got = page.evaluate("""() => { const t = lastResult.traces.find(t => t.name === 'popt'), v = t.values.slice(t.values.length / 10);
             return [Math.min(...v), Math.max(...v)]; }""")
         assert all(abs(g - w) < 0.03 for g, w in zip(got, want)), f"the editor's light spans {got} mW, the lab's {want}"
-        shot("8-editor")
+        shot("9-editor")
         assert not errors, errors
         browser.close()
 

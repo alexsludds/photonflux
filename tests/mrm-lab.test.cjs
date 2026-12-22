@@ -5,10 +5,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const webapp = path.resolve(__dirname, "../webapp"), read = f => fs.readFileSync(path.join(webapp, f), "utf8");
-const ctx = vm.createContext({});
-for (const f of ["lab-stage.js", "eq-lab.js", "mrm-lab.js"]) vm.runInContext(read("static/" + f), ctx);
+const ctx = globalThis;                  // a context of its own makes the solver ten times slower
+for (const f of ["lab-stage.js", "eq-lab.js", "mrm-lab.js"]) vm.runInThisContext(read("static/" + f));
 const [chapters, best, LIMITS, POWERS, LOCKS, PICKS, FIT, mrTx] =
-  vm.runInContext("[MR_CHAPTERS, mrBest, MR_LIMITS, MR_POWERS, MR_LOCKS, MR_PICKS, MR_FIT, mrTx]", ctx);
+  vm.runInThisContext("[MR_CHAPTERS, mrBest, MR_LIMITS, MR_POWERS, MR_LOCKS, MR_PICKS, MR_FIT, mrTx]");
 const text = s => s.replace(/\s+/g, " ");
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
 
@@ -30,10 +30,10 @@ function play(i, tries, answered = false) {
 
 test("the ring and driver are example 46's", () => {
   const { RING1, PRBS1, RD1 } = JSON.parse(read("examples/46_mrm_pam4_tdecq.json")).schematic.instances;
-  const [ring, drive] = vm.runInContext("[MR_RING, MR_DRIVE]", ctx);
+  const [ring, drive] = vm.runInThisContext("[MR_RING, MR_DRIVE]");
   assert.equal(ring.dl_dv_pm, RING1.settings.dl_dv_pm);
   assert.equal(ring.n_g, RING1.settings.n_g);
-  near(vm.runInContext(`mrLoss(${RING1.settings.radius_um})`, ctx), RING1.settings.loss_db_m, 100);
+  near(vm.runInThisContext(`mrLoss(${RING1.settings.radius_um})`), RING1.settings.loss_db_m, 100);
   assert.equal(drive.volts, PRBS1.settings.v1);
   assert.equal(RD1.settings.R, 50);
 });
@@ -52,9 +52,10 @@ test("every chapter starts unfinished and can be finished", () => {
   assert.ok(play(2, [{ radius: 7 }, { kd: .003 }]));
   assert.ok(play(3, [{ mw: 2 }, { mw: 1.75 }], true));
   assert.ok(!play(3, [{ mw: 1.75 }]));
-  assert.ok(play(4, [{ txpre: 1 }, { txpost: 1 }, { txpre: 0, txpost: 0 }, { rxpost: 3 }, { rxpre: 1 }]));
-  assert.ok(play(5, [{ even: true }, { lock: -25 }]));
-  assert.ok(play(6, [{ radius: 7 }, { kd: .003 }, { even: true }, { mw: 1.75 }]));
+  assert.ok(play(4, [{ txpre: 1 }, { txpost: 1 }, { keep: true }]));
+  assert.ok(play(5, [{ rxpre: 1 }, { rxpost: 3 }, { keep: false }]));
+  assert.ok(play(6, [{ even: true }, { lock: -25 }]));
+  assert.ok(play(7, [{ radius: 7 }, { kd: .003 }, { even: true }, { mw: 1.75 }]));
 });
 
 test("each score has its own best laser position", () => {
@@ -73,19 +74,34 @@ test("TDECQ's equalizer keeps its main tap, so a dim, spiky eye scores badly", (
   }
 });
 
-test("transmit taps are trained, and never make the errors worse", () => {
+test("transmit taps score best at the transmitter, and the receiver has no say in them", () => {
   const start = chapters[4].start, r = o => ctx.mrRun({ ...start, ...o });
-  for (const rx of [{}, { rxpre: 1, rxpost: 3 }]) for (const tx of [{ txpre: 1 }, { txpost: 1 }, { txpre: 1, txpost: 1 }, { txpre: 2, txpost: 2 }]) {
-    const x = r({ ...rx, ...tx });
+  for (const keep of [false, true]) for (const tx of [{ txpre: 1 }, { txpost: 1 }, { txpre: 1, txpost: 1 }, { txpre: 2, txpost: 2 }]) {
+    const x = r({ ...tx, keep }), score = y => (keep ? 10 * Math.log10(y.oma) : 0) - y.tdecq, bare = r({});
     near(x.tx.taps.reduce((a, c) => a + Math.abs(c), 0), 1, 1e-9);      // the driver's peak is fixed
-    assert.ok(x.ber <= r(rx).ber && x.tx.pre === (tx.txpre || 0) && x.tx.taps.length === 1 + (tx.txpre || 0) + (tx.txpost || 0));
-    // no single tap change of 0.01 of the main one does better
-    const rel = x.tx.taps.map(c => c / x.tx.taps[x.tx.pre]);
-    for (let j = 0; j < rel.length; j++) for (const by of [-.01, .01]) if (j !== x.tx.pre) {
-      const s = ctx.mrScope({ ...start, ...rx, tx: mrTx(x.tx.pre, rel.map((c, i) => c + by * (i === j))) });
-      assert.ok(ctx.mrReceive(s, start.mw, { pre: rx.rxpre || 0, post: rx.rxpost || 0 }).ber >= x.ber * (1 - 1e-9));
+    assert.ok(x.er >= LIMITS.er && x.tx.pre === (tx.txpre || 0) && x.tx.taps.length === 1 + (tx.txpre || 0) + (tx.txpost || 0));
+    assert.ok(keep ? x.net > bare.net + .4 : x.tdecq < bare.tdecq - 3);
+    assert.deepEqual(r({ ...tx, keep, rxpre: 1, rxpost: 3, mw: 1 }).tx, x.tx);
+    // no single tap change of 0.02 of the main one does better, by more than the quick search can see
+    const rel = x.tx.taps.map(c => c / x.tx.taps[x.tx.pre]), best = score(ctx.mrScope({ ...start, tx: x.tx }));
+    for (let j = 0; j < rel.length; j++) for (const by of [-.02, .02]) if (j !== x.tx.pre) {
+      const s = ctx.mrScope({ ...start, tx: mrTx(x.tx.pre, rel.map((c, i) => c + by * (i === j))) });
+      assert.ok(s.er < LIMITS.er || score(s) <= best + .03, `${JSON.stringify({ ...tx, keep, j, by })}: ${score(s)} beats ${best}`);
     }
   }
+});
+
+test("a poor transmitter needs balanced taps to pass, and the receiver does best with those", () => {
+  const at = o => ctx.mrRun({ ...chapters[5].start, rxpre: 1, rxpost: 3, ...o });
+  const bare = at({ txpre: 0, txpost: 0 }), even = at({}), greedy = at({ keep: false });
+  assert.ok(bare.tdecq > 4 && even.tdecq < 3.4 && greedy.tdecq < 1);                   // 3.4 dB is 802.3cd's limit
+  assert.ok(even.net > greedy.net + .2 && even.net > bare.net + .5 && greedy.oma < even.oma - 1.5);
+  assert.ok(even.ber < 1e-4 && bare.ber > 2 * even.ber && greedy.ber > 3 * even.ber);
+  // along the way from no taps to too many, the bit error rate and OMA − TDECQ peak together
+  const path = ctx.mrPath(even).map(fixed => ctx.mrRun({ ...even, fixed })), spent = r => 1 - r.tx.taps[r.tx.pre];
+  const top = f => path.reduce((a, b) => f(b) > f(a) ? b : a);
+  assert.ok(path.every((r, i) => !i || spent(r) > spent(path[i - 1])) && path[0].oma === bare.oma);
+  near(spent(top(r => r.net)), spent(top(r => -r.ber)), .05);
 });
 
 test("the receive FFE's main tap is its largest, where the counts put it", () => {
@@ -104,12 +120,10 @@ test("OMA minus TDECQ peaks close to the lowest bit error rate, and extinction r
 });
 
 test("what the chapters say about the levels, the taps and the power", () => {
-  const r = o => ctx.mrRun({ ...chapters[5].start, ...o });
+  const r = o => ctx.mrRun({ ...chapters[6].start, ...o });
   for (const lock of [-10, -40, -100]) for (const txpost of [0, 1]) near(r({ lock, txpost, rxpre: 0, rxpost: 0, even: true }).rlm, 1, 1e-6);
   assert.ok(r({ even: true }).ber > r({}).ber && r({ even: true, lock: -25 }).ber < r({}).ber);
   const t = o => ctx.mrRun({ ...chapters[4].start, ...o });
-  const sent = t({ txpre: 1, txpost: 1 }), got = t({ rxpre: 1, rxpost: 3 });
-  assert.ok(sent.ber < t({}).ber / 10 && got.ber < sent.ber / 2 && sent.oma < got.oma - 1);
   assert.equal(t({ mw: 1 }).tdecq, t({ mw: 3 }).tdecq);
 });
 
@@ -119,7 +133,7 @@ test("no design passes the last chapter with less laser power", () => {
   let best = 1;
   for (const radius of [6.5, 7]) for (const kb of [.06, .07, .08, .09]) for (const kd of [.003, .004])
     for (const even of [false, true]) for (const lock of [-20, -30, -40]) {
-      const o = { radius, kb, kd, even, lock, txpre: 0, txpost: 0, rxpre: 1, rxpost: 3, mw: less };
+      const o = { radius, kb, kd, even, lock, txpre: 0, txpost: 0, keep: true, rxpre: 1, rxpost: 3, mw: less };
       const r = ctx.mrRun(o);
       if (r.rlm >= LIMITS.rlm && r.drop >= LIMITS.drop) best = Math.min(best, r.ber);
     }
@@ -132,6 +146,8 @@ test("each button's design is the best at its own score", () => {
   for (const r of [rlm, tdecq, net, ber]) assert.ok(r.er >= LIMITS.er && r.fsr >= LIMITS.fsr && r.drop >= LIMITS.drop && r.mw === LIMITS.mw);
   near(rlm.rlm, 1, 1e-6);
   // a part of the grid that was searched to find them: every knob, 3918 designs that qualify
+  const tapped = [.08, .09, .1, .12].flatMap(kb => [-25, -30, -40, -60].flatMap(lock => [true, false].map(keep => ctx.mrRun({ ...FIT, kb, lock, keep, even: true, txpre: 1, txpost: 1 }))));
+  for (const r of tapped) if (r.er >= LIMITS.er) assert.ok(r.tdecq >= tdecq.tdecq - .02 && r.net <= net.net + .02 && r.ber >= ber.ber, JSON.stringify(r));
   for (const [radius, kd] of [[7, .003], [5, .004]]) for (const kb of [.07, .08, .1, .15]) for (const lock of [-30, -45, -60])
     for (const even of [false, true]) {
       const r = ctx.mrRun({ ...FIT, radius, kd, kb, lock, even });

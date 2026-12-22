@@ -56,8 +56,9 @@ let tabSeq = 0;
 let view = { x: 60, y: 40, k: 1 };
 
 let mode = { kind: "idle" };     // idle | place | wire | probe | drag | pan
-let selection = null;            // {kind:"inst"|"wire"|"probe", id}
-let clipboard = null;            // detached copy of an instance (no id/wires)
+// {kind:"inst"|"wire"|"probe", id}, or {kind:"multi", ids:[...]} for several parts
+let selection = null;
+let clipboard = null;            // {items: {id: instance}, wires} detached copies
 let lastPastePos = null;         // {x,y} of the previous paste, for cascading
 let pointer = null;              // last pointer world coords over the canvas
 let lastResult = null;
@@ -137,6 +138,19 @@ function stripMathDelims(s) {
   return String(s || "")
     .replace(/\$\$([\s\S]*?)\$\$/g, (_, t) => texToPlain(t))
     .replace(/\$([^$]*?)\$/g, (_, t) => texToPlain(t));
+}
+
+// the selected parts, whether one or several
+function selIds() {
+  if (selection?.kind === "inst") return sheet.instances[selection.id] ? [selection.id] : [];
+  if (selection?.kind === "multi") return selection.ids.filter((id) => sheet.instances[id]);
+  return [];
+}
+function selectInsts(ids) {
+  selection = !ids.length ? null
+    : ids.length === 1 ? { kind: "inst", id: ids[0] } : { kind: "multi", ids };
+  renderInspector();
+  render();
 }
 
 const svg = $("canvas");
@@ -271,13 +285,13 @@ function undo() {
   if (!undoStack.length) return;
   redoStack.push(JSON.stringify(state));
   state = JSON.parse(undoStack.pop());
-  selection = null; resolveSheet(); autosave(); render();
+  selection = null; resolveSheet(); autosave(); renderInspector(); render();
 }
 function redo() {
   if (!redoStack.length) return;
   undoStack.push(JSON.stringify(state));
   state = JSON.parse(redoStack.pop());
-  selection = null; resolveSheet(); autosave(); render();
+  selection = null; resolveSheet(); autosave(); renderInspector(); render();
 }
 
 // Recompute sheet/sheetReadOnly/sheetCat after anything that replaces the
@@ -386,22 +400,19 @@ function _suggestSubName() {
 }
 
 // Create a new (empty) subcircuit definition and descend into it to build it.
-function newSubcircuit() {
+async function newSubcircuit() {
   if (editingSubDef()) {
-    setHint("Go back to the top document (breadcrumb) before defining a new subcircuit.", true);
+    setHint("Go back to the top schematic before defining a new subcircuit.", true);
     return;
   }
-  const name = (prompt("New subcircuit name (identifier):", _suggestSubName()) || "").trim();
-  if (!name) return;
-  if (!_IDENT_RE.test(name)) {
-    setHint("Subcircuit name must be a plain identifier (letters, digits, _).", true);
-    return;
-  }
-  if ((state.subcircuits && state.subcircuits[name]) || CAT[name]) {
-    setHint(`'${name}' already exists.`, true);
-    return;
-  }
-  const label = (prompt("Display label:", name) || name).trim() || name;
+  const v = await askForm("New subcircuit", [
+    { name: "name", label: "Name (letters, digits and _)", value: _suggestSubName() },
+    { name: "label", label: "Label on the symbol", placeholder: "same as the name" },
+  ], "Create", ({ name }) => !_IDENT_RE.test(name)
+    ? "Use letters, digits and _, starting with a letter."
+    : (state.subcircuits && state.subcircuits[name]) || CAT[name] ? `${name} already exists.` : "");
+  if (!v) return;
+  const { name } = v, label = v.label || name;
   commit(() => {
     state.subcircuits = state.subcircuits || {};
     state.subcircuits[name] = {
@@ -409,42 +420,23 @@ function newSubcircuit() {
       schematic: { instances: {}, wires: [], probes: [], notes: [], globals: {} },
     };
   });
-  buildPalette();
   descendInto(name);
-  setHint(`Editing '${label}'. Place a Subcircuit Port for each boundary `
-    + `connection, wire it in, then export parameters from the inspector.`);
 }
 
-// Breadcrumb bar shown while descended into a definition (created lazily).
+// Breadcrumb shown while descended into a definition.
 function renderCrumb() {
-  const wrap = document.getElementById("canvas-wrap");
-  if (!wrap) return;
-  let bar = $("subcircuit-crumb");
-  if (!bar) {
-    bar = document.createElement("div");
-    bar.id = "subcircuit-crumb";
-    bar.style.cssText = "position:absolute;top:8px;left:8px;z-index:5;display:none;"
-      + "gap:6px;align-items:center;font:12px/1.4 inherit;background:var(--panel2,#1b1b1b);"
-      + "border:1px solid var(--border,#333);border-radius:6px;padding:3px 9px;"
-      + "color:var(--text,#ddd);box-shadow:0 1px 4px rgba(0,0,0,.3)";
-    wrap.appendChild(bar);
-  }
-  const t = tabs[activeTab];
-  const crumb = (t && t.crumb) || [];
-  if (!crumb.length) { bar.style.display = "none"; return; }
-  bar.style.display = "flex";
-  const link = (d, txt) =>
-    `<a data-depth="${d}" style="cursor:pointer;color:var(--accent,#6ecbf5)">${txt}</a>`;
-  const parts = [link(0, "top")];
+  const bar = $("subcircuit-crumb");
+  const crumb = tabs[activeTab]?.crumb || [];
+  bar.hidden = !crumb.length;
+  if (!crumb.length) return;
+  const parts = [`<button data-depth="0">${_esc(tabTitle(tabs[activeTab]))}</button>`];
   crumb.forEach((s, i) => {
-    const def = state.subcircuits && state.subcircuits[s.name];
-    const label = _esc((def && def.label) || s.name);
-    parts.push('<span style="opacity:.4">/</span>');
-    parts.push(i < crumb.length - 1 ? link(i + 1, label) : `<b>${label}</b>`);
+    const label = _esc(state.subcircuits?.[s.name]?.label || s.name);
+    parts.push("<span>/</span>", i < crumb.length - 1
+      ? `<button data-depth="${i + 1}">${label}</button>` : `<b>${label}</b>`);
   });
-  bar.innerHTML = parts.join(" ");
-  bar.querySelectorAll("a[data-depth]").forEach((a) =>
-    a.addEventListener("click", () => ascendTo(+a.dataset.depth)));
+  bar.innerHTML = parts.join("");
+  bar.querySelectorAll("button").forEach((b) => { b.onclick = () => ascendTo(+b.dataset.depth); });
 }
 
 // Inspector shown while editing a definition with nothing selected: manage the
@@ -454,27 +446,24 @@ function renderSubDefInspector() {
   const def = activeSubDef();
   if (!def) { body.innerHTML = ""; return; }
   const ports = subcircuitPorts(def);
-  const portList = ports.length
-    ? ports.map((p) => `${_esc(p.name)} <span class="unit">(${p.domain[0]})</span>`).join(", ")
-    : "<i>none — place Subcircuit Port parts</i>";
-  let html = `<div class="insp-title">${_esc(def.label || def.name)}</div>
+  body.innerHTML = `<div class="insp-title">${_esc(def.label || def.name)}</div>
     <div class="insp-type">Subcircuit definition</div>
-    <div class="insp-row" style="display:block"><label>Ports</label>
-      <div style="margin-top:3px">${portList}</div></div>
-    <div class="insp-row" style="display:block;margin-top:8px">
-      <label>Exported parameters</label></div>`;
-  (def.params || []).forEach((p, i) => {
-    const binds = (p.bind || []).map((b) => `${_esc(b.instance)}.${_esc(b.param)}`).join(", ") || "—";
-    html += `<div class="insp-row" style="align-items:baseline">
-      <span style="flex:1"><b>${_esc(p.name)}</b> = ${_esc(fmtNum(+p.default))}
-        <span class="unit" style="display:block">→ ${binds}</span></span>
-      <button data-delparam="${i}" class="danger" title="Remove">&#x2715;</button></div>`;
-  });
-  html += `<button id="insp-addparam" style="margin-top:6px">+ Export parameter</button>
-    <div class="insp-doc">Wire each Subcircuit Port's pin to the internal net
-      you want to expose. Exported parameters push a value onto the bound inner
-      settings when the subcircuit is instantiated.</div>`;
-  body.innerHTML = html;
+    <div class="out-h">Ports<span>${ports.length || ""}</span></div>
+    ${ports.length ? ports.map((p) => `<div class="out-row" style="cursor:default"><span class="swatch"
+        style="background:var(--${p.domain === "optical" ? "optical" : "electrical"})"></span>
+        <span class="nm">${_esc(p.name)}</span><span class="sub">${_esc(p.domain)}</span></div>`).join("")
+      : `<p class="note">Place a Subcircuit Port for each connection to the outside, and wire
+        its pin to the net you want to expose.</p>`}
+    <div class="out-h">Exported parameters<span>${(def.params || []).length || ""}</span></div>
+    ${(def.params || []).map((p, i) => {
+      const binds = (p.bind || []).map((b) => `${_esc(b.instance)}.${_esc(b.param)}`).join(", ");
+      return `<div class="out-row" style="cursor:default"><span class="nm">${_esc(p.name)}</span>
+        <span class="sub">${binds ? `sets ${binds}` : "not bound"}</span>
+        <span class="v">${_esc(fmtNum(+p.default))}</span>
+        <button data-delparam="${i}" class="icon-btn" title="Remove">${icon("close")}</button></div>`;
+    }).join("")}
+    <p class="note">An instance sets these; each value is pushed onto the inner settings it is bound to.</p>
+    <div class="row"><button id="insp-addparam" class="btn">Export a parameter</button></div>`;
   $("insp-addparam").onclick = () => addExportedParam(def);
   body.querySelectorAll("button[data-delparam]").forEach((btn) => {
     btn.onclick = () => commitAnd(() => def.params.splice(+btn.dataset.delparam, 1));
@@ -484,31 +473,28 @@ function renderSubDefInspector() {
 // small helper: commit a mutation then refresh the inspector too
 function commitAnd(mut) { commit(mut); renderInspector(); }
 
-function addExportedParam(def) {
-  const name = (prompt("Exported parameter name (identifier):", "") || "").trim();
-  if (!name) return;
-  if (!_IDENT_RE.test(name)) { setHint("Parameter name must be an identifier.", true); return; }
-  if ((def.params || []).some((p) => p.name === name)) {
-    setHint(`'${name}' is already exported.`, true); return;
-  }
-  const bindStr = (prompt(
-    "Bind to inner setting(s) as REF.param (comma-separated):", "") || "").trim();
-  const bind = [];
-  for (const tok of bindStr.split(",").map((s) => s.trim()).filter(Boolean)) {
-    const dot = tok.indexOf(".");
-    if (dot < 1) { setHint(`Bad binding '${tok}' — want REF.param.`, true); return; }
-    bind.push({ instance: tok.slice(0, dot), param: tok.slice(dot + 1) });
-  }
-  let def0 = 0;
-  const first = bind[0] && def.schematic.instances[bind[0].instance];
-  const dv = prompt("Default value:", String(
-    (first && first.settings && first.settings[bind[0].param]) ?? 0));
-  if (dv === null) return;
-  def0 = parseSI(dv);
-  if (isNaN(def0)) def0 = 0;
+async function addExportedParam(def) {
+  const parseBind = (text) => text.split(",").map((t) => t.trim()).filter(Boolean).map((t) => {
+    const dot = t.indexOf(".");
+    return dot < 1 ? null : { instance: t.slice(0, dot), param: t.slice(dot + 1) };
+  });
+  const v = await askForm("Export a parameter", [
+    { name: "name", label: "Name (letters, digits and _)" },
+    { name: "bind", label: "Inner settings it sets, comma-separated", placeholder: "R1.R, R2.R" },
+    { name: "def", label: "Default value", placeholder: "the first bound setting's value" },
+  ], "Export", ({ name, bind, def: d }) => !_IDENT_RE.test(name)
+    ? "Use letters, digits and _, starting with a letter."
+    : (def.params || []).some((p) => p.name === name) ? `${name} is already exported.`
+      : parseBind(bind).includes(null) ? "Write each setting as INST.param."
+        : d && isNaN(parseSI(d)) ? `${d} is not a number.` : "");
+  if (!v) return;
+  const bind = parseBind(v.bind);
+  const inner = bind[0] && def.schematic.instances[bind[0].instance];
+  const fallback = inner ? inner.settings?.[bind[0].param]
+    ?? catEntry(inner.type)?.params.find((p) => p.name === bind[0].param)?.default : 0;
   commitAnd(() => {
     def.params = def.params || [];
-    def.params.push({ name, default: def0, bind });
+    def.params.push({ name: v.name, default: v.def ? parseSI(v.def) : (+fallback || 0), bind });
   });
 }
 
@@ -548,7 +534,9 @@ let mirror = { rev: 0, timer: null, applying: false, lastPushed: "",
 function mirrorDoc() {
   const t = tabs[activeTab];
   return { title: (t && t.title) || "", schematic: state,
-           ...flowDocFields(), selection };
+           ...flowDocFields(),
+           // notebooks know single selections only
+           selection: selection?.kind === "multi" ? null : selection };
 }
 
 function schedulePushMirror() {
@@ -684,7 +672,9 @@ function checkoutTab(i) {
   layers.tool.innerHTML = "";
   document.querySelectorAll(".pal-item").forEach((el) => el.classList.remove("armed"));
   setHint("");
+  syncMode();
   resolveSheet();
+  buildPalette();             // subcircuits are per document
   if (t.analysis) applyAnalysis(t.analysis);
   applyRunCfg(t.runCfg);
   $("expr-text").value = t.exprs || "";
@@ -697,6 +687,7 @@ function checkoutTab(i) {
   clearResults();               // wipe the previous tab's panes unconditionally
   if (lastResult?.ok) { rerenderResults(); renderLink(); showLog(lastResult); }
   flowCheckout(t);
+  if (lastResult || t.flowResult || t.flowLive) showResults(); else hideResults();   // no empty dock
   renderTabStrip();
 }
 
@@ -714,13 +705,11 @@ function newTab() {
   autosave();
 }
 
+// closing is immediate; the toast's Undo brings the whole tab record back
 function closeTab(i) {
   const t = tabs[i];
   if (!t) return;
-  const st = i === activeTab ? state : t.state;
-  if (!docEmpty(st) &&
-      !confirm(`Close "${tabTitle(t)}"? Unsaved changes and undo history are lost.`))
-    return;
+  if (i === activeTab) snapshotActiveTab();
   tabs.splice(i, 1);
   if (!tabs.length) tabs.push(freshTabRecord());
   if (i === activeTab) checkoutTab(Math.min(i, tabs.length - 1));
@@ -729,6 +718,15 @@ function closeTab(i) {
     renderTabStrip();
   }
   autosave();
+  if (!docEmpty(t.state)) {
+    toast(`Closed ${tabTitle(t)}`, { label: "Undo", action: () => {
+      snapshotActiveTab();
+      const at = Math.min(i, tabs.length);
+      tabs.splice(at, 0, t);
+      checkoutTab(at);
+      autosave();
+    } });
+  }
 }
 
 function renderTabStrip() {
@@ -737,24 +735,27 @@ function renderTabStrip() {
   tabs.forEach((t, i) => {
     const el = document.createElement("div");
     el.className = "stab" + (i === activeTab ? " active" : "");
-    el.title = "Double-click to rename";
+    el.title = `${tabTitle(t)} (double-click to rename)`;
+    el.setAttribute("role", "tab");
+    el.setAttribute("aria-selected", i === activeTab);
     const name = document.createElement("span");
     name.className = "stab-title";
     name.textContent = tabTitle(t);
-    const close = document.createElement("span");
+    const close = document.createElement("button");
     close.className = "stab-close";
-    close.title = "Close tab";
-    close.textContent = "×";
+    close.title = "Close";
+    close.innerHTML = icon("close");
     el.appendChild(name);
     el.appendChild(close);
     el.addEventListener("mousedown", (ev) => {
-      if (ev.button !== 0 || ev.target === close) return;
+      if (ev.button !== 0 || close.contains(ev.target)) return;
       if (i !== activeTab) activateTab(i);
     });
     close.addEventListener("click", () => closeTab(i));
     name.addEventListener("dblclick", () => beginTabRename(t, name));
     holder.appendChild(el);
   });
+  holder.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function beginTabRename(t, nameEl) {
@@ -837,26 +838,44 @@ function freshProbeName() {
 
 function deleteSelection() {
   if (!selection || sheetReadOnly) return;
-  const sel = selection;
+  const sel = selection, gone = new Set(selIds());
   commit(() => {
-    if (sel.kind === "inst") {
-      delete sheet.instances[sel.id];
-      sheet.wires = sheet.wires.filter(
-        (w) => w.from.split(",")[0] !== sel.id && w.to.split(",")[0] !== sel.id);
-      sheet.probes = sheet.probes.filter((p) => p.at.split(",")[0] !== sel.id);
-    } else if (sel.kind === "wire") {
-      sheet.wires.splice(sel.id, 1);
-    } else if (sel.kind === "probe") {
-      sheet.probes.splice(sel.id, 1);
+    if (sel.kind === "wire") sheet.wires.splice(sel.id, 1);
+    else if (sel.kind === "probe") sheet.probes.splice(sel.id, 1);
+    else {
+      const owner = (ep) => ep.split(",")[0];
+      for (const id of gone) delete sheet.instances[id];
+      sheet.wires = sheet.wires.filter((w) => !gone.has(owner(w.from)) && !gone.has(owner(w.to)));
+      sheet.probes = sheet.probes.filter((p) => !gone.has(owner(p.at)));
     }
+    selection = null;
   });
-  selection = null;
   renderInspector();
 }
 
 // ---------------------------------------------------------------------------
 // rendering
 // ---------------------------------------------------------------------------
+// the one value worth showing next to a part's name
+function headlineValue(inst) {
+  if (inst.type === "port") return inst.settings?.name || "?";   // boundary port name
+  if (isPatternSrc(inst.type)) return `${fmtQty(globalUI(), "s")} UI`;   // from the baud rate
+  const spec = catEntry(inst.type)?.params.find((p) => p.name === HEADLINE_PARAM[inst.type]);
+  const v = spec && (inst.settings?.[spec.name] ?? spec.default);
+  return v === undefined ? "" : typeof v === "string" ? v : fmtQty(+v, spec.unit || "");
+}
+
+// push the pan/zoom onto the drawing, its grid and the zoom readout
+function applyView() {
+  $("viewport").setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+  // thin the dots out as you zoom away, so the grid never turns to fog
+  const step = view.k < 0.35 ? 4 : view.k < 0.7 ? 2 : 1;
+  $("grid").setAttribute("patternTransform",
+    `translate(${view.x},${view.y}) scale(${view.k * step})`);
+  $("grid").firstElementChild.setAttribute("r", (0.9 / (view.k * step)).toFixed(3));
+  $("zoom-label").textContent = `${Math.round(view.k * 100)}%`;
+}
+
 function render() {
   syncGlobalsUI();
   syncSubcircuitSymbols();
@@ -865,8 +884,11 @@ function render() {
   layers.comps.innerHTML = "";
   layers.wires.innerHTML = "";
   layers.probes.innerHTML = "";
-  $("viewport").setAttribute(
-    "transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+  applyView();
+  $("canvas-empty").hidden = !!Object.keys(sheet.instances).length;
+  $("btn-undo").disabled = !undoStack.length;
+  $("btn-redo").disabled = !redoStack.length;
+  const picked = new Set(selIds());
 
   // --- notes (render-only text annotations, painted behind the circuit) -----
   for (const note of sheet.notes || []) renderNote(note);
@@ -905,7 +927,7 @@ function render() {
     const sym = S[inst.type];
     if (!sym) continue;
     const compClass = "comp" +
-      (selection?.kind === "inst" && selection.id === id ? " selected" : "");
+      (picked.has(id) ? " selected" : "");
     const g = document.createElementNS(svg.namespaceURI, "g");
     g.setAttribute("class", compClass);
     g.dataset.id = id;
@@ -915,7 +937,7 @@ function render() {
     // Drawn first → sits beneath the glyph and the later-appended port circles,
     // so ports still win the click while empty interior space selects the body.
     g.innerHTML =
-      `<rect class="comp-hit" x="0" y="0" width="${sym.w}" height="${sym.h}"/>`
+      `<rect class="comp-hit" x="-4" y="-4" width="${sym.w + 8}" height="${sym.h + 8}" rx="5"/>`
       + sym.draw();
 
     // Text (refdes/value/pin labels) lives in a separate, un-transformed
@@ -928,26 +950,11 @@ function render() {
     labels.setAttribute("class", compClass);
     labels.style.pointerEvents = "none";
     let ltext = "";
-    const [lx, ly] = sym.label || [0, -6];
     if (!sym.hideRef) {
-      const hp = HEADLINE_PARAM[inst.type];
-      const cat = catEntry(inst.type);
-      let valTxt = "";
-      if (inst.type === "port") {
-        valTxt = (inst.settings && inst.settings.name) || "?";  // boundary port name
-      } else if (isPatternSrc(inst.type)) {
-        valTxt = `${fmtSI(globalUI())}s`;   // UI pulled from the global baud rate
-      } else if (hp && cat) {
-        const spec = cat.params.find((p) => p.name === hp);
-        const v = (inst.settings && inst.settings[hp] !== undefined)
-          ? inst.settings[hp] : spec?.default;
-        if (v !== undefined) {
-          valTxt = typeof v === "string" ? v : `${fmtSI(+v)}${spec?.unit || ""}`;
-        }
-      }
-      const [wx, wy] = localToWorld(inst, sym, lx, ly);
+      const valTxt = headlineValue(inst);
+      const [wx, wy] = labelPos(inst, sym);
       ltext += `<text class="refdes" x="${wx}" y="${wy - 11}">${id}</text>
-        <text x="${wx}" y="${wy}">${valTxt}</text>`;
+        <text class="val" x="${wx}" y="${wy + 1}">${escapeHtml(valTxt)}</text>`;
     }
     // pin labels for multiport symbols: offset each label away from the
     // (transform-invariant) component centre so it stays clear of the body
@@ -959,8 +966,8 @@ function render() {
         const len = Math.hypot(dx, dy) || 1;
         const ex = px + (dx / len) * 7, ey = py + (dy / len) * 7 + 3;
         const anchor = dx > 2 ? "start" : dx < -2 ? "end" : "middle";
-        ltext += `<text x="${ex}" y="${ey}" text-anchor="${anchor}"
-          style="font-size:8px">${pn}</text>`;
+        const wired = useCount[`${id},${pn}`] > 0 ? " wired" : "";
+        ltext += `<text class="pin-lab${wired}" x="${ex}" y="${ey}" text-anchor="${anchor}">${pn}</text>`;
       }
     }
     labels.innerHTML = ltext;
@@ -973,35 +980,46 @@ function render() {
       const c = document.createElementNS(svg.namespaceURI, "circle");
       c.setAttribute("cx", px); c.setAttribute("cy", py); c.setAttribute("r", 4);
       c.setAttribute("class", `port ${dom}${wired ? " wired" : ""}`);
-      c.dataset.ep = `${id},${pn}`;
-      c.addEventListener("mousedown", (ev) => {
+      // the visible dot is small: a larger ring around it takes the pointer
+      const hit = document.createElementNS(svg.namespaceURI, "circle");
+      hit.setAttribute("cx", px); hit.setAttribute("cy", py); hit.setAttribute("r", 8);
+      hit.setAttribute("class", "port-hit");
+      hit.dataset.ep = `${id},${pn}`;
+      hit.addEventListener("mousedown", (ev) => {
         if (ev.button !== 0) return;     // right/middle click: leave for contextmenu
         ev.stopPropagation();
         onPortMouseDown(`${id},${pn}`);
       });
-      c.addEventListener("mouseup", (ev) => {
+      hit.addEventListener("mouseup", (ev) => {
         if (mode.kind === "wire" && mode.from !== `${id},${pn}`) {
           ev.stopPropagation();
           finishWire(`${id},${pn}`);
         }
       });
+      g.appendChild(hit);
       g.appendChild(c);
     }
 
     g.addEventListener("mousedown", (ev) => {
       if (ev.button !== 0) return;       // right/middle click: leave for contextmenu
-      if (ev.target.classList.contains("port")) return;
+      if (ev.target.classList.contains("port-hit")) return;
       // In place/wire/probe modes let the event bubble to the svg handler so you
       // can still drop a new component (or route) over an existing symbol's now
       // fully-clickable bounding box, instead of the click being swallowed here.
       if (mode.kind === "probe" || mode.kind === "wire" || mode.kind === "place") return;
       ev.stopPropagation();
-      selection = { kind: "inst", id };
-      if (sheetReadOnly) { renderInspector(); render(); return; }   // select, no drag
-      const [wx, wy] = toWorld(ev);
-      mode = { kind: "drag", id, dx: wx - inst.x, dy: wy - inst.y, moved: false,
-               snapshot: JSON.stringify(state) };
-      renderInspector(); render();
+      const have = selIds();
+      if (ev.shiftKey) {                 // add to / take out of the selection
+        selectInsts(have.includes(id) ? have.filter((q) => q !== id) : have.concat(id));
+        return;
+      }
+      const ids = have.includes(id) ? have : [id];
+      if (!sheetReadOnly) {
+        const [wx, wy] = toWorld(ev);
+        mode = { kind: "drag", id, ids, wx, wy, moved: false, snapshot: JSON.stringify(state),
+                 from: ids.map((q) => [sheet.instances[q].x, sheet.instances[q].y]) };
+      }
+      selectInsts(ids);
     });
     // double-click a subcircuit instance to descend into its definition
     if (catEntry(inst.type)?.isSubcircuit) {
@@ -1032,26 +1050,20 @@ function render() {
   }
 
   // --- probes -----------------------------------------------------------------
+  const tags = probeTags();
   sheet.probes.forEach((p, i) => {
-    const [id, pin] = p.at.split(",");
-    const inst = sheet.instances[id];
-    if (!inst) return;
-    const pos = pinPos(inst, pin);
-    if (!pos) return;
-    const [x, y] = pos;
+    if (!tags[i]) return;
+    const { x, y, dir, up, bx, by, w } = tags[i], hue = traceInk(p.color);
     const g = document.createElementNS(svg.namespaceURI, "g");
     g.dataset.probe = i;
     g.setAttribute("class", "probe-flag" +
       (selection?.kind === "probe" && selection.id === i ? " selected" : "") +
       (p.hide ? " hidden-probe" : ""));
-    const dot = p.hide
-      ? `<circle cx="${x + 16}" cy="${y - 18}" r="6" fill="none"
-           stroke="${p.color}" stroke-width="1.5" stroke-dasharray="2 2"/>`
-      : `<circle cx="${x + 16}" cy="${y - 18}" r="6" fill="${p.color}" stroke="none"/>`;
+    // a tag in the trace's colour, so the plot's legend can be read off the canvas
     g.innerHTML = `
-      <line x1="${x}" y1="${y}" x2="${x + 12}" y2="${y - 14}" stroke="${p.color}" stroke-width="1.5"/>
-      ${dot}
-      <text x="${x + 26}" y="${y - 14}" fill="${p.color}">${p.name}${p.hide ? " (hidden)" : ""}</text>`;
+      <line x1="${x}" y1="${y}" x2="${x + 9 * dir}" y2="${y + 15 * up}" stroke="${hue}" stroke-width="1.5"/>
+      <rect x="${bx}" y="${by}" width="${w}" height="16" rx="4" fill="${hue}"/>
+      <text x="${bx + w / 2}" y="${by + 11.6}" text-anchor="middle">${escapeHtml(p.name)}</text>`;
     g.addEventListener("mousedown", (ev) => {
       if (ev.button !== 0) return;       // right/middle click: leave for contextmenu
       ev.stopPropagation();
@@ -1065,28 +1077,71 @@ function render() {
   updateRunCount();
 }
 
-// A note is a plain annotation box: {x, y, title?, text|lines, w?}. Text is
+// the part's outline on the sheet, after its rotation and flip
+function bodyBox(inst, sym) {
+  const c = [[0, 0], [sym.w, 0], [0, sym.h], [sym.w, sym.h]].map(([x, y]) => localToWorld(inst, sym, x, y));
+  const xs = c.map((p) => p[0]), ys = c.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+const boxesHit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+// Where a part's name goes. The text stays upright, so a turned part would run
+// through its own label: that one moves to the part's right.
+function labelPos(inst, sym) {
+  const [x, y] = localToWorld(inst, sym, ...(sym.label || [0, -6]));
+  if (!inst.rot && !inst.flip) return [x, y];
+  const b = bodyBox(inst, sym);
+  return boxesHit([x, y - 20, x + 24, y + 2], b) ? [b[2] + 6, (b[1] + b[3]) / 2 + 5] : [x, y];
+}
+
+// Name tags for the sheet's probes: above the port and leaning away from its
+// part, or whichever other corner is clear of labels, parts and earlier tags.
+function probeTags() {
+  const taken = [];
+  for (const [id, inst] of Object.entries(sheet.instances)) {
+    const sym = S[inst.type];
+    if (!sym) continue;
+    taken.push(bodyBox(inst, sym));
+    if (sym.hideRef) continue;
+    const [x, y] = labelPos(inst, sym);
+    taken.push([x, y - 20, x + 6 * Math.max(id.length, headlineValue(inst).length), y + 2]);
+  }
+  return sheet.probes.map((p) => {
+    const [id, pin] = p.at.split(","), inst = sheet.instances[id];
+    const pos = inst && pinPos(inst, pin);
+    if (!pos) return null;
+    const [x, y] = pos, w = p.name.length * 6 + 13;
+    const away = x < inst.x + S[inst.type].w / 2 - 1 ? -1 : 1;
+    const spots = [[away, -1], [-away, -1], [away, 1], [-away, 1]].map(([dir, up]) => {
+      const bx = dir > 0 ? x + 5 : x - 5 - w, by = up < 0 ? y - 31 : y + 15;
+      return { x, y, dir, up, bx, by, w, box: [bx, by, bx + w, by + 16] };
+    });
+    const tag = spots.find((s) => !taken.some((b) => boxesHit(s.box, b))) || spots[0];
+    taken.push(tag.box);
+    return tag;
+  });
+}
+
+// A note is a plain block of text: {x, y, title?, text|lines, w?}. Text is
 // NOT auto-wrapped — author it as `lines` (array) or `text` with "\n" breaks.
 // Render-only: pointer-events are off so notes never intercept schematic edits.
 function renderNote(note) {
   const body = note.lines || String(note.text || "").split("\n");
   const rows = note.title ? [note.title, ...body] : body;
-  const PAD = 9, LH = 15, FS = 11, CHAR_W = 6.1;
-  const longest = rows.reduce((m, s) => Math.max(m, s.length), 0);
-  const w = note.w || Math.ceil(longest * CHAR_W) + PAD * 2;
-  const h = PAD * 2 + rows.length * LH;
+  const PAD = 9, LH = 15, FS = 11;
   const x = note.x || 0, y = note.y || 0;
+  const head = note.title ? 1 : 0;
   const tspans = rows.map((s, i) => {
     const cls = note.title && i === 0 ? "note-title" : "note-line";
     const dy = i === 0 ? FS : LH;
-    return `<tspan class="${cls}" x="${x + PAD}" dy="${dy}">${escapeHtml(s)}</tspan>`;
+    return `<tspan class="${cls}" x="${x}" dy="${dy}">${escapeHtml(s)}</tspan>`;
   }).join("");
   const g = document.createElementNS(svg.namespaceURI, "g");
   g.setAttribute("class", "note");
   g.style.pointerEvents = "none";
   g.innerHTML = `
-    <rect class="note-box" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/>
-    <text class="note-text" y="${y + PAD}">${tspans}</text>`;
+    <text class="note-text" y="${y + PAD}">${tspans}</text>
+    ${head ? "" : `<line class="note-rule" x1="${x}" x2="${x + 24}" y1="${y + 3}" y2="${y + 3}"/>`}`;
   layers.notes.appendChild(g);
 }
 
@@ -1108,15 +1163,43 @@ function onPortMouseDown(ep) {
     const name = freshProbeName();
     const color = PROBE_COLORS[sheet.probes.length % PROBE_COLORS.length];
     commit(() => sheet.probes.push({ name, at: ep, color }));
-    setHint("Probe placed. Click another port, or Esc to exit probe mode.");
+    setHint(`Placed ${name}. Click another port, or press Esc.`);
     return;
   }
   if (mode.kind === "wire") {
     if (mode.from !== ep) finishWire(ep);
     return;
   }
+  startWire(ep);
+}
+
+function startWire(ep) {
   mode = { kind: "wire", from: ep };
-  setHint("Click a destination port to finish the wire — Esc cancels.");
+  syncMode();
+  setHint("Click another port to connect. Esc cancels.");
+}
+
+// reflect the active tool on the canvas (cursor, lit ports) and its toolbar
+function syncMode() {
+  const k = mode.kind;
+  svg.dataset.mode = k;
+  if (k === "wire") {
+    const [id, pin] = mode.from.split(",");
+    const inst = sheet.instances[id];
+    // ground takes either domain, so nothing dims when wiring from it
+    svg.dataset.wire = inst?.type === "ground" ? "" : pinDomain(inst, pin);
+  } else delete svg.dataset.wire;
+  document.querySelectorAll("#canvas-tools [data-tool]").forEach((b) => b.classList.toggle("on",
+    b.dataset.tool === (k === "probe" ? "probe" : k === "place"
+      ? (mode.type === "ground" ? "ground" : "") : "select")));
+}
+
+function armProbe() {
+  if (sheetReadOnly) return;
+  disarm();
+  mode = { kind: "probe" };
+  syncMode();
+  setHint("Click a port to probe it. Esc when done.");
 }
 
 function finishWire(ep) {
@@ -1125,12 +1208,13 @@ function finishWire(ep) {
   const dTo = pinDomain(sheet.instances[ep.split(",")[0]], ep.split(",")[1]);
   const isGnd = (e) => sheet.instances[e.split(",")[0]].type === "ground";
   if (dFrom !== dTo && !isGnd(from) && !isGnd(ep)) {
-    setHint(`Cannot connect ${dFrom} to ${dTo} — use a photodiode or modulator to bridge domains.`, true);
+    setHint(`An ${dFrom} port cannot connect to an ${dTo} one. Bridge them with a photodiode or a modulator.`, true);
     return;
   }
   const dup = sheet.wires.some((w) =>
     (w.from === from && w.to === ep) || (w.from === ep && w.to === from));
   mode = { kind: "idle" };
+  syncMode();
   layers.tool.innerHTML = "";
   if (!dup) commit(() => sheet.wires.push({ from, to: ep }));
   setHint("");
@@ -1144,22 +1228,40 @@ function armPlacement(type) {
   mode = { kind: "place", type, rot: 0, flip: false };
   document.querySelectorAll(".pal-item").forEach((el) =>
     el.classList.toggle("armed", el.dataset.type === type));
-  setHint(`Placing ${catEntry(type)?.label || type} — click to drop, `
-    + `R rotates, F flips, Esc cancels.`);
+  syncMode();
+  setHint(`Click to place ${catEntry(type)?.label || type}. R rotates, F flips, Esc cancels.`);
 }
 
 function disarm() {
   mode = { kind: "idle" };
   layers.tool.innerHTML = "";
   document.querySelectorAll(".pal-item").forEach((el) => el.classList.remove("armed"));
+  syncMode();
   setHint("");
 }
 
+// A tool's instructions sit above the toolbar while that tool is active;
+// everything else that is said once goes to a toast.
 function setHint(msg, isErr) {
-  const el = $("canvas-hint");
-  el.textContent = msg;
-  el.style.color = isErr ? "var(--err)" : "var(--text-dim)";
-  if (isErr) setTimeout(() => { if (el.textContent === msg) el.textContent = ""; }, 4000);
+  if (isErr) { toast(msg, { err: true }); return; }
+  const tool = mode.kind === "place" || mode.kind === "wire" || mode.kind === "probe";
+  $("canvas-hint").textContent = tool ? msg : "";
+  if (msg && !tool) toast(msg);
+}
+
+// put the armed part down under the pointer and select it
+function dropPart(ev) {
+  const [wx, wy] = toWorld(ev);
+  const { type, rot, flip } = mode, sym = S[type];
+  const id = newId(type);
+  selection = { kind: "inst", id };
+  commit(() => {
+    sheet.instances[id] = {
+      type, x: snap(wx - sym.w / 2), y: snap(wy - sym.h / 2),
+      rot, ...(flip ? { flip: true } : {}), settings: {},
+    };
+  });
+  renderInspector();
 }
 
 // --- svg-level mouse handling -----------------------------------------------
@@ -1178,19 +1280,17 @@ svg.addEventListener("mousedown", (ev) => {
   }
   if (ev.button !== 0) return;           // right click: leave for contextmenu
   if (mode.kind === "place") {
-    const [wx, wy] = toWorld(ev);
-    const type = mode.type, rot = mode.rot, flip = !!mode.flip;
-    const id = newId(type);
-    commit(() => {
-      sheet.instances[id] = {
-        type, x: snap(wx - S[type].w / 2), y: snap(wy - S[type].h / 2),
-        rot, ...(flip ? { flip: true } : {}), settings: {},
-      };
-    });
+    dropPart(ev);
     if (!ev.shiftKey) disarm();
     return;
   }
   if (mode.kind === "wire" || mode.kind === "probe") return;
+  document.activeElement?.blur?.();
+  if (ev.shiftKey) {                     // drag out an area to select
+    const [x, y] = toWorld(ev);
+    mode = { kind: "marquee", x, y, had: selIds() };
+    return;
+  }
   // background: pan + deselect
   selection = null;
   renderInspector();
@@ -1203,19 +1303,40 @@ svg.addEventListener("mousemove", (ev) => {
   if (mode.kind === "pan") {
     view.x = mode.ox + ev.clientX - mode.sx;
     view.y = mode.oy + ev.clientY - mode.sy;
-    $("viewport").setAttribute("transform",
-      `translate(${view.x},${view.y}) scale(${view.k})`);
+    view.fit = false;
+    svg.classList.add("panning");
+    applyView();
+    return;
+  }
+  if (mode.kind === "marquee") {
+    const [wx, wy] = pointer;
+    const x0 = Math.min(wx, mode.x), y0 = Math.min(wy, mode.y);
+    const x1 = Math.max(wx, mode.x), y1 = Math.max(wy, mode.y);
+    layers.tool.innerHTML = `<rect class="marquee" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"/>`;
+    const hit = Object.entries(sheet.instances).filter(([, q]) => {
+      const sym = S[q.type];
+      if (!sym) return false;
+      // a quarter turn swaps the box's sides about its centre
+      const turned = (q.rot || 0) % 180 !== 0;
+      const w = turned ? sym.h : sym.w, h = turned ? sym.w : sym.h;
+      const cx = q.x + sym.w / 2, cy = q.y + sym.h / 2;
+      return cx + w / 2 > x0 && cx - w / 2 < x1 && cy + h / 2 > y0 && cy - h / 2 < y1;
+    }).map(([id]) => id);
+    const ids = [...new Set([...mode.had, ...hit])];
+    if (ids.join() !== selIds().join()) selectInsts(ids);
     return;
   }
   if (mode.kind === "drag") {
-    const [wx, wy] = toWorld(ev);
-    const inst = sheet.instances[mode.id];
-    const nx = snap(wx - mode.dx), ny = snap(wy - mode.dy);
-    if (nx !== inst.x || ny !== inst.y) {
-      if (!mode.moved) { undoStack.push(mode.snapshot); redoStack = []; mode.moved = true; }
-      inst.x = nx; inst.y = ny;
-      render();
-    }
+    const [wx, wy] = pointer;
+    const dx = snap(wx - mode.wx), dy = snap(wy - mode.wy);
+    const lead = sheet.instances[mode.ids[0]], [x0, y0] = mode.from[0];
+    if (x0 + dx === lead.x && y0 + dy === lead.y) return;
+    if (!mode.moved) { undoStack.push(mode.snapshot); redoStack = []; mode.moved = true; }
+    mode.ids.forEach((id, i) => {
+      sheet.instances[id].x = mode.from[i][0] + dx;
+      sheet.instances[id].y = mode.from[i][1] + dy;
+    });
+    render();
     return;
   }
   if (mode.kind === "place") {
@@ -1242,24 +1363,60 @@ svg.addEventListener("mousemove", (ev) => {
   }
 });
 
-window.addEventListener("mouseup", () => {
+window.addEventListener("mouseup", (ev) => {
+  svg.classList.remove("panning");
+  if (mode.kind === "place" && mode.dragged) {   // dragged in from the parts list
+    if (svg.contains(ev.target)) dropPart(ev);
+    disarm();
+    return;
+  }
+  if (mode.kind === "marquee") { layers.tool.innerHTML = ""; mode = { kind: "idle" }; return; }
   if (mode.kind === "pan" || mode.kind === "drag") {
-    if (mode.kind === "drag" && mode.moved) autosave();
+    const was = mode;
     mode = mode.prev || { kind: "idle" };
+    if (was.kind === "drag" && was.moved) autosave();
+    // a plain click on one part of a group narrows the selection to it
+    else if (was.kind === "drag" && was.ids.length > 1) selectInsts([was.id]);
   }
 });
 
-svg.addEventListener("wheel", (ev) => {
-  ev.preventDefault();
-  const r = svg.getBoundingClientRect();
-  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
-  const factor = Math.exp(-ev.deltaY * 0.0015);
-  const k2 = Math.min(4, Math.max(0.2, view.k * factor));
+function zoomAt(mx, my, factor) {
+  const k2 = Math.min(4, Math.max(0.15, view.k * factor));
   view.x = mx - (mx - view.x) * (k2 / view.k);
   view.y = my - (my - view.y) * (k2 / view.k);
   view.k = k2;
-  $("viewport").setAttribute("transform",
-    `translate(${view.x},${view.y}) scale(${view.k})`);
+  view.fit = false;
+  applyView();
+}
+function zoomBy(factor) {
+  const r = svg.getBoundingClientRect();
+  zoomAt(r.width / 2, r.height / 2, factor);
+}
+
+// A mouse wheel zooms; two fingers on a trackpad pan and a pinch (which the
+// browser reports as ctrl+wheel) zooms. A wheel moves in whole notches with
+// nothing sideways, and the call is made once per gesture so that a fast
+// trackpad flick cannot flip it halfway.
+let wheelGesture = { t: 0, zoom: false };
+svg.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  const now = performance.now();
+  if (now - wheelGesture.t > 180) {
+    const notch = Math.abs(ev.wheelDeltaY || 0);
+    wheelGesture.zoom = ev.deltaMode !== 0
+      || (ev.deltaX === 0 && notch >= 120 && notch % 120 === 0);
+  }
+  wheelGesture.t = now;
+  if (ev.ctrlKey || ev.metaKey || wheelGesture.zoom) {
+    const r = svg.getBoundingClientRect();
+    const dy = ev.deltaMode ? ev.deltaY * 33 : ev.deltaY;
+    zoomAt(ev.clientX - r.left, ev.clientY - r.top, Math.exp(-dy * (ev.ctrlKey ? 0.01 : 0.0015)));
+  } else {
+    view.x -= ev.deltaX;
+    view.y -= ev.deltaY;
+    view.fit = false;
+    applyView();
+  }
 }, { passive: false });
 
 // ---------------------------------------------------------------------------
@@ -1304,7 +1461,7 @@ function showContextMenu(clientX, clientY, items) {
     b.className = "ctx-item" + (it.danger ? " danger" : "");
     b.disabled = !!it.disabled;
     b.innerHTML = `<span>${escapeHtml(it.label)}</span>` +
-      (it.hint ? `<span class="ctx-key">${escapeHtml(it.hint)}</span>` : "");
+      (it.hint ? `<span class="ctx-key">${escapeHtml(keyText(it.hint))}</span>` : "");
     if (!it.disabled) b.addEventListener("click", () => {
       closeContextMenu();
       it.action();
@@ -1336,7 +1493,7 @@ $("canvas-wrap").addEventListener("contextmenu", (ev) => {
     return;
   }
   const t = ev.target;
-  const portEl = t.closest?.(".port");
+  const portEl = t.closest?.("[data-ep]");
   if (portEl?.dataset.ep) return showContextMenu(ev.clientX, ev.clientY, portMenu(portEl.dataset.ep));
   const probeEl = t.closest?.("[data-probe]");
   if (probeEl) return showContextMenu(ev.clientX, ev.clientY, probeMenu(+probeEl.dataset.probe));
@@ -1350,25 +1507,22 @@ $("canvas-wrap").addEventListener("contextmenu", (ev) => {
 function compMenu(id) {
   const inst = sheet.instances[id];
   if (!inst) return canvasMenu();
+  if (!selIds().includes(id)) selectInsts([id]);   // act on the group it is part of
+  const n = selIds().length;
   return [
-    { header: `${id} — ${catEntry(inst.type)?.label || inst.type}` },
-    { label: "Rotate 90°", hint: "R",
-      action: () => { selection = { kind: "inst", id }; rotateSelected(90); } },
-    { label: "Flip horizontal", hint: "F",
-      action: () => { selection = { kind: "inst", id }; flipSelected(false); } },
-    { label: "Flip vertical", hint: "⇧F",
-      action: () => { selection = { kind: "inst", id }; flipSelected(true); } },
-    { label: "Duplicate", action: () => duplicateInstance(id) },
-    { label: "Copy", hint: "⌘C",
-      action: () => { selection = { kind: "inst", id }; copySelection(); } },
+    { header: n > 1 ? `${n} parts` : `${id}, ${catEntry(inst.type)?.label || inst.type}` },
+    ...(catEntry(inst.type)?.isSubcircuit && n === 1
+      ? [{ label: "Open subcircuit", hint: "Double-click", action: () => descendInto(inst.type) }] : []),
+    { label: "Rotate", hint: "R", action: () => rotateSelected(90) },
+    { label: "Flip horizontal", hint: "F", action: () => flipSelected(false) },
+    { label: "Flip vertical", hint: "⇧F", action: () => flipSelected(true) },
+    { sep: true },
+    { label: "Duplicate", hint: "⌘D", action: duplicateSelection },
+    { label: "Copy", hint: "⌘C", action: copySelection },
     { label: "Paste", hint: "⌘V", disabled: !clipboard,
       action: () => { lastPastePos = null; pasteClipboard(); } },
     { sep: true },
-    { label: "Edit parameters…",
-      action: () => { selection = { kind: "inst", id }; renderInspector(); render(); } },
-    { sep: true },
-    { label: "Delete", hint: "Del", danger: true,
-      action: () => { selection = { kind: "inst", id }; deleteSelection(); } },
+    { label: "Delete", hint: "Del", danger: true, action: deleteSelection },
   ];
 }
 
@@ -1384,7 +1538,7 @@ function probeMenu(i) {
   const p = sheet.probes[i];
   if (!p) return canvasMenu();
   return [
-    { header: `probe: ${p.name}` },
+    { header: `Probe ${p.name}` },
     { label: p.hide ? "Show in plots" : "Hide from plots",
       action: () => commit(() => { p.hide = !p.hide; if (!p.hide) delete p.hide; }) },
     { label: "Rename…",
@@ -1399,10 +1553,9 @@ function portMenu(ep) {
   const [id, pin] = ep.split(",");
   const probed = sheet.probes.some((p) => p.at === ep);
   return [
-    { header: `port: ${id}.${pin}` },
+    { header: `${id}.${pin}` },
     { label: "Start wire from here",
-      action: () => { mode = { kind: "wire", from: ep };
-        setHint("Click a destination port to finish the wire — Esc cancels."); } },
+      action: () => startWire(ep) },
     { label: probed ? "Already probed" : "Add probe here", disabled: probed,
       action: () => addProbeAt(ep) },
   ];
@@ -1411,78 +1564,73 @@ function portMenu(ep) {
 function canvasMenu() {
   const empty = !Object.keys(sheet.instances).length;
   return [
-    { label: "Run simulation", hint: "⌘⏎", disabled: !!runAbort, action: () => runSim() },
+    { label: "Run simulation", hint: "⌘↩", disabled: !!runAbort, action: () => runSim() },
     { sep: true },
-    { label: "Fit to view", disabled: empty, action: () => fitView() },
-    { label: "Reset zoom",
-      action: () => { view.x = 60; view.y = 40; view.k = 1; render(); } },
+    { label: "Fit to view", hint: "0", disabled: empty, action: zoomToFit },
+    { label: "Select all", hint: "⌘A", disabled: empty,
+      action: () => selectInsts(Object.keys(sheet.instances)) },
     { sep: true },
     { label: "Paste", hint: "⌘V", disabled: !clipboard,
       action: () => { lastPastePos = null; pasteClipboard(); } },
     { sep: true },
     { label: "Undo", hint: "⌘Z", disabled: !undoStack.length, action: () => undo() },
     { label: "Redo", hint: "⇧⌘Z", disabled: !redoStack.length, action: () => redo() },
-    { sep: true },
-    { label: "New schematic", danger: true, disabled: empty,
-      action: () => $("btn-new").click() },
   ];
 }
 
 // --- clipboard (copy/paste of components) ----------------------------------
-// The clipboard holds a detached deep copy of an instance's data — type,
-// orientation and settings, but never its id or wires. Copy/paste is internal
-// to the page (no system clipboard); it mirrors duplicateInstance but lets the
-// copy outlive the source and land near the pointer.
-function copySelection() {
-  if (selection?.kind !== "inst") return;
-  const src = sheet.instances[selection.id];
-  if (!src) return;
-  clipboard = JSON.parse(JSON.stringify(src));
-  lastPastePos = null;                    // next paste drops at the pointer
-  setHint(`Copied ${catEntry(clipboard.type)?.label || clipboard.type} — ⌘V to paste.`);
+// The clipboard holds detached deep copies of the selected instances and the
+// wires that run between them. Copy/paste is internal to the page (no system
+// clipboard).
+function copyOf(ids) {
+  const inside = (ep) => ids.includes(ep.split(",")[0]);
+  return JSON.parse(JSON.stringify({
+    items: Object.fromEntries(ids.map((id) => [id, sheet.instances[id]])),
+    wires: sheet.wires.filter((w) => inside(w.from) && inside(w.to)) }));
 }
 
-// paste a fresh instance from the clipboard: at the pointer for the first
-// paste, then cascading down-right so repeated pastes don't stack.
+function copySelection() {
+  const ids = selIds();
+  if (!ids.length) return;
+  clipboard = copyOf(ids);
+  lastPastePos = null;                    // next paste drops at the pointer
+  setHint(ids.length > 1 ? `Copied ${ids.length} parts` : `Copied ${ids[0]}`);
+}
+
+// add a copyOf() payload shifted by (dx, dy), under fresh names, and select it
+function insertCopy(src, dx, dy) {
+  const names = {};
+  commit(() => {
+    for (const [id, inst] of Object.entries(src.items)) {
+      const nid = names[id] = newId(inst.type);
+      sheet.instances[nid] = { ...JSON.parse(JSON.stringify(inst)),
+                               x: snap(inst.x + dx), y: snap(inst.y + dy) };
+    }
+    const move = (ep) => { const [id, pin] = ep.split(","); return `${names[id]},${pin}`; };
+    for (const w of src.wires) sheet.wires.push({ from: move(w.from), to: move(w.to) });
+  });
+  selectInsts(Object.values(names));
+}
+
+// paste centred on the pointer the first time, then cascading down-right so
+// repeated pastes don't stack
 function pasteClipboard() {
   if (!clipboard || sheetReadOnly) return;
-  const sym = S[clipboard.type];
-  if (!sym) return;
-  let x, y;
-  if (lastPastePos) {
-    x = snap(lastPastePos.x + 20);
-    y = snap(lastPastePos.y + 20);
-  } else if (pointer) {
-    x = snap(pointer[0] - sym.w / 2);
-    y = snap(pointer[1] - sym.h / 2);
-  } else {
-    x = snap(clipboard.x + 20);
-    y = snap(clipboard.y + 20);
-  }
-  const nid = newId(clipboard.type);
-  commit(() => {
-    const copy = JSON.parse(JSON.stringify(clipboard));
-    copy.x = x; copy.y = y;
-    sheet.instances[nid] = copy;
-  });
-  lastPastePos = { x, y };
-  selection = { kind: "inst", id: nid };
-  renderInspector(); render();
+  const items = Object.values(clipboard.items).filter((i) => S[i.type]);
+  if (!items.length) return;
+  const mid = (lo, size) => {
+    const a = Math.min(...items.map((i) => i[lo]));
+    return (a + Math.max(...items.map((i) => i[lo] + S[i.type][size]))) / 2;
+  };
+  let d = lastPastePos ? { x: lastPastePos.x + 20, y: lastPastePos.y + 20 }
+    : pointer ? { x: pointer[0] - mid("x", "w"), y: pointer[1] - mid("y", "h") } : { x: 20, y: 20 };
+  insertCopy(clipboard, d.x, d.y);
+  lastPastePos = d;
 }
 
-// clone an instance offset slightly down-right and select the copy
-function duplicateInstance(id) {
-  const src = sheet.instances[id];
-  if (!src || sheetReadOnly) return;
-  const nid = newId(src.type);
-  commit(() => {
-    const copy = JSON.parse(JSON.stringify(src));
-    copy.x = snap(src.x + 20);
-    copy.y = snap(src.y + 20);
-    sheet.instances[nid] = copy;
-  });
-  selection = { kind: "inst", id: nid };
-  renderInspector(); render();
+function duplicateSelection() {
+  const ids = selIds();
+  if (ids.length && !sheetReadOnly) insertCopy(copyOf(ids), 20, 20);
 }
 
 // place a probe at a specific endpoint (mirrors probe-mode placement)
@@ -1493,35 +1641,31 @@ function addProbeAt(ep) {
   commit(() => sheet.probes.push({ name, at: ep, color }));
 }
 
-// zoom/pan so every instance fits within the canvas viewport
-function fitView() {
-  const ids = Object.keys(sheet.instances);
-  if (!ids.length) return;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const id of ids) {
-    const inst = sheet.instances[id], sym = S[inst.type];
-    if (!sym) continue;
-    for (const [cx, cy] of [[0, 0], [sym.w, 0], [0, sym.h], [sym.w, sym.h]]) {
-      const [wx, wy] = localToWorld(inst, sym, cx, cy);
-      minX = Math.min(minX, wx); minY = Math.min(minY, wy);
-      maxX = Math.max(maxX, wx); maxY = Math.max(maxY, wy);
-    }
+// select a part and bring it on screen
+function revealInstance(id) {
+  const inst = sheet.instances[id], sym = inst && S[inst.type];
+  if (!sym) return;
+  const r = svg.getBoundingClientRect();
+  const cx = inst.x + sym.w / 2, cy = inst.y + sym.h / 2;
+  const sx = view.x + cx * view.k, sy = view.y + cy * view.k;
+  if (sx < 60 || sy < 60 || sx > r.width - 60 || sy > r.height - 100) {
+    view.x = r.width / 2 - cx * view.k;
+    view.y = r.height / 2 - cy * view.k;
+    view.fit = false;
   }
-  if (!isFinite(minX)) return;
-  const rect = svg.getBoundingClientRect();
-  const pad = 60;
-  const bw = Math.max(1, maxX - minX), bh = Math.max(1, maxY - minY);
-  const k = Math.min(4, Math.max(0.2,
-    Math.min((rect.width - pad * 2) / bw, (rect.height - pad * 2) / bh)));
-  view.k = k;
-  view.x = (rect.width - bw * k) / 2 - minX * k;
-  view.y = (rect.height - bh * k) / 2 - minY * k;
-  render();
+  selectInsts([id]);
+}
+
+function toggleNotes() {
+  const off = document.body.classList.toggle("no-notes");
+  $("btn-notes").classList.toggle("on", !off);
+  if (view.fit) zoomToFit();
 }
 
 // --- keyboard -----------------------------------------------------------------
 window.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && ctxMenuEl) { closeContextMenu(); return; }
+  if (modalOpen()) return;
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   const mod = ev.metaKey || ev.ctrlKey;
@@ -1533,36 +1677,57 @@ window.addEventListener("keydown", (ev) => {
     ev.preventDefault(); copySelection(); return;
   }
   if (mod && ev.key === "v" && !ev.shiftKey) { ev.preventDefault(); pasteClipboard(); return; }
+  if (mod && ev.key === "x" && selIds().length) { ev.preventDefault(); copySelection(); deleteSelection(); return; }
+  if (mod && ev.key === "d") { ev.preventDefault(); duplicateSelection(); return; }
+  if (mod && ev.key === "a") { ev.preventDefault(); selectInsts(Object.keys(sheet.instances)); return; }
   if (mod && ev.key === "Enter") {
     // a flow: Shift = from the selected step, Alt = that step only
     ev.preventDefault(); runSim(ev.shiftKey ? "from" : ev.altKey ? "only" : "all");
     return;
   }
+  if (mod) return;                       // leave the browser's own shortcuts alone
   switch (ev.key) {
-    case "Escape": if (runAbort) { stopSim(); } else { disarm(); render(); } break;
+    case "Escape":
+      if (mode.kind !== "idle") { disarm(); render(); }
+      else if (runAbort) stopSim();
+      else if (selection) { selection = null; renderInspector(); render(); }
+      break;
+    case "ArrowLeft": case "ArrowRight": case "ArrowUp": case "ArrowDown": {
+      const ids = selIds();
+      if (!ids.length) break;
+      ev.preventDefault();
+      const dx = { ArrowLeft: -GRID, ArrowRight: GRID }[ev.key] || 0;
+      const dy = { ArrowUp: -GRID, ArrowDown: GRID }[ev.key] || 0;
+      commit(() => ids.forEach((id) => { sheet.instances[id].x += dx; sheet.instances[id].y += dy; }));
+      break;
+    }
+    case "0": zoomToFit(); break;
+    case "1": zoomBy(1 / view.k); break;
+    case "+": case "=": zoomBy(1.25); break;
+    case "-": zoomBy(0.8); break;
+    case "n": case "N": toggleNotes(); break;
+    case "e": case "E": ev.preventDefault(); openGallery(); break;
+    case "?": openShortcuts(); break;
     case "Delete": case "Backspace": ev.preventDefault(); deleteSelection(); break;
     case "r": case "R":
       if (mode.kind === "place") { mode.rot = (mode.rot + 90) % 360; }
-      else if (selection?.kind === "inst") rotateSelected(90);
+      else rotateSelected(90);
       break;
     case "f": case "F":
       // horizontal flip; Shift+F flips vertically (= h-flip + 180 rotate)
       if (mode.kind === "place") {
         mode.flip = !mode.flip;
         if (ev.shiftKey) mode.rot = (mode.rot + 180) % 360;
-      } else if (selection?.kind === "inst") {
-        flipSelected(ev.shiftKey);
-      }
+      } else flipSelected(ev.shiftKey);
       break;
     case "p": case "P":
-      if (sheetReadOnly) break;
-      mode = { kind: "probe" };
-      setHint("Probe mode — click a port to attach a probe. Esc exits.");
+      armProbe();
       break;
     case "i": case "I":
       // focus the components search box (preventDefault so "i" isn't typed in)
       ev.preventDefault();
-      $("palette-search")?.focus();
+      setPane("left", true);
+      $("palette-search").focus();
       break;
     case "g": case "G":
       if (CAT.ground) armPlacement("ground");
@@ -1570,60 +1735,56 @@ window.addEventListener("keydown", (ev) => {
   }
 });
 
-function rotateSelected(deg) {
-  const id = selection.id;
-  commit(() => {
-    const inst = sheet.instances[id];
-    inst.rot = ((inst.rot || 0) + deg + 360) % 360;
+// Turn or mirror the selection about its own centre. `place` maps an offset
+// from that centre; `orient` updates one instance's rot/flip.
+function transformSelection(place, orient) {
+  const ids = selIds();
+  if (!ids.length) return;
+  const mid = ids.map((id) => {
+    const inst = sheet.instances[id], sym = S[inst.type];
+    return [inst.x + sym.w / 2, inst.y + sym.h / 2];
   });
+  const span = (k) => (Math.min(...mid.map((m) => m[k])) + Math.max(...mid.map((m) => m[k]))) / 2;
+  const cx = span(0), cy = span(1);
+  commit(() => ids.forEach((id, i) => {
+    const inst = sheet.instances[id], sym = S[inst.type];
+    orient(inst);
+    if (ids.length > 1) {
+      const [dx, dy] = place(mid[i][0] - cx, mid[i][1] - cy);
+      inst.x = snap(cx + dx - sym.w / 2);
+      inst.y = snap(cy + dy - sym.h / 2);
+    }
+  }));
   renderInspector();
 }
 
-// Horizontal flip (mirror about the component's vertical axis); vertical flip
-// is the same mirror composed with a 180-degree rotation.
+function rotateSelected(deg) {
+  transformSelection((x, y) => (deg > 0 ? [-y, x] : [y, -x]),
+    (inst) => { inst.rot = ((inst.rot || 0) + deg + 360) % 360; });
+}
+
+// Mirror as seen on screen: a flip composed with the reversed rotation; the
+// vertical mirror is the horizontal one turned half way round.
 function flipSelected(vertical) {
-  const id = selection.id;
-  commit(() => {
-    const inst = sheet.instances[id];
+  transformSelection((x, y) => (vertical ? [x, -y] : [-x, y]), (inst) => {
+    inst.rot = (360 - (inst.rot || 0) + (vertical ? 180 : 0)) % 360;
     inst.flip = !inst.flip;
     if (!inst.flip) delete inst.flip;   // keep JSON clean when unset
-    if (vertical) inst.rot = ((inst.rot || 0) + 180) % 360;
   });
-  renderInspector();
 }
 
 // ---------------------------------------------------------------------------
 // Verilog-A source viewer (read-only modal)
 // ---------------------------------------------------------------------------
 function showVeriloga(type, path) {
-  document.getElementById("va-modal")?.remove();  // one at a time
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  const back = document.createElement("div");
-  back.id = "va-modal";
-  back.className = "modal-backdrop";
-  back.innerHTML = `
-    <div class="modal" role="dialog" aria-label="Verilog-A source">
-      <div class="modal-head">
-        <span class="modal-title">${esc(path)}</span>
-        <button class="modal-close" title="Close (Esc)">&#x2715;</button>
-      </div>
-      <pre class="modal-body" tabindex="0">Loading&hellip;</pre>
-    </div>`;
-  document.body.appendChild(back);
-  const close = () => { back.remove(); document.removeEventListener("keydown", onKey); };
-  const onKey = (e) => { if (e.key === "Escape") close(); };
-  document.addEventListener("keydown", onKey);
-  back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
-  back.querySelector(".modal-close").onclick = close;
-  const pre = back.querySelector(".modal-body");
+  const m = openModal(`${modalHead(escapeHtml(path))}<pre class="modal-body" tabindex="0">Loading&hellip;</pre>`,
+    "", "Verilog-A source");
+  const pre = m.el.querySelector("pre");
   pre.focus();
   fetch("/api/veriloga?type=" + encodeURIComponent(type))
     .then((r) => r.json())
-    .then((d) => {
-      pre.textContent = d.ok ? d.source
-        : `Could not load Verilog-A source: ${d.error || "unknown error"}`;
-    })
-    .catch((e) => { pre.textContent = `Could not load Verilog-A source: ${e}`; });
+    .then((d) => { pre.textContent = d.ok ? d.source : `Could not load the source: ${d.error || "unknown error"}`; })
+    .catch((e) => { pre.textContent = `Could not load the source: ${e}`; });
 }
 
 // ---------------------------------------------------------------------------
@@ -1703,7 +1864,7 @@ async function fillAmiForm(body, inst, cat) {
       <label>${esc(p.key)}</label>${field}<span class="unit">${unit}</span></div>`;
   }
   if (unknown.length) {
-    html += `<div class="insp-type" style="color:var(--danger,#f87171)">not
+    html += `<div class="insp-type" style="color:var(--err)">not
       ${esc(model)} parameters: ${esc(unknown.join(", "))}</div>`;
   }
   box.innerHTML = html;
@@ -1761,273 +1922,271 @@ async function fillAmiForm(body, inst, cat) {
   });
 }
 
+// one editable parameter: name, field, unit. A row set away from its default
+// is marked; clicking its name puts the default back.
+function paramRow(p, inst) {
+  const own = inst.settings?.[p.name];
+  const v = own !== undefined ? own : p.default;
+  const set = own !== undefined && String(own) !== String(p.default);
+  const label = `<label title="${escapeHtml(p.name)}${set ? " (click to reset)" : ""}"
+    ${set ? "data-reset" : ""} data-of="${p.name}">${escapeHtml(p.label)}</label>`;
+  const cls = `insp-row${set ? " set" : ""}`;
+  const unit = `<span class="unit">${prettyUnit(p.unit)}</span>`;
+  if (p.kind === "enum")
+    return `<div class="${cls}">${label}<select data-eparam="${p.name}">${(p.choices || []).map((c) =>
+      `<option value="${c}" ${String(c) === String(v) ? "selected" : ""}>${c}</option>`).join("")}</select>${unit}</div>`;
+  if (p.kind === "file")
+    return `<div class="insp-row wide">${label}<button class="btn" data-upload="${p.name}">Upload&hellip;</button></div>
+      <div class="insp-type">${v ? escapeHtml(String(v).replace(/^[0-9a-f]+_/, "")) : "No file yet"}</div>`;
+  if (p.kind === "line")
+    return `<div class="${cls}">${label}<input data-lparam="${p.name}" value="${escapeHtml(v)}" spellcheck="false"></div>`;
+  if (p.kind === "text")
+    return `<div class="insp-row wide">${label}<button class="btn" data-loadcsv="${p.name}">Load CSV&hellip;</button></div>
+      <textarea data-tparam="${p.name}" rows="7" spellcheck="false">${escapeHtml(v)}</textarea>`;
+  return `<div class="${cls}">${label}<input data-param="${p.name}" value="${fmtNum(+v)}">${unit}</div>`;
+}
+
+// open a file picker and hand its text over
+function pickFile(accept, use) {
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = accept;
+  file.onchange = async () => { if (file.files[0]) use(await file.files[0].text(), file.files[0].name); };
+  file.click();
+}
+async function postJSON(url, body) {
+  try {
+    return await (await fetch(url, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+  } catch (e) { return { ok: false, error: String(e) }; }
+}
+
+const orientButtons = () => `<div class="insp-btns">
+  <button class="icon-btn" data-do="rot" title="Rotate (R)">${icon("rotate")}</button>
+  <button class="icon-btn" data-do="fh" title="Flip horizontal (F)">${icon("flip-h")}</button>
+  <button class="icon-btn" data-do="fv" title="Flip vertical (Shift+F)">${icon("flip-v")}</button>
+  <button class="icon-btn" data-do="dup" title="Duplicate (Cmd+D)">${icon("copy")}</button>
+  <button class="icon-btn" data-do="del" title="Delete (Del)">${icon("trash")}</button></div>`;
+const BACK_BTN = `<button class="insp-back" data-do="back">${icon("back")}Circuit</button>`;
+
+let inspShown = "";      // which selection the right column last switched for
+
 function renderInspector() {
   schedulePushMirror();   // selection is part of the notebook-facing mirror
   const body = $("inspector-body");
-  // an empty inspector shrinks to a one-line hint so the run panel above it
-  // gets the height
-  $("inspector").classList.toggle("empty", !selection && !editingSubDef());
+  const key = selection ? JSON.stringify(selection) : "";
+  if (key !== inspShown) {
+    inspShown = key;
+    setRightView(selection ? "inspect" : rightHome);
+    $("inspector").scrollTop = 0;
+  }
   if (!selection) {
-    if (editingSubDef()) { renderSubDefInspector(); return; }
-    body.innerHTML = `<div class="insp-empty">Select a part, wire or probe
-      to edit it.</div>`;
+    if (editingSubDef()) renderSubDefInspector(); else renderOutline(body);
     return;
   }
-  if (selection.kind === "inst") {
-    const id = selection.id;
-    const inst = sheet.instances[id];
-    const cat = catEntry(inst.type) || { params: [], doc: "", label: inst.type };
-    let html = `
-      <div class="insp-title"><input id="insp-rename" value="${id}"
-        style="width:100%;background:var(--panel2);color:var(--text);
-        border:1px solid var(--border);border-radius:4px;padding:3px 6px;font:inherit;font-weight:700"></div>
-      <div class="insp-type">${cat.label}</div>
-      <div class="insp-btns">
-        <button id="insp-rot-ccw" title="Rotate CCW">&#x27F2;</button>
-        <button id="insp-rot-cw" title="Rotate CW (R)">&#x27F3;</button>
-        <button id="insp-flip-h" title="Flip horizontal (F)">&#x2194;</button>
-        <button id="insp-flip-v" title="Flip vertical (Shift+F)">&#x2195;</button>
-        <button id="insp-del" class="danger" title="Delete (Del)">&#x2715;</button>
-      </div>`;
-    const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-    for (const p of cat.params) {
-      const v = inst.settings?.[p.name] !== undefined ? inst.settings[p.name] : p.default;
-      if (p.kind === "enum") {
-        const opts = (p.choices || []).map((c) =>
-          `<option value="${c}" ${String(c) === String(v) ? "selected" : ""}>${c}</option>`).join("");
-        html += `<div class="insp-row">
-          <label title="${p.name}">${p.label}</label>
-          <select data-eparam="${p.name}" style="flex:1;background:var(--panel2);
-            color:var(--text);border:1px solid var(--border);border-radius:4px;
-            padding:3px 4px;font:inherit">${opts}</select>
-          <span class="unit">${p.unit || ""}</span></div>`;
-      } else if (p.kind === "file") {
-        const cur = String(v || "");
-        html += `<div class="insp-row">
-          <label title="${p.name}">${p.label}</label>
-          <button data-upload="${p.name}">Upload&hellip;</button></div>
-          <div class="insp-type" data-upname="${p.name}"
-            style="word-break:break-all">${cur ? cur.replace(/^[0-9a-f]+_/, "") : "no file"}</div>`;
-      } else if (p.kind === "line") {
-        html += `<div class="insp-row"><label title="${p.name}">${p.label}</label>
-          <input data-lparam="${p.name}" value="${esc(v).replace(/"/g, "&quot;")}"
-            spellcheck="false" style="flex:1;font:11px ui-monospace,monospace"></div>`;
-      } else if (p.kind === "text") {
-        html += `<div class="insp-row"><label title="${p.name}">${p.label}</label>
-          <button data-loadcsv="${p.name}" style="margin-left:auto">Load CSV&hellip;</button></div>
-          <textarea data-tparam="${p.name}" rows="7" spellcheck="false"
-            style="width:100%;background:var(--panel2);color:var(--text);
-            border:1px solid var(--border);border-radius:4px;padding:4px 6px;
-            font:11px/1.5 ui-monospace,monospace;resize:vertical">${esc(v)}</textarea>`;
-      } else {
-        html += `<div class="insp-row">
-          <label title="${p.name}">${p.label}</label>
-          <input data-param="${p.name}" value="${fmtNum(+v)}">
-          <span class="unit">${p.unit || ""}</span></div>`;
-      }
-    }
-    if (cat.ami) html += `<div id="insp-ami"></div>`;
-    if (cat.veriloga) {
-      const vaTitle = esc(cat.veriloga).replace(/"/g, "&quot;");
-      html += `<button id="insp-va" class="insp-va-btn"
-        title="View ${vaTitle}">&#x1F441; View Verilog-A source</button>`;
-    }
-    html += `<div class="insp-doc">${cat.doc || ""}</div>`;
-    body.innerHTML = html;
-    renderMath(body.querySelector(".insp-doc"));
-
-    body.querySelectorAll("input[data-param]").forEach((inp) => {
-      inp.addEventListener("change", () => {
-        const val = parseSI(inp.value);
-        const p = cat.params.find((q) => q.name === inp.dataset.param);
-        if (isNaN(val)) { inp.value = fmtNum(+(inst.settings?.[p.name] ?? p.default)); return; }
-        commit(() => {
-          inst.settings = inst.settings || {};
-          inst.settings[p.name] = val;
-        });
-        inp.value = fmtNum(val);
-      });
-      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
-    });
-    body.querySelectorAll("select[data-eparam]").forEach((sel) => {
-      sel.addEventListener("change", () => {
-        const p = cat.params.find((q) => q.name === sel.dataset.eparam);
-        const numeric = typeof (p.choices || [])[0] === "number";
-        commit(() => {
-          inst.settings = inst.settings || {};
-          inst.settings[p.name] = numeric ? parseFloat(sel.value) : sel.value;
-        });
-      });
-    });
-    body.querySelectorAll("input[data-lparam]").forEach((inp) => {
-      inp.addEventListener("change", () => {
-        commit(() => {
-          inst.settings = inst.settings || {};
-          inst.settings[inp.dataset.lparam] = inp.value.trim();
-        });
-      });
-      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
-    });
-    body.querySelectorAll("textarea[data-tparam]").forEach((ta) => {
-      ta.addEventListener("change", () => {
-        commit(() => {
-          inst.settings = inst.settings || {};
-          inst.settings[ta.dataset.tparam] = ta.value;
-        });
-      });
-    });
-    body.querySelectorAll("button[data-upload]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const file = document.createElement("input");
-        file.type = "file";
-        file.accept = ".s2p,.s1p,.txt,.dat";
-        file.onchange = () => {
-          const f = file.files[0];
-          if (!f) return;
-          f.text().then(async (text) => {
-            const resp = await (await fetch("/api/upload", {
-              method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name: f.name, content: text }),
-            })).json();
-            if (!resp.ok) { alert(`upload failed: ${resp.error}`); return; }
-            commit(() => {
-              inst.settings = inst.settings || {};
-              inst.settings[btn.dataset.upload] = resp.id;
-            });
-            const lab = body.querySelector(
-              `[data-upname="${btn.dataset.upload}"]`);
-            if (lab) lab.textContent = resp.name;
-          });
-        };
-        file.click();
-      });
-    });
-    body.querySelectorAll("button[data-loadcsv]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const file = document.createElement("input");
-        file.type = "file";
-        file.accept = ".csv,.txt,.dat";
-        file.onchange = () => {
-          const f = file.files[0];
-          if (!f) return;
-          f.text().then((text) => {
-            // keep lines whose first two comma/space fields parse as numbers
-            const rows = text.split(/\r?\n/).map((line) => {
-              const cols = line.trim().split(/[,;\s]+/);
-              return cols.length >= 2 && isFinite(+cols[0]) && isFinite(+cols[1])
-                ? `${cols[0]} ${cols[1]}` : null;
-            }).filter(Boolean);
-            if (!rows.length) { alert("No numeric 't v' rows found in file."); return; }
-            const ta = body.querySelector(
-              `textarea[data-tparam="${btn.dataset.loadcsv}"]`);
-            ta.value = rows.join("\n");
-            ta.dispatchEvent(new Event("change"));
-          });
-        };
-        file.click();
-      });
-    });
-    $("insp-rot-cw").onclick = () => rotateSelected(90);
-    $("insp-rot-ccw").onclick = () => rotateSelected(-90);
-    $("insp-flip-h").onclick = () => flipSelected(false);
-    $("insp-flip-v").onclick = () => flipSelected(true);
-    $("insp-del").onclick = deleteSelection;
-    if (cat.veriloga) $("insp-va").onclick = () => showVeriloga(inst.type, cat.veriloga);
-    $("insp-rename").addEventListener("change", () => renameInstance(id, $("insp-rename").value));
-    if (cat.ami) {
-      // the raw overrides line and the model menu both redraw the form
-      const refill = () => fillAmiForm(body, inst, cat);
-      body.querySelector('input[data-lparam="ami_params"]')?.addEventListener("change", refill);
-      body.querySelector('select[data-eparam="model"]')?.addEventListener("change", refill);
-      refill();
-    }
-    return;
-  }
-  if (selection.kind === "wire") {
+  if (selection.kind === "inst") renderPartInspector(body, selection.id);
+  else if (selection.kind === "multi") {
+    body.innerHTML = `${BACK_BTN}<div class="insp-title">${selIds().length} parts</div>${orientButtons()}
+      ${selIds().map((id) => `<button class="out-row" data-inst="${id}"><span class="nm">${id}</span>
+        <span class="sub">${escapeHtml(catEntry(sheet.instances[id].type)?.label || "")}</span></button>`).join("")}`;
+  } else if (selection.kind === "wire") {
     const w = sheet.wires[selection.id];
-    body.innerHTML = `
-      <div class="insp-title">Wire</div>
-      <div class="insp-type">${w.from} &#8596; ${w.to}</div>
-      <div class="insp-btns"><button id="insp-del" class="danger">Delete wire</button></div>`;
-    $("insp-del").onclick = deleteSelection;
+    body.innerHTML = `${BACK_BTN}<div class="insp-title">Wire</div>
+      <div class="insp-type">${w.from.replace(",", ".")} to ${w.to.replace(",", ".")}</div>
+      <div class="row"><button class="btn danger" data-do="del">Delete wire</button></div>`;
+  } else renderProbeInspector(body, sheet.probes[selection.id]);
+}
+
+$("inspector-body").addEventListener("click", (ev) => {
+  const row = ev.target.closest("[data-inst], [data-probe-row]");
+  const eye = ev.target.closest("[data-hide]");
+  if (eye) {
+    const p = sheet.probes[+eye.dataset.hide];
+    commit(() => { if (p.hide) delete p.hide; else p.hide = true; });
+    renderInspector();
+    rerenderResults();
     return;
   }
-  if (selection.kind === "probe") {
-    const p = sheet.probes[selection.id];
-    const [pi, pp] = (p.at || "").split(",");
-    const isOptical = portDomain(sheet.instances[pi]?.type, pp) === "optical";
-    const winRow = isOptical && p.spectrum ? `
-      <div class="insp-row"><label for="insp-pspec-start">Window start</label>
-        <input id="insp-pspec-start" placeholder="0"
-          value="${p.specStart != null ? fmtSI(p.specStart) : ""}"></div>
-      <div class="insp-row"><label for="insp-pspec-stop">Window stop</label>
-        <input id="insp-pspec-stop" placeholder="t_stop"
-          value="${p.specStop != null ? fmtSI(p.specStop) : ""}"></div>
-      <div class="insp-doc">Time span the FFT is taken over. Leave blank for the
-        full simulation; shorten it to isolate a settled window (e.g. skip the
-        turn-on transient). SI suffixes are accepted (e.g. 10n, 5u).</div>` : "";
-    const specRow = isOptical ? `
-      <div class="insp-row"><label for="insp-pspec">Optical spectrum</label>
-        <input type="checkbox" id="insp-pspec" style="width:auto"
-          ${p.spectrum ? "checked" : ""}></div>
-      <div class="insp-doc">Adds an OSA-style plot of this node — |FFT(E)|&sup2;
-        (dB) vs wavelength, centred on the laser carrier — beside the
-        transient traces. One coherent carrier per node, so it shows that
-        wavelength's carrier and its modulation sidebands.</div>
-      ${winRow}` : "";
-    body.innerHTML = `
-      <div class="insp-title" style="color:${p.color}">&#9873; Probe</div>
-      <div class="insp-row"><label>Name</label><input id="insp-pname" value="${p.name}"></div>
-      <div class="insp-type">at ${p.at}</div>
-      <div class="insp-row"><label for="insp-phide">Hide from plots</label>
-        <input type="checkbox" id="insp-phide" style="width:auto"
-          ${p.hide ? "checked" : ""}></div>
-      <div class="insp-doc">Still measured (kept in the netlist for AC pairing
-        and operating-point math) but its traces are left off the plots.</div>
-      ${specRow}
-      <div class="insp-btns"><button id="insp-del" class="danger">Delete probe</button></div>`;
-    $("insp-pname").addEventListener("change", () => {
-      const name = $("insp-pname").value.trim();
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { $("insp-pname").value = p.name; return; }
-      commit(() => { p.name = name; });
-    });
-    $("insp-phide").addEventListener("change", () => {
-      commit(() => { p.hide = $("insp-phide").checked; });
-      rerenderResults();  // reflect immediately without a re-run
-    });
-    if (isOptical) $("insp-pspec").addEventListener("change", () => {
-      commit(() => {
-        if ($("insp-pspec").checked) {
-          p.spectrum = true;
-        } else {
-          delete p.spectrum;
-          delete p.specStart;   // drop the window when the plot is turned off
-          delete p.specStop;
-        }
-      });
-      renderInspector();   // show/hide the window inputs
-    });
-    if (isOptical && p.spectrum) {
-      // ok(v, other): reject a non-numeric/negative bound, or one that would
-      // invert the window (start past stop, or stop before start).
-      const bindWin = (elId, key, otherKey, ok) =>
-        $(elId).addEventListener("change", () => {
-          const raw = $(elId).value.trim();
-          if (raw === "") { commit(() => { delete p[key]; }); return; }
-          const v = parseSI(raw);
-          if (isNaN(v) || v < 0 || !ok(v, p[otherKey])) {   // restore prior value
-            $(elId).value = p[key] != null ? fmtSI(p[key]) : ""; return;
-          }
-          commit(() => { p[key] = v; });
-          $(elId).value = fmtSI(v);          // echo back canonicalised
-        });
-      bindWin("insp-pspec-start", "specStart", "specStop",
-              (v, stop) => stop == null || v < stop);
-      bindWin("insp-pspec-stop", "specStop", "specStart",
-              (v, start) => start == null || v > start);
-    }
-    $("insp-del").onclick = deleteSelection;
+  if (row) {
+    if (row.dataset.inst) revealInstance(row.dataset.inst);
+    else { selection = { kind: "probe", id: +row.dataset.probeRow }; renderInspector(); render(); }
+    return;
   }
+  const act = ev.target.closest("[data-do]")?.dataset.do;
+  if (act === "back") { rightHome = "inspect"; selection = null; renderInspector(); render(); }
+  if (act === "rot") rotateSelected(90);
+  if (act === "fh") flipSelected(false);
+  if (act === "fv") flipSelected(true);
+  if (act === "dup") duplicateSelection();
+  if (act === "del") deleteSelection();
+});
+
+// nothing selected: the circuit at a glance. Every row leads to its part.
+function renderOutline(body) {
+  const insts = Object.entries(sheet.instances).filter(([, i]) => i.type !== "ground");
+  if (!insts.length) {
+    body.innerHTML = `<div class="insp-title">Circuit</div><p class="note">Parts and probes are listed here once you place them.</p>`;
+    return;
+  }
+  const probes = sheet.probes.map((p, i) => `<div class="out-row" data-probe-row="${i}" role="button" tabindex="0">
+    <span class="swatch" style="background:${traceInk(p.color)}"></span><span class="nm">${escapeHtml(p.name)}</span>
+    <span class="sub">${escapeHtml(p.at.replace(",", "."))}</span>
+    <button class="icon-btn" data-hide="${i}" title="${p.hide ? "Show in plots" : "Hide from plots"}">${
+      icon(p.hide ? "eye-off" : "eye")}</button></div>`).join("");
+  body.innerHTML = `<div class="insp-title">${escapeHtml(tabTitle(tabs[activeTab] || {}))}</div>
+    ${(sheet.notes || []).map((n) => `<details class="about"><summary>${icon("chevron")}About this circuit</summary>
+      <div>${escapeHtml((n.lines || String(n.text || "").split("\n")).join("\n"))}</div></details>`).join("")}
+    <div class="out-h">Probes<span>${sheet.probes.length || ""}</span></div>
+    ${probes || `<p class="note">Press P and click a port to record its signal.</p>`}
+    <div class="out-h">Parts<span>${insts.length}</span></div>
+    ${insts.map(([id, inst]) => `<button class="out-row" data-inst="${id}"><span class="nm">${id}</span>
+      <span class="sub">${escapeHtml(catEntry(inst.type)?.label || inst.type)}</span>
+      <span class="v">${escapeHtml(headlineValue(inst))}</span></button>`).join("")}`;
+}
+
+function renderPartInspector(body, id) {
+  const inst = sheet.instances[id];
+  const cat = catEntry(inst.type) || { params: [], doc: "", label: inst.type };
+  body.innerHTML = `${BACK_BTN}
+    <div class="insp-head"><input id="insp-rename" value="${id}" aria-label="Name" spellcheck="false"></div>
+    <div class="insp-type">${escapeHtml(cat.label)}</div>
+    ${orientButtons()}
+    ${cat.isSubcircuit ? `<div class="row"><button class="btn" id="insp-open">Open subcircuit</button></div>` : ""}
+    ${cat.params.map((p) => paramRow(p, inst)).join("")}
+    ${cat.ami ? `<div id="insp-ami"></div>` : ""}
+    ${cat.doc ? `<div class="insp-doc">${cat.doc.replace(/`([^`]+)`/g, "<code>$1</code>")}</div>` : ""}
+    ${cat.veriloga ? `<div class="row"><button id="insp-va" class="text-btn" style="margin-left:-8px"
+      title="${escapeHtml(cat.veriloga)}">${icon("code")}Verilog-A source</button></div>` : ""}`;
+  renderMath(body.querySelector(".insp-doc"));
+
+  const spec = (name) => cat.params.find((q) => q.name === name);
+  const store = (name, val) => {
+    commit(() => { (inst.settings = inst.settings || {})[name] = val; });
+    // re-mark the row in place: a full redraw would drop the focus on its way
+    // to the next field
+    const lab = body.querySelector(`label[data-of="${name}"]`), p = spec(name);
+    const set = String(val) !== String(p?.default);
+    lab?.parentElement.classList.toggle("set", set);
+    lab?.toggleAttribute("data-reset", set);
+  };
+  body.querySelectorAll("input[data-param]").forEach((inp) => {
+    inp.addEventListener("change", () => {
+      const name = inp.dataset.param, val = parseSI(inp.value);
+      if (isNaN(val)) {
+        setHint(`${inp.value} is not a number. Suffixes like 4n, 1.5u and 50G work.`, true);
+        inp.value = fmtNum(+(inst.settings?.[name] ?? spec(name).default));
+        return;
+      }
+      store(name, val);
+      inp.value = fmtNum(val);
+    });
+  });
+  body.querySelectorAll("select[data-eparam]").forEach((sel) => {
+    sel.addEventListener("change", () => {
+      const numeric = typeof (spec(sel.dataset.eparam).choices || [])[0] === "number";
+      store(sel.dataset.eparam, numeric ? parseFloat(sel.value) : sel.value);
+    });
+  });
+  body.querySelectorAll("input[data-lparam]").forEach((inp) =>
+    inp.addEventListener("change", () => store(inp.dataset.lparam, inp.value.trim())));
+  body.querySelectorAll("textarea[data-tparam]").forEach((ta) =>
+    ta.addEventListener("change", () => store(ta.dataset.tparam, ta.value)));
+  body.querySelectorAll("input").forEach((inp) =>
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); }));
+  body.querySelectorAll("label[data-of]").forEach((lab) => lab.addEventListener("click", () => {
+    if (!lab.hasAttribute("data-reset")) return;
+    commit(() => { delete inst.settings[lab.dataset.of]; });
+    renderInspector();
+  }));
+  body.querySelectorAll("button[data-upload]").forEach((btn) => btn.addEventListener("click", () =>
+    pickFile(".s2p,.s1p,.txt,.dat", async (content, name) => {
+      const resp = await postJSON("/api/upload", { name, content });
+      if (!resp.ok) { setHint(`Upload failed: ${resp.error}`, true); return; }
+      store(btn.dataset.upload, resp.id);
+      if (selection?.id === id) renderInspector();
+    })));
+  body.querySelectorAll("button[data-loadcsv]").forEach((btn) => btn.addEventListener("click", () =>
+    pickFile(".csv,.txt,.dat", (text) => {
+      // keep lines whose first two comma/space fields parse as numbers
+      const rows = text.split(/\r?\n/).map((line) => {
+        const cols = line.trim().split(/[,;\s]+/);
+        return cols.length >= 2 && isFinite(+cols[0]) && isFinite(+cols[1]) ? `${cols[0]} ${cols[1]}` : null;
+      }).filter(Boolean);
+      if (!rows.length) { setHint("That file has no rows of two numbers (time, value).", true); return; }
+      const ta = body.querySelector(`textarea[data-tparam="${btn.dataset.loadcsv}"]`);
+      ta.value = rows.join("\n");
+      ta.dispatchEvent(new Event("change"));
+    })));
+  if (cat.isSubcircuit) $("insp-open").onclick = () => descendInto(inst.type);
+  if (cat.veriloga) $("insp-va").onclick = () => showVeriloga(inst.type, cat.veriloga);
+  $("insp-rename").addEventListener("change", () => renameInstance(id, $("insp-rename").value));
+  if (cat.ami) {
+    // the raw overrides line and the model menu both redraw the form
+    const refill = () => fillAmiForm(body, inst, cat);
+    body.querySelector('input[data-lparam="ami_params"]')?.addEventListener("change", refill);
+    body.querySelector('select[data-eparam="model"]')?.addEventListener("change", refill);
+    refill();
+  }
+}
+
+function renderProbeInspector(body, p) {
+  const [pi, pp] = (p.at || "").split(",");
+  const isOptical = pinDomain(sheet.instances[pi], pp) === "optical";
+  const win = (id, label, key, ph) => `<div class="insp-row"><label for="${id}">${label}</label>
+    <input id="${id}" placeholder="${ph}" value="${p[key] != null ? fmtSI(p[key]) : ""}"><span class="unit">s</span></div>`;
+  body.innerHTML = `${BACK_BTN}
+    <div class="insp-head"><span class="swatch" style="background:${traceInk(p.color)};width:14px;height:14px"></span>
+      <input id="insp-pname" value="${p.name}" aria-label="Probe name" spellcheck="false"></div>
+    <div class="insp-type">Probe at ${p.at.replace(",", ".")}</div>
+    <div class="insp-row"><label for="insp-phide">Hide from plots</label>
+      <input type="checkbox" id="insp-phide" ${p.hide ? "checked" : ""}></div>
+    <p class="note">A hidden probe is still measured, so AC pairing and expressions keep working.</p>
+    ${isOptical ? `<div class="insp-row"><label for="insp-pspec">Optical spectrum</label>
+      <input type="checkbox" id="insp-pspec" ${p.spectrum ? "checked" : ""}></div>
+      <p class="note">Adds a plot of |FFT(E)|&sup2; in dB against wavelength, centred on the laser carrier,
+        next to the transient.</p>` : ""}
+    ${isOptical && p.spectrum ? `${win("insp-pspec-start", "From", "specStart", "0")}
+      ${win("insp-pspec-stop", "To", "specStop", "stop time")}
+      <p class="note">The time span the FFT covers. Shorten it to leave out the turn-on transient.</p>` : ""}
+    <div class="row"><button class="btn danger" data-do="del">Delete probe</button></div>`;
+  $("insp-pname").addEventListener("change", () => {
+    const name = $("insp-pname").value.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      setHint("Probe names use letters, digits and _, starting with a letter.", true);
+      $("insp-pname").value = p.name;
+      return;
+    }
+    commit(() => { p.name = name; });
+  });
+  $("insp-pname").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+  $("insp-phide").addEventListener("change", () => {
+    commit(() => { p.hide = $("insp-phide").checked; });
+    rerenderResults();  // reflect immediately without a re-run
+  });
+  if (!isOptical) return;
+  $("insp-pspec").addEventListener("change", () => {
+    commit(() => {
+      if ($("insp-pspec").checked) p.spectrum = true;
+      // drop the window when the plot is turned off
+      else { delete p.spectrum; delete p.specStart; delete p.specStop; }
+    });
+    renderInspector();   // show/hide the window inputs
+  });
+  if (!p.spectrum) return;
+  // ok(v, other): reject a non-numeric/negative bound, or one that would
+  // invert the window (start past stop, or stop before start).
+  const bindWin = (elId, key, otherKey, ok) => $(elId).addEventListener("change", () => {
+    const raw = $(elId).value.trim();
+    if (raw === "") { commit(() => { delete p[key]; }); return; }
+    const v = parseSI(raw);
+    if (isNaN(v) || v < 0 || !ok(v, p[otherKey])) {   // restore prior value
+      $(elId).value = p[key] != null ? fmtSI(p[key]) : ""; return;
+    }
+    commit(() => { p[key] = v; });
+    $(elId).value = fmtSI(v);          // echo back canonicalised
+  });
+  bindWin("insp-pspec-start", "specStart", "specStop", (v, stop) => stop == null || v < stop);
+  bindWin("insp-pspec-stop", "specStop", "specStart", (v, start) => start == null || v > start);
 }
 
 function renameInstance(oldId, newId_) {
@@ -2066,104 +2225,111 @@ function fuzzyMatch(query, text) {
   return qi === query.length;
 }
 
+const PART_ORDER = ["Subcircuits", "Subcircuit", "Lasers", "Modulators",
+  "Photonic Passives", "Detectors & Bridges", "Channels", "Sources", "Electrical",
+  "Amplifiers & EQ", "SKY130 FETs", "SKY130 Passives", "Reference"];
+
+// every part that can be placed on the current sheet, in category order
+function placeableParts() {
+  const path = (tabs[activeTab]?.crumb || []).map((s) => s.name);
+  const parts = Object.entries(CAT)
+    // the `port` boundary marker is only placeable inside a definition sheet
+    .filter(([type]) => type !== "port" || editingSubDef())
+    .map(([type, entry]) => ({ type, entry }));
+  // document-local subcircuit definitions are placeable parts too (nesting is
+  // allowed, but never a definition that is itself open above us: that cycles)
+  for (const [name, def] of Object.entries(state.subcircuits || {}))
+    if (!path.includes(name)) parts.push({ type: name, entry: subcircuitEntry(name, def) });
+  const rank = (c) => (PART_ORDER.includes(c) ? PART_ORDER.indexOf(c) : 99);
+  return parts.filter((p) => S[p.type])
+    .sort((a, b) => rank(a.entry.category) - rank(b.entry.category));
+}
+
+// which categories are open is remembered across sessions
+let openCats = new Set(["Subcircuits", "Lasers", "Modulators"]);
+try {
+  const v = JSON.parse(localStorage.getItem("photonflux_cats"));
+  if (Array.isArray(v)) openCats = new Set(v);
+} catch {}
+
 function buildPalette() {
   syncSubcircuitSymbols();
   const holder = $("palette-items");
-  holder.innerHTML = "";
-  // "New subcircuit" affordance (top of the palette; disabled while descended)
-  const nb = document.createElement("button");
-  nb.className = "pal-btn pal-newsub";
-  nb.textContent = editingSubDef() ? "◀ Back to top document" : "＋ New subcircuit";
-  nb.addEventListener("click", () => editingSubDef() ? ascendTo(0) : newSubcircuit());
-  holder.appendChild(nb);
-  const q = paletteFilter.trim();
-  // Match a component against label, type key, and category so a search like
-  // "laser" or "cw" finds the part regardless of which field it lives in.
-  const matches = (type, entry) =>
-    fuzzyMatch(q, entry.label) || fuzzyMatch(q, type) || fuzzyMatch(q, entry.category);
-  let shown = 0;
-  const cats = {};
-  const path = ((tabs[activeTab] || {}).crumb || []).map((s) => s.name);
-  for (const [type, entry] of Object.entries(CAT)) {
-    // the `port` boundary marker is only placeable inside a definition sheet
-    if (type === "port" && !editingSubDef()) continue;
-    (cats[entry.category] = cats[entry.category] || []).push([type, entry]);
+  $("btn-newsub").querySelector("span").textContent =
+    editingSubDef() ? "Back to the top schematic" : "New subcircuit";
+  $("btn-newsub").querySelector("use").setAttribute("href", editingSubDef() ? "#i-back" : "#i-plus");
+  const q = paletteFilter.trim().toLowerCase();
+  const cats = new Map();
+  for (const p of placeableParts()) {
+    p.score = q ? matchScore(q, p.entry.label, `${p.type} ${p.entry.category}`) : 1;
+    if (!p.score) continue;
+    const c = p.entry.category;
+    (cats.get(c) || cats.set(c, []).get(c)).push(p);
   }
-  // document-local subcircuit definitions are placeable parts too (nesting is
-  // allowed — but never a definition that is itself open above us: that cycles)
-  for (const [name, def] of Object.entries(state.subcircuits || {})) {
-    if (path.includes(name)) continue;
-    (cats["Subcircuits"] = cats["Subcircuits"] || []).push([name, subcircuitEntry(name, def)]);
-  }
-  const order = ["Subcircuits", "Subcircuit", "Lasers", "Modulators",
-                 "Photonic Passives", "Detectors & Bridges", "Channels",
-                 "Sources", "Electrical", "Amplifiers & EQ", "SKY130 FETs",
-                 "SKY130 Passives", "Reference"];
-  for (const cat of order.concat(Object.keys(cats).filter((c) => !order.includes(c)))) {
-    if (!cats[cat]) continue;
-    const visible = cats[cat].filter(([type, entry]) => S[type] && matches(type, entry));
-    if (!visible.length) continue;
-    const h = document.createElement("div");
-    h.className = "pal-cat"; h.textContent = cat;
-    holder.appendChild(h);
-    for (const [type, entry] of visible) {
-      const sym = S[type];
-      const item = document.createElement("div");
-      item.className = "pal-item";
-      item.dataset.type = type;
-      item.title = stripMathDelims(entry.doc);
-      const scale = Math.min(28 / sym.w, 24 / sym.h, 0.6);
-      item.innerHTML = `
-        <svg width="34" height="26" viewBox="0 0 34 26">
-          <g class="comp" transform="translate(${17 - sym.w * scale / 2},${13 - sym.h * scale / 2}) scale(${scale})">
-            ${sym.draw()}</g></svg>
-        <span class="pal-label">${entry.label}${type === "ground" ? " <b>(G)</b>" : ""}</span>`;
-      item.addEventListener("click", () => {
-        if (mode.kind === "place" && mode.type === type) disarm();
-        else armPlacement(type);
-      });
-      holder.appendChild(item);
-      shown++;
-    }
-  }
-  // probe tool
-  if (fuzzyMatch(q, "probe") || fuzzyMatch(q, "measure")) {
-    const h = document.createElement("div");
-    h.className = "pal-cat"; h.textContent = "Measure";
-    holder.appendChild(h);
-    const item = document.createElement("div");
-    item.className = "pal-item";
-    item.innerHTML = `
-      <svg width="34" height="26"><circle cx="14" cy="15" r="5" fill="#fbbf24"/>
-        <line x1="17" y1="12" x2="26" y2="4" stroke="#fbbf24" stroke-width="1.5"/></svg>
-      <span class="pal-label">Probe <b>(P)</b></span>`;
-    item.addEventListener("click", () => {
-      mode = { kind: "probe" };
-      setHint("Probe mode — click a port to attach a probe. Esc exits.");
-    });
-    holder.appendChild(item);
-    shown++;
-  }
-  if (!shown) {
-    const empty = document.createElement("div");
-    empty.className = "pal-empty";
-    empty.textContent = `No parts match “${q}”`;
-    holder.appendChild(empty);
+  const row = ({ type, entry }) => `<button class="pal-item" data-type="${escapeHtml(type)}"
+    title="${escapeHtml(stripMathDelims(entry.doc))}">${partGlyph(type)}
+    <span class="pal-label">${escapeHtml(entry.label)}</span>${type === "ground" ? "<kbd>G</kbd>" : ""}</button>`;
+  if (q) {
+    // searching: one flat list, best match first, so Enter places the top one
+    const hits = [...cats.values()].flat().sort((a, b) => b.score - a.score);
+    holder.innerHTML = hits.map(row).join("")
+      || `<div class="empty">No part matches &ldquo;${escapeHtml(q)}&rdquo;.</div>`;
+    holder.querySelector(".pal-item")?.classList.add("kbd");
+  } else {
+    holder.innerHTML = [...cats].map(([cat, ps]) => {
+      const open = openCats.has(cat);
+      return `<button class="pal-cat${open ? " open" : ""}" data-cat="${escapeHtml(cat)}" aria-expanded="${open}">
+        ${icon("chevron")}${escapeHtml(cat)}<span class="n">${ps.length}</span></button>${open ? ps.map(row).join("") : ""}`;
+    }).join("");
   }
 }
 
-// Wire up the palette search box: filter as the user types, Esc clears/blurs.
+$("palette-items").addEventListener("click", (ev) => {
+  const cat = ev.target.closest(".pal-cat")?.dataset.cat;
+  if (cat) {
+    if (!openCats.delete(cat)) openCats.add(cat);
+    try { localStorage.setItem("photonflux_cats", JSON.stringify([...openCats])); } catch {}
+    buildPalette();
+    return;
+  }
+  const type = ev.target.closest(".pal-item")?.dataset.type;
+  if (!type) return;
+  if (mode.kind === "place" && mode.type === type) disarm();
+  else armPlacement(type);
+});
+// or drag a part straight onto the canvas
+$("palette-items").addEventListener("mousedown", (ev) => {
+  const type = ev.target.closest(".pal-item")?.dataset.type;
+  if (!type || ev.button !== 0) return;
+  const { clientX: x0, clientY: y0 } = ev;
+  const move = (e) => {
+    if (Math.hypot(e.clientX - x0, e.clientY - y0) < 5) return;
+    stop();
+    armPlacement(type);
+    if (mode.kind === "place") mode.dragged = true;
+  };
+  const stop = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", stop);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", stop);
+});
+
 (function initPaletteSearch() {
   const box = $("palette-search");
-  if (!box) return;
   box.addEventListener("input", () => { paletteFilter = box.value; buildPalette(); });
   box.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
       ev.preventDefault();
       if (box.value) { box.value = ""; paletteFilter = ""; buildPalette(); }
       else box.blur();
+    } else if (ev.key === "Enter") {
+      const type = $("palette-items").querySelector(".pal-item")?.dataset.type;
+      if (type && box.value) { box.blur(); armPlacement(type); }
     }
   });
+  $("btn-newsub").addEventListener("click", () => (editingSubDef() ? ascendTo(0) : newSubcircuit()));
 })();
 
 // ---------------------------------------------------------------------------
@@ -2171,11 +2337,39 @@ function buildPalette() {
 // ---------------------------------------------------------------------------
 function analysisMode() { return $("sel-analysis").value; }
 
+const AN_BLURB = {
+  transient: "Waveforms over time, and from them the eye and BER.",
+  dc: "One bias point, or a DC curve with Sweep on.",
+  ac: "Pairs probes by name: in_x drives, out_x responds. Reports |S21| and |h21|.",
+  noise: "Output voltage noise density at one probe. Electrical circuits only; for optical chains use noise seeds in a transient.",
+  pulse: "One pulse through the link, a Wiener FFE/DFE for it, and the ISI-limited figure of merit. Needs a PRBS source.",
+  optimize: "Searches parameter values that improve an objective, re-running a transient each time.",
+};
+
+// the analysis picker: one button per option of the (hidden) select, which
+// stays the single source of truth
+function syncModeChips() {
+  const sel = $("sel-analysis");
+  $("an-modes").innerHTML = [...sel.options].filter((o) => !o.hidden).map((o) =>
+    `<button type="button" role="radio" data-mode="${o.value}" class="${o.value === sel.value ? "on" : ""}"
+      aria-checked="${o.value === sel.value}">${o.textContent}</button>`).join("");
+  $("an-blurb").textContent = AN_BLURB[sel.value] || "";
+}
+$("an-modes").addEventListener("click", (e) => {
+  const m = e.target.closest("button")?.dataset.mode;
+  if (!m || m === analysisMode()) return;
+  $("sel-analysis").value = m;
+  $("sel-analysis").dispatchEvent(new Event("change", { bubbles: true }));
+});
+// setup edits survive a reload without waiting for the next schematic edit
+$("runpanel").addEventListener("change", () => autosave());
+
 $("sel-analysis").addEventListener("change", () => {
   // a group shows for one mode (data-mode) or a list of them (data-modes)
   document.querySelectorAll(".an-group").forEach((g) =>
     g.hidden = !(g.dataset.modes || g.dataset.mode || "").split(" ")
       .includes(analysisMode()));
+  syncModeChips();
   updateSweepSelectors();
   if (typeof syncRunCfgDisabled === "function") { syncRunCfgDisabled(); updateRunCount(); }
 });
@@ -2186,7 +2380,7 @@ function updateProbeSelectors() {
                              ["an-nq-probe", false]]) {
     const sel = $(id);
     const prev = sel.value;
-    sel.innerHTML = blank ? '<option value="">—</option>' : "";
+    sel.innerHTML = blank ? '<option value="">off</option>' : "";
     for (const p of state.probes) {
       const o = document.createElement("option");
       o.value = p.name; o.textContent = p.name;
@@ -2297,7 +2491,7 @@ function updateRunCount() {
   const el = $("rc-count");
   // DC sweeps solve vectorized (no per-run cap); everything else caps at 24
   const capped = on && analysisMode() !== "dc" && n > 24;
-  el.textContent = !on ? "off"
+  el.textContent = !on ? ""
     : capped ? `${n} runs (max 24)` : `${n} run${n === 1 ? "" : "s"}`;
   el.classList.toggle("over", capped);
 }
@@ -2310,12 +2504,11 @@ function syncRunCfgDisabled() {
   const on = $("rc-enable").checked && !blocked;
   $("rc-body").setAttribute("aria-disabled", String(!on));
   const sec = $("rc-2nd-on").checked;
-  for (const id of ["rc-inst2", "rc-param2", "rc-values2"]) $(id).disabled = !sec;
+  $("rc-second").hidden = !sec;
   $("rc-hint").textContent = blocked
-    ? "Optimize runs its own parameter search — sweep unavailable here."
-    : m === "dc"
-      ? "DC + sweep = a fast vectorized DC sweep (the former “DC sweep” mode)."
-      : "runs the current analysis once per value and overlays the plots";
+    ? "Optimize runs its own parameter search."
+    : m === "dc" ? "Solved in one vectorized pass."
+      : "Runs the analysis once per value and overlays the results.";
 }
 
 function readRunCfg() {
@@ -2432,7 +2625,6 @@ function withRunCfg(a) {
   return a;
 }
 
-$("rp-open-fx").addEventListener("click", () => $("btn-exprs").click());
 // pane edits also autosave the workspace, so the per-tab runCfg survives a
 // reload without waiting for the next schematic mutation
 $("rc-inst").addEventListener("change", () => {
@@ -2454,12 +2646,6 @@ for (const id of ["rc-values", "rc-values2"])
 
 // derived-trace expressions (edited in the fx panel, sent with every run)
 function exprText() { return $("expr-text").value; }
-$("btn-exprs").addEventListener("click", () => {
-  const p = $("expr-panel");
-  p.hidden = !p.hidden;
-  $("btn-exprs").classList.toggle("active", !p.hidden);
-  if (!p.hidden) $("expr-text").focus();
-});
 $("expr-text").addEventListener("change", () => {
   try { localStorage.setItem("photonflux_exprs", exprText()); } catch {}
   autosave();     // per-tab exprs survive a reload
@@ -2539,8 +2725,7 @@ function collectAnalysisBase() {
   if (solver) a.solver = solver;
   const dtmax = parseSI($("an-dtmax").value);
   if (!isNaN(dtmax) && dtmax > 0) a.dtmax = dtmax;
-  // "BER vs" probe lives in the Link results tab now; FFE/DFE tap counts come
-  // from Rx FFE / Rx DFE blocks placed on the schematic (read server-side).
+  // FFE/DFE tap counts come from Rx FFE / Rx DFE blocks on the schematic (read server-side).
   const lp = $("link-probe").value;
   if (lp) a.link = { probe: lp };
   // coherent link: auto-wire the report from a probed coherent_rx (I/Q rails)
@@ -2689,7 +2874,7 @@ let runAbort = null;
 function stopSim() {
   if (!runAbort) return;
   const status = $("run-status");
-  status.textContent = "stopping…";
+  status.textContent = "Stopping…";
   fetch("/api/cancel", { method: "POST" }).catch(() => {});
   runAbort.abort();
 }
@@ -2751,12 +2936,10 @@ async function runSim(runKind) {
   const tick = setInterval(() => {
     const s = ((performance.now() - t0) / 1000).toFixed(0);
     status.textContent = slowSky
-      ? `running… ${s}s (first run extracts SKY130 cards, ~1 min)`
-      : nRuns > 1 ? `sweeping ${nRuns} runs… ${s}s`
-      : a.mode === "flow" ? `running flow… ${s}s`
-      : `running… ${s}s`;
+      ? `${s} s, the first run extracts SKY130 cards (about 1 min)`
+      : nRuns > 1 ? `${s} s, ${nRuns} runs` : `${s} s`;
   }, 250);
-  status.textContent = "running…";
+  status.textContent = "Running";
   // Live progress bar: poll the backend, which reports where the transient
   // solver is in simulated time (see webapp/progress.py). It sits indeterminate
   // during the compile phase (no fraction yet) and fills once stepping begins.
@@ -2796,7 +2979,7 @@ async function runSim(runKind) {
   // cooperatively-cancelled result): show a neutral "stopped" state, not a
   // red failure, and leave the previous results untouched.
   if (aborted || res.cancelled) {
-    status.textContent = `stopped (${dt}s)`;
+    status.textContent = `Stopped after ${dt} s`;
     status.className = "";
     return;
   }
@@ -2804,32 +2987,33 @@ async function runSim(runKind) {
     if (res.ok && res.kind === "flow") flowStoreResult(runTab, res, a);
     else if (res.ok) runTab.lastResult = res;   // keep a prior good result on failure
     status.textContent = res.ok
-      ? `done in ${dt}s (other tab)` : `failed (${dt}s, other tab)`;
+      ? `${tabTitle(runTab)} ran in ${dt} s` : `${tabTitle(runTab)} failed after ${dt} s`;
+    toast(status.textContent, { err: !res.ok });
     status.className = res.ok ? "ok" : "err";
     return;
   }
   if (res.ok && res.kind === "flow") {
     flowStoreResult(runTab, res, a);
     flowShowResult(runTab);
-    status.textContent = `${res.flow.passed ? "flow passed" : res.flow.failed
-      ? "flow step failed" : "flow ran — checks fail"} in ${dt}s`;
+    status.textContent = `${res.flow.passed ? "Flow passed" : res.flow.failed
+      ? "A flow step failed" : "Flow ran, some checks fail"}, ${dt} s`;
     status.className = res.flow.passed ? "ok" : "err";
-    $("results").classList.remove("collapsed");
-    setResultsTab("flow");
+    showResults("flow");
     return;
   }
   lastResult = res;
   showLog(res);
   if (!res.ok) {
-    status.textContent = `failed (${dt}s)`;
+    status.textContent = `Failed after ${dt} s`;
     status.className = "err";
-    setResultsTab("log");
-    $("results").classList.remove("collapsed");
+    showResults("log");
     return;
   }
-  status.textContent = `done in ${dt}s`;
+  status.textContent = `Ran in ${dt} s`;
   status.className = "ok";
-  $("results").classList.remove("collapsed");
+  // stay on a results tab that still applies, so tweak-and-rerun keeps its view
+  const here = document.querySelector(".rtab.active")?.dataset.tab;
+  showResults(here);
   if (res.kind === "op") { renderOpTable(res); setResultsTab("op"); }
   else if (res.pulse || res.optim || res.coherent) {
     renderPlots(res); renderLink(); setResultsTab("link");
@@ -2837,7 +3021,8 @@ async function runSim(runKind) {
   else {
     renderPlots(res);
     if (res.link) renderLink();
-    setResultsTab("plots");
+    setResultsTab((here === "eye" && res.kind === "transient")
+      || (here === "link" && (res.link || res.ami)) ? here : "plots");
   }
 }
 $("btn-run").addEventListener("click", runSim);
@@ -2845,7 +3030,7 @@ $("btn-stop").addEventListener("click", stopSim);
 
 function probeColor(name) {
   const p = state.probes.find((q) => q.name === name);
-  return p ? p.color : "#d6d6e3";
+  return traceInk(p ? p.color : "#a5afab");
 }
 
 /* shade a probe color across a stepped family: low step -> dim, high -> bright */
@@ -2863,13 +3048,14 @@ function stepShade(hex, frac) {
     else h = (r - g) / d + 4;
     h *= 60; if (h < 0) h += 360;
   }
-  return `hsl(${h.toFixed(0)} ${(s * 100).toFixed(0)}% ${(34 + 41 * frac).toFixed(0)}%)`;
+  const lit = isLight() ? 62 - 38 * frac : 36 + 42 * frac;   // high always stands out most
+  return `hsl(${h.toFixed(0)} ${(s * 100).toFixed(0)}% ${lit.toFixed(0)}%)`;
 }
 
 function traceStroke(tr) {
-  if (tr.color) return tr.color;   // server-assigned (derived traces)
-  const base = probeColor(tr.probe || tr.name);
-  return tr.step_frac !== undefined ? stepShade(base, tr.step_frac) : base;
+  if (tr.color) return traceInk(tr.color);   // server-assigned (derived traces)
+  const base = state.probes.find((q) => q.name === (tr.probe || tr.name))?.color || "#a5afab";
+  return tr.step_frac !== undefined ? stepShade(base, tr.step_frac) : traceInk(base);
 }
 
 // a probe marked "hide" keeps its trace out of the results view (still sent to
@@ -2886,10 +3072,13 @@ const visibleTraces = (traces) =>
 function clearResults() {
   plots.forEach((p) => p.destroy());
   plots = [];
+  plotCells = [];
   $("tab-plots").innerHTML = "";
   $("tab-op").innerHTML = "";
   $("link-report").innerHTML = "";
   $("log-pre").innerHTML = "";
+  $("log-error").hidden = true;
+  document.querySelector('.rtab[data-tab="log"]').classList.remove("err");
   $("run-status").textContent = "";
   $("run-status").className = "";
   if (document.querySelector("#tab-eye.active")) renderEye();
@@ -2917,18 +3106,89 @@ function setPlotPref(unit, key, val) {
   if (lastResult?.ok && lastResult.traces) renderPlots(lastResult);
 }
 
+// Ticks take an SI prefix (0.0001 -> "100u"), except where the unit already
+// carries one: 0.8 mW must not read "800m".
+const plainNum = (v) => { const a = Math.abs(v); return a && (a < 1e-4 || a >= 1e6) ? v.toExponential(0) : String(+v.toPrecision(7)); };
+const tickNum = (unit) => (["mW", "nm", "dB", "dBm", "V/V"].includes(unit) ? plainNum : fmtSI);
+const linTicks = (unit) => (u, splits) => {
+  const top = Math.max(...splits.map((v) => Math.abs(v || 0)));
+  const num = top >= 0.1 && top < 1e4 ? plainNum : tickNum(unit);   // no prefix needed
+  return splits.map((v) => (v == null ? "" : num(v)));
+};
+// On log axes uPlot splits every mantissa 1..9 per decade; label only the
+// 1/2/5 ones so they resolve.
+const logTicks = (unit) => (u, splits) => splits.map((v) => {
+  if (v == null || v === 0) return "";
+  const a = Math.abs(v);
+  const m = Math.round(a / 10 ** Math.floor(Math.log10(a) + 1e-12));
+  return (m === 1 || m === 2 || m === 5 || m === 10) ? tickNum(unit)(v) : "";
+});
+const readout = (u, v) => (v == null ? "" : v.toPrecision(5));
+
+// uPlot draws on a canvas, so the theme's colours are passed in by value
+const PLOT_FONT = '11px "Units", "Instrument Sans", sans-serif';
+function plotAxis(label, extra = {}) {
+  const line = { stroke: cssVar("--line"), width: 1 };
+  return { stroke: cssVar("--ink-3"), grid: line, ticks: { ...line, size: 4 }, font: PLOT_FONT,
+           labelFont: PLOT_FONT, gap: 4, ...(label ? { label, labelSize: 16 } : {}), ...extra };
+}
+
+let plotCells = [];     // {u, box}: the Waveforms tab's plots, sized by layoutPlots
+
+// Fill the panel: as many columns as stay readable, rows stretched to its
+// height while there is one, scrolling once they would get too flat.
+function layoutPlots() {
+  const holder = $("tab-plots"), body = $("results-body"), n = plotCells.length;
+  if (!n || !holder.classList.contains("active") || !body.clientWidth) return;
+  const cols = Math.max(1, Math.min(n, 3, Math.floor(body.clientWidth / 380)));
+  const h = Math.max(200, Math.floor(body.clientHeight / Math.ceil(n / cols)));
+  holder.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  holder.style.gridAutoRows = `${h}px`;
+  for (const { u, box } of plotCells) {
+    const legend = box.querySelector(".u-legend").offsetHeight;
+    u.setSize({ width: box.clientWidth - 24, height: h - 24 - legend - 16 });
+  }
+}
+
+// one plot with its header; axes = {y: [...], x: [...]} adds scale pickers
+function addPlot(title, unit, opts, data, { pref = {}, axes = {}, onPref } = {}) {
+  const box = document.createElement("div");
+  box.className = "plot-box";
+  box.innerHTML = `<div class="plot-head"><span class="plot-title">${escapeHtml(title)}${
+    unit ? `<span class="dim">${escapeHtml(prettyUnit(unit))}</span>` : ""}</span><span class="spacer"></span>
+    ${Object.entries(axes).map(([k, modes]) => `<span class="axis-pick" role="group" aria-label="${k} axis">${k}
+      ${modes.map((m) => `<button data-k="${k}" data-v="${m}" class="${m === pref[k] ? "on" : ""}">${
+        { linear: "lin" }[m] || m}</button>`).join("")}</span>`).join("")}
+    <button class="icon-btn plot-reset" title="Reset zoom (or double-click the plot)">${icon("fit")}</button></div>`;
+  $("tab-plots").appendChild(box);
+  const u = new uPlot({ width: 400, height: 160, legend: { live: true }, ...opts,
+    cursor: { drag: { x: true, y: false }, points: { size: 7 }, ...opts.cursor } }, data, box);
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.k) onPref(b.dataset.k, b.dataset.v);
+    else {
+      // drag zooms x only, so a reset restores x; y stays auto-ranged
+      const xd = u.data[0], a = xd[0], z = xd[xd.length - 1];
+      u.setScale("x", { min: Math.min(a, z), max: Math.max(a, z) });
+    }
+  });
+  plots.push(u);
+  plotCells.push({ u, box });
+}
+
 function renderPlots(res) {
   const holder = $("tab-plots");
   plots.forEach((p) => p.destroy());
   plots = [];
+  plotCells = [];
   holder.innerHTML = "";
   const shown = visibleTraces(res.traces);
   const groups = {};
   for (const tr of shown) (groups[tr.unit] = groups[tr.unit] || []).push(tr);
   if (!shown.length) {
-    holder.innerHTML = `<div class="insp-empty" style="padding:16px">
-      All probes are hidden — un-hide a probe (select it, uncheck
-      &ldquo;Hide from plots&rdquo;) to see its trace.</div>`;
+    holder.innerHTML = `<div class="empty">Every probe is hidden. Turn one back on with the eye
+      button in the Circuit panel to see its trace.</div>`;
     return;
   }
 
@@ -2936,36 +3196,6 @@ function renderPlots(res) {
   const xs = isTime ? res.x.map((t) => t * 1e9) : res.x;
   const xLabel = isTime ? "time [ns]" : (res.xlabel || "x");
   const xLogOk = xs.length && xs.every((v) => v > 0);
-
-  const axisStyle = {
-    stroke: "#8a8aa3",
-    grid: { stroke: "#33334a", width: 1 },
-    ticks: { stroke: "#33334a" },
-    font: "11px -apple-system, sans-serif",
-  };
-  // width divisor counts every box we're about to lay out — the main-plot
-  // unit groups AND the extra plots (optical spectra, spec()/psd()) — so a
-  // time-domain + spectrum pair sits two-across instead of stacking full-width
-  const nExtra = (res.extra_plots || [])
-    .filter((ep) => (ep.traces || []).length).length;
-  const nBoxes = Object.keys(groups).length + nExtra;
-  const wrapW = Math.max(420,
-    Math.min(760, ($("results-body").clientWidth - 40) /
-      Math.min(2, nBoxes) - 20));
-  const plotH = Math.max(150, $("results").clientHeight - 150);
-
-  // SI-formatted ticks: 0.0001 -> "100u". On log axes uPlot splits every
-  // mantissa 1..9 per decade; label only the 1/2/5 ones so they resolve.
-  const siTicks = (u, splits) => splits.map((v) =>
-    v == null ? "" : v === 0 ? "0" : fmtSI(v));
-  const logTicks = (u, splits) => splits.map((v) => {
-    if (v == null || v === 0) return "";
-    const a = Math.abs(v);
-    const m = Math.round(a / 10 ** Math.floor(Math.log10(a) + 1e-12));
-    return (m === 1 || m === 2 || m === 5 || m === 10) ? fmtSI(v) : "";
-  });
-  const nmTicks = (u, splits) => splits.map((v) =>
-    v == null ? "" : v.toFixed(3).replace(/\.?0+$/, ""));
 
   for (const [unit, traces] of Object.entries(groups)) {
     const pref = plotPref(unit);
@@ -2978,7 +3208,6 @@ function renderPlots(res) {
     // noise densities span decades: default to a log y axis
     if (unit === "V/rtHz" && !(plotPrefs[unit] && plotPrefs[unit].y)) pref.y = "log";
     if (!yModes.includes(pref.y)) pref.y = "linear";
-    const yLabel = pref.y === "dBm" ? "dBm" : unit;
     const yLog = pref.y === "log";
     const mapY = (v) => {
       if (v == null) return null;
@@ -2986,137 +3215,60 @@ function renderPlots(res) {
       if (yLog) return v > 0 ? v : null;  // log axis: hide non-positive points
       return v;
     };
-
-    const box = document.createElement("div");
-    box.className = "plot-box";
-    const head = document.createElement("div");
-    head.className = "plot-head";
-    const titleTxt = unit === "mW"
-      ? `Optical power [${yLabel}]` : `Signal [${yLabel}]`;
-    head.innerHTML = `<span class="plot-title">${titleTxt}</span>
-      <span class="spacer"></span>
-      <label>y <select data-k="y">
-        ${yModes.map((m) => `<option ${m === pref.y ? "selected" : ""}>${m}</option>`).join("")}
-      </select></label>
-      ${xLogOk ? `<label>x <select data-k="x">
-        <option ${pref.x === "linear" ? "selected" : ""}>linear</option>
-        <option ${pref.x === "log" ? "selected" : ""}>log</option>
-      </select></label>` : ""}
-      <button class="plot-reset" title="Reset zoom to full range (or double-click the plot)">&#9635; reset</button>`;
-    head.querySelectorAll("select").forEach((sel) =>
-      sel.addEventListener("change", () => setPlotPref(unit, sel.dataset.k, sel.value)));
-    box.appendChild(head);
-    holder.appendChild(box);
-
-    const yTicks = yLog ? logTicks
-      : pref.y === "dBm" ? undefined   // dB values: plain numbers read best
-      : siTicks;
-
+    const yTicks = (yLog ? logTicks : linTicks)(unit);
     const opts = {
-      width: wrapW, height: plotH,
       scales: {
         x: { time: false, ...(pref.x === "log" ? { distr: 3 } : {}) },
         y: yLog ? { distr: 3 } : {},
       },
-      axes: [
-        { ...axisStyle, label: xLabel, labelFont: "11px sans-serif", labelSize: 18,
-          ...(pref.x === "log" ? { values: logTicks } : {}) },
-        { ...axisStyle, label: axisQuantity(unit, yLabel), labelFont: "11px sans-serif",
-          labelSize: 18, size: 60, ...(yTicks ? { values: yTicks } : {}) },
-      ],
+      axes: [plotAxis(xLabel, { size: 26, values: pref.x === "log" ? logTicks("") : linTicks("") }),
+             plotAxis("", { size: 52, values: yTicks })],
       series: [
-        { label: xLabel.split(" ")[0],
-          value: (u, v) => v == null ? "" : v.toPrecision(5) },
-        ...traces.map((tr) => ({
-          label: tr.name, stroke: traceStroke(tr), width: 1.6,
-          value: (u, v) => v == null ? "" : v.toPrecision(5),
-        })),
+        { label: xLabel.split(" ")[0], value: readout },
+        ...traces.map((tr) => ({ label: tr.name, stroke: traceStroke(tr), width: 1.75, value: readout })),
       ],
-      cursor: { drag: { x: true, y: false },
-                sync: { key: "photonflux", setSeries: false } },
-      legend: { live: true },
+      cursor: { sync: { key: "photonflux", setSeries: false } },
     };
+    const data = [xs, ...traces.map((t) => t.values.map(mapY))];
     // AC dB plots: dashed 0 dB reference — |h21| crossing it marks f_T, and
     // for a normalised EO |H(f)| it marks the passband the -3 dB is measured from
-    const withZeroRef = res.kind === "ac" && unit === "dB" && pref.y === "linear";
-    if (withZeroRef) {
-      opts.series.push({ label: "0 dB ref", stroke: "#8a8aa3",
-                         width: 1, dash: [6, 5],
-                         value: () => "" });
+    if (res.kind === "ac" && unit === "dB" && pref.y === "linear") {
+      opts.series.push({ label: "0 dB", stroke: cssVar("--ink-3"), width: 1, dash: [6, 5], value: () => "" });
+      data.push(xs.map(() => 0));
     }
-    const data = [xs, ...traces.map((t) => t.values.map(mapY))];
-    if (withZeroRef) data.push(xs.map(() => 0));
-    const u = new uPlot(opts, data, box);
-    // drag zooms x only (drag.y is off), so a full reset just restores the
-    // x scale to the data extent; y stays auto-ranged throughout.
-    head.querySelector(".plot-reset").addEventListener("click", () => {
-      const xd = u.data[0];
-      if (xd && xd.length) {
-        const a = xd[0], b = xd[xd.length - 1];
-        u.setScale("x", { min: Math.min(a, b), max: Math.max(a, b) });
-      }
-    });
-    plots.push(u);
+    const title = { mW: "Optical power", V: "Voltage", A: "Current", dB: "Magnitude", "V/rtHz": "Noise density" }[unit]
+      || "Signal";
+    addPlot(title, pref.y === "dBm" ? "dBm" : unit, opts, data, {
+      pref, axes: { y: yModes, ...(xLogOk ? { x: ["linear", "log"] } : {}) },
+      onPref: (k, v) => setPlotPref(unit, k, v) });
   }
 
   // extra plots with their own x axis (e.g. spec()/psd() expression results)
   for (const ep of res.extra_plots || []) {
     const epTraces = ep.traces || [];
     if (!epTraces.length) continue;
-    const box = document.createElement("div");
-    box.className = "plot-box";
-    const head = document.createElement("div");
-    head.className = "plot-head";
-    head.innerHTML = `<span class="plot-title">
-        ${epTraces.map((t) => t.name).join(", ")} [${epTraces[0].unit || "-"}]
-      </span><span class="spacer"></span>
-      <button class="plot-reset" title="Reset zoom">&#9635; reset</button>`;
-    box.appendChild(head);
-    holder.appendChild(box);
     const xlog = !!ep.xlog && ep.x.every((v) => v > 0);
     const ydb = !!ep.ydb;                    // linear dB axis (negatives OK)
-    const xvals = ep.xunit === "nm" ? nmTicks : (xlog ? logTicks : siTicks);
-    const opts = {
-      width: wrapW, height: plotH,
-      scales: { x: { time: false, ...(xlog ? { distr: 3 } : {}) },
-                y: ydb ? {} : { distr: 3 } },
-      axes: [
-        { ...axisStyle, label: ep.xlabel || "x", labelFont: "11px sans-serif",
-          labelSize: 18, values: xvals },
-        { ...axisStyle, label: ep.yunit || epTraces[0].unit || "", size: 60,
-          labelFont: "11px sans-serif", labelSize: 18,
-          ...(ydb ? {} : { values: logTicks }) },
-      ],
+    addPlot(epTraces.map((t) => t.name).join(", "), ep.yunit || epTraces[0].unit, {
+      scales: { x: { time: false, ...(xlog ? { distr: 3 } : {}) }, y: ydb ? {} : { distr: 3 } },
+      axes: [plotAxis(ep.xlabel || "x", { size: 26, values: (xlog ? logTicks : linTicks)(ep.xunit || "") }),
+             plotAxis("", { size: 52, values: ydb ? linTicks("dB") : logTicks("") })],
       series: [
-        { label: ep.xunit === "nm" ? "λ" : "f",
-          value: (u2, v) => v == null ? "" : v.toPrecision(6) },
-        ...epTraces.map((tr) => ({
-          label: tr.name, stroke: traceStroke(tr), width: 1.4,
-          value: (u2, v) => v == null ? "" : v.toPrecision(4),
-        })),
+        { label: ep.xunit === "nm" ? "λ" : "f", value: (u, v) => (v == null ? "" : v.toPrecision(6)) },
+        ...epTraces.map((tr) => ({ label: tr.name, stroke: traceStroke(tr), width: 1.5,
+          value: (u, v) => (v == null ? "" : v.toPrecision(4)) })),
       ],
-      cursor: { drag: { x: true, y: false } },
-      legend: { live: true },
-    };
-    const u = new uPlot(opts,
-      [ep.x, ...epTraces.map((t) => ydb ? t.values
-        : t.values.map((v) => v > 0 ? v : null))],
-      box);
-    head.querySelector(".plot-reset").addEventListener("click", () => {
-      const xd = u.data[0];
-      if (xd && xd.length) {
-        u.setScale("x", { min: xd[0], max: xd[xd.length - 1] });
-      }
-    });
-    plots.push(u);
+    }, [ep.x, ...epTraces.map((t) => (ydb ? t.values : t.values.map((v) => (v > 0 ? v : null))))]);
   }
+  layoutPlots();
 }
 
-// --- results panel resize (drag the strip above the tab bar) ---------------
+// --- results panel resize (drag its top edge) -------------------------------
 (() => {
   const rz = $("results-resizer"), panel = $("results");
-  const saved = parseInt(localStorage.getItem("photonflux_results_h") || "", 10);
-  if (saved >= 140) panel.style.height = saved + "px";
+  let saved = NaN;
+  try { saved = parseInt(localStorage.getItem("photonflux_results_h") || "", 10); } catch {}
+  if (saved >= 160) panel.style.height = `${Math.min(saved, innerHeight - 200)}px`;
   let drag = null;
   rz.addEventListener("mousedown", (ev) => {
     ev.preventDefault();
@@ -3125,11 +3277,8 @@ function renderPlots(res) {
   });
   window.addEventListener("mousemove", (ev) => {
     if (!drag) return;
-    const h = Math.min(window.innerHeight - 160,
-      Math.max(140, drag.h0 + (drag.y0 - ev.clientY)));
+    const h = Math.min(window.innerHeight - 180, Math.max(160, drag.h0 + (drag.y0 - ev.clientY)));
     panel.style.height = h + "px";
-    const plotH = Math.max(150, h - 150);
-    plots.forEach((p) => p.setSize({ width: p.width, height: plotH }));
   });
   window.addEventListener("mouseup", () => {
     if (!drag) return;
@@ -3139,37 +3288,60 @@ function renderPlots(res) {
   });
 })();
 
-window.addEventListener("resize", () => {
-  if (lastResult?.ok && lastResult.traces &&
-      document.querySelector("#tab-plots.active")) renderPlots(lastResult);
-});
+// Window, side panels and the results divider all end up here: keep the
+// circuit framed while the user has not moved it, and refill the results.
+{
+  let eyeTimer = 0;
+  new ResizeObserver(() => { if (view.fit) zoomToFit(); }).observe($("canvas-wrap"));
+  new ResizeObserver(() => {
+    layoutPlots();
+    clearTimeout(eyeTimer);
+    eyeTimer = setTimeout(() => {
+      if ($("tab-eye").classList.contains("active")) renderEye();
+      if ($("tab-link").classList.contains("active")) renderLink();
+    }, 80);
+  }).observe($("results-body"));
+}
 
 function renderOpTable(res) {
   const rows = res.rows.filter((r) => !probeHidden(r.name)).map((r) => `
-    <tr><td style="color:${probeColor(r.name)}">&#9873; ${r.name}</td>
-        <td>${r.domain}</td>
-        <td class="num">${(+r.value).toPrecision(6)} ${r.unit}</td>
-        <td>${r.extra || ""}</td></tr>`).join("");
-  $("tab-op").innerHTML = `<table>
-    <tr><th>Probe</th><th>Domain</th><th>Value</th><th></th></tr>${rows}</table>`;
+    <tr><td><span class="swatch" style="background:${probeColor(r.name)}"></span>${escapeHtml(r.name)}</td>
+        <td class="num">${(+r.value).toPrecision(6)} ${prettyUnit(r.unit)}</td>
+        <td class="dim">${r.domain}</td><td class="dim">${r.extra || ""}</td></tr>`).join("");
+  $("tab-op").innerHTML = rows ? `<table>
+    <tr><th>Probe</th><th>Value</th><th>Domain</th><th></th></tr>${rows}</table>`
+    : `<div class="empty">No visible probes. Press P and click a port to add one.</div>`;
 }
 
 function showLog(res) {
-  const lines = [];
-  if (res.log) lines.push(...res.log);
-  if (res.error) lines.push(`<span class="err">ERROR: ${escapeHtml(res.error)}</span>`);
-  if (res.traceback) lines.push(...res.traceback.map(escapeHtml));
-  $("log-pre").innerHTML = lines.join("\n") || "(no log)";
+  const err = $("log-error");
+  err.hidden = !res.error;
+  if (res.error) err.innerHTML = `<h3>The run failed</h3><p>${escapeHtml(res.error)}</p>`;
+  document.querySelector('.rtab[data-tab="log"]').classList.toggle("err", !!res.error);
+  $("log-pre").textContent = [...(res.log || []), ...(res.traceback || [])].join("\n")
+    || (res.error ? "" : "Nothing logged yet.");
 }
 
-const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const escapeHtml = uiEsc;
+
+// open the results panel (on a tab)
+function showResults(tab) {
+  $("results").classList.remove("collapsed");
+  syncPanes();
+  if (tab) setResultsTab(tab);
+}
+function hideResults() {
+  $("results").classList.add("collapsed");
+  document.body.classList.remove("results-max");
+  syncPanes();
+}
 
 function setResultsTab(tab) {
   document.querySelectorAll(".rtab").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === tab));
   document.querySelectorAll(".rpane").forEach((p) =>
     p.classList.toggle("active", p.id === "tab-" + tab));
+  if (tab === "plots") layoutPlots();
   if (tab === "eye") renderEye();
   if (tab === "link") renderLink();
   if (tab === "flow") flowRenderTab();
@@ -3275,6 +3447,7 @@ function stateyeCfg(nlv) {
 async function measureEye() {
   const out = $("tq-result"), btn = $("tq-run");
   if (!lastResult) return;
+  btn.closest("#eye-tdecq").scrollIntoView({ block: "nearest" });
   const sel = $("eye-trace").value;
   let fam = visibleTraces(lastResult.traces)
     .filter((q) => (q.probe || q.name) === sel);
@@ -3290,7 +3463,7 @@ async function measureEye() {
     ui: parseSI($("eye-ui").value), levels: nlv, skip_s: eyeSkipSeconds(t),
     pattern: patternForEye(), cfg };
   btn.disabled = true;
-  out.innerHTML = `<span class="tq-dim">measuring with stateye${
+  out.innerHTML = `<span class="tq-dim">Measuring with stateye${
     cfg.method === "optimal" ? ` (TDECQ search, up to ${cfg.max_evals} eye analyses)` : ""}…</span>`;
   const t0 = performance.now();
   // poll the server's status while the measurement runs: the TDECQ-optimal
@@ -3319,26 +3492,25 @@ async function measureEye() {
   const f = (x, d = 2) => (x === null || x === undefined) ? "—" : x.toFixed(d);
   const notes = (r.log || []).map((l) => `<div class="${
     l.startsWith("outside the 802.3dj") ? "tq-err" : "tq-dim"}">${l}</div>`).join("");
+  const oma = `OMA<sub>${r.family}</sub>`;
+  const kv = (rows) => `<table class="kv">${rows.filter(Boolean).map(([k, v]) =>
+    `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>`;
   if (r.format === "NRZ") {
-    out.innerHTML = `<span class="tq-big">TDEC ${f(r.tdec_db)} dB</span>
-      &nbsp; OMA&minus;TDEC ${f(r.oma_tdec_dbm)} dBm${r.at_floor ? " (at floor)" : ""}
-      &nbsp;|&nbsp; OMA<sub>${r.family}</sub> ${q(r.oma)}
-      &nbsp;|&nbsp; ER ${f(r.er_db)} dB <span class="tq-dim">(${secs} s)</span>${notes}`;
+    out.innerHTML = `<div class="stats">${statHtml("TDEC", `${f(r.tdec_db)} dB`, r.at_floor ? "at its floor" : "")}
+      ${statHtml("OMA &minus; TDEC", `${f(r.oma_tdec_dbm)} dBm`)}</div>
+      ${kv([[oma, q(r.oma)], ["ER", `${f(r.er_db)} dB`]])}${notes}<div class="tq-dim">Took ${secs} s</div>`;
   } else {
-    const taps = (r.taps.length || r.dfe_b.length)
-      ? (r.taps.length ? `${r.method} FFE [${r.taps.map((c) => c.toFixed(3)).join(", ")}]` : `${r.method}`)
-        + (r.dfe_b.length ? ` + DFE b [${r.dfe_b.map((c) => c.toFixed(3)).join(", ")}]` : "")
-        + `, C<sub>eq</sub> ${f(r.ceq, 3)}`
-        + (r.evals ? `, ${r.evals} evals` : "")
-        + (r.rms_after !== null && r.rms_after !== undefined
-          ? `, rms err ${q(r.rms_before)} &rarr; ${q(r.rms_after)}` : "")
-      : "no equalizer";
-    out.innerHTML = `<span class="tq-big">TDECQ ${f(r.tdecq_db)} dB</span>
-      <span class="tq-dim">(${f(r.tdecq_raw_db)} dB unequalized)</span>
-      &nbsp;|&nbsp; OMA<sub>${r.family}</sub> ${q(r.oma)}
-      &nbsp;|&nbsp; ${taps}
-      &nbsp;|&nbsp; levels ${r.levels.map((x) => x === null ? "—" : q(x)).join(" / ")}
-      <span class="tq-dim">(${r.standard ? `${r.standard} reference, ` : ""}SER ${r.ser_target}; ${secs} s)</span>${notes}`;
+    const taps = (xs) => xs.map((c) => c.toFixed(3)).join(", ");
+    const eq = r.taps.length || r.dfe_b.length;
+    out.innerHTML = `<div class="stats">${statHtml("TDECQ", `${f(r.tdecq_db)} dB`)}
+      ${statHtml("Unequalized", `${f(r.tdecq_raw_db)} dB`)}</div>
+      ${kv([[oma, q(r.oma)], ["Levels", r.levels.map((x) => (x === null ? "—" : q(x))).join(" / ")],
+        r.taps.length && [`FFE, ${r.method}`, taps(r.taps)], r.dfe_b.length && ["DFE b", taps(r.dfe_b)],
+        eq ? ["C<sub>eq</sub>", f(r.ceq, 3)] : ["Equalizer", "none"],
+        r.rms_after != null && ["Rms error", `${q(r.rms_before)} to ${q(r.rms_after)}`],
+        r.evals && ["Evaluations", r.evals],
+        ["Reference", `${r.standard ? `${r.standard}, ` : ""}SER ${r.ser_target}`]])}
+      ${notes}<div class="tq-dim">Took ${secs} s</div>`;
   }
   const rxTxt = cfg.rx_bw === "off" ? "no ref Rx" : `BT${cfg.rx_order} ref Rx at ${cfg.rx_bw}×baud`;
   const eqTxt = r.format === "NRZ" ? "no equalizer"
@@ -3347,7 +3519,7 @@ async function measureEye() {
       .filter(Boolean).join(" + ") || "no equalizer";
   eyeScored = { result: lastResult, trace: sel,
                 t: r.scored.t, values: r.scored.values,
-                caption: `stateye: ${rxTxt} + ${eqTxt} — ` + (r.format === "NRZ"
+                caption: `Scored: ${rxTxt}, ${eqTxt}. ` + (r.format === "NRZ"
                   ? `TDEC ${f(r.tdec_db)} dB` : `TDECQ ${f(r.tdecq_db)} dB`) };
   renderEye();
 }
@@ -3355,18 +3527,15 @@ $("tq-run").addEventListener("click", measureEye);
 
 function renderEye() {
   const hint = $("eye-hint"), canvas = $("eye-canvas"),
-        ctrls = $("eye-controls"), sel = $("eye-trace"),
+        sel = $("eye-trace"),
         swSel = $("eye-sweep"), swWrap = $("eye-sweep-wrap");
   const names = eyeTraceOptions();
   const usable = names.length > 0;
   hint.hidden = usable;
-  canvas.style.display = usable ? "" : "none";
-  ctrls.style.display = usable ? "" : "none";
-  $("eye-tdecq").style.display = usable ? "" : "none";
+  $("tab-eye").classList.toggle("none", !usable);
   syncTdecqControls();   // NRZ/PAM4 follows the loaded pattern source
   if (!usable) {
-    hint.textContent = "Run a transient analysis with at least one visible "
-      + "probe, then fold it into an eye here.";
+    hint.textContent = "Run a transient with at least one visible probe to fold it into an eye.";
     return;
   }
   if (!eyeInit) {
@@ -3421,31 +3590,23 @@ function renderEye() {
   $("eye-pair").classList.toggle("paired", paired);
   $("eye-panel-eq").hidden = !paired;
   $("eye-cap-sim").hidden = !paired;
-  drawEye(canvas, shown, t, perSweep, $("eye-metrics"), paired ? 620 : 900);
+  drawEye(canvas, shown, t, perSweep, $("eye-metrics"));
   if (paired) {
     $("eye-cap-eq").textContent = sc.caption;
     drawEye($("eye-canvas-eq"),
             [{ ...shown[0], name: `${sel.value} (stateye)`, values: sc.values }],
-            sc.t, false, $("eye-metrics-eq"), 620);
+            sc.t, false, $("eye-metrics-eq"));
   }
 }
 
 // Fold `shown` records (sharing time axis `t`) at the Eye tab's UI and draw a
 // density eye into `canvas`; the level / height / width metrics go to
 // `metricsEl`. `perSweep` tints each record with its sweep colour.
-function drawEye(canvas, shown, t, perSweep, metricsEl, width) {
-  if (canvas.width !== width) canvas.width = width;
-  // as tall as the dock leaves below the controls (150-420 px), so the eye
-  // is not cut off at the default dock height
-  const body = $("results-body").getBoundingClientRect();
-  const top = canvas.getBoundingClientRect().top;
-  // the room is in CSS pixels; when CSS stretches the canvas (the paired
-  // view's width: 100%), its pixel height scales with the same factor
-  const scale = canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1;
-  const fit = body.height > 0 && top > 0
-    ? Math.floor((body.bottom - top - 14) * scale) : 420;
-  const height = Math.max(150, Math.min(420, fit));
-  if (canvas.height !== height) canvas.height = height;
+function drawEye(canvas, shown, t, perSweep, metricsEl) {
+  const say = (msg) => {
+    canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    metricsEl.innerHTML = `<div class="note wide">${msg}</div>`;
+  };
   const swSel = $("eye-sweep");
   const isSweep = perSweep || (!$("eye-sweep-wrap").hidden);
   const tr = shown[0];
@@ -3462,7 +3623,7 @@ function drawEye(canvas, shown, t, perSweep, metricsEl, width) {
   const osr = 64, dt = ui / osr;
   const n = Math.floor((tEnd - tSkip) / dt);
   if (n < 4 * osr) {
-    metricsEl.textContent = "record too short for this UI";
+    say("The record is too short for this unit interval.");
     return;
   }
   const records = shown.map((q) => {
@@ -3481,50 +3642,39 @@ function drawEye(canvas, shown, t, perSweep, metricsEl, width) {
   for (const ys of records) {
     for (const y of ys) { if (y < lo) lo = y; if (y > hi) hi = y; }
   }
-  if (!(hi > lo)) { metricsEl.textContent = "flat trace"; return; }
+  if (!(hi > lo)) { say("This trace is flat."); return; }
   const pad = 0.08 * (hi - lo);
   lo -= pad; hi += pad;
 
-  // density render: overlay 2-UI segments with low alpha, inside a plot area
-  // that leaves margins for the x-axis (time in UI) and y-axis (amplitude)
-  const W = canvas.width, H = canvas.height;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#121218";
-  ctx.fillRect(0, 0, W, H);
-  const mL = 64, mR = 14, mT = 12, mB = 34;   // axis margins
-  const plotX = mL, plotY = mT;
-  const plotW = W - mL - mR, plotH = H - mT - mB;
+  // the plot area leaves margins for the time axis [UI] and the amplitude axis
+  const { ctx, W, H, dpr } = crispCanvas(canvas);
+  const plotX = 52, plotY = 6;
+  const plotW = W - plotX - 10, plotH = H - plotY - 34;
   const span = 2 * osr;                       // 2 UI across the plot area
   const px = (k) => plotX + (k / span) * plotW;
   const py = (y) => plotY + plotH - ((y - lo) / (hi - lo)) * plotH;
-  const alpha = Math.max(0.03, 0.10 / Math.sqrt(records.length));
   // the fold starts at the skip time, not at a symbol boundary: centre the
   // drawing (and the metrics) on the eye's most open phase
   const phase0 = eyeDecisionPhase(records, n, osr, nlv);
   const shift = (osr / 2 - phase0 + osr) % osr;
-  // overlaying several swept values: tint each eye with its plot colour so the
-  // families stay distinguishable; otherwise use the flat per-domain hue.
-  const domHue = tr.domain === "optical"
-    ? "rgb(255,183,77)" : "rgb(110,203,245)";
+  const ink = cssVar("--ink"), ink3 = cssVar("--ink-3"), rule = cssVar("--line-strong");
+  // Persistence, as on a sampling scope: count how often the trace crosses
+  // each pixel of one UI and light it accordingly. Swept eyes keep their own
+  // plot colour; otherwise the hue is the domain's.
+  const domHue = cssVar(tr.domain === "optical" ? "--optical" : "--electrical");
+  ctx.save();
+  ctx.globalCompositeOperation = isLight() ? "multiply" : "lighter";
+  for (const [recs, hue] of perSweep ? records.map((ys, i) => [[ys], traceStroke(shown[i])]) : [[records, domHue]]) {
+    const img = eyeDensity(recs, n, osr, shift, Math.max(8, Math.round(plotW * dpr / 2)),
+                           Math.max(8, Math.round(plotH * dpr)), lo, hi, hue, 1.3 * dpr);
+    for (const rep of [0, 1]) ctx.drawImage(img, plotX + rep * plotW / 2, plotY, plotW / 2, plotH);
+  }
+  ctx.restore();
+  // UI boundaries
+  ctx.strokeStyle = rule;
   ctx.lineWidth = 1;
-  ctx.globalAlpha = alpha;
-  records.forEach((ys, ri) => {
-    ctx.strokeStyle = perSweep ? traceStroke(shown[ri]) : domHue;
-    for (let i = 0; i + 1 < n; i++) {
-      const k = (i + shift) % osr;            // phase within one UI
-      for (const rep of [0, osr]) {           // draw into both UI windows
-        ctx.beginPath();
-        ctx.moveTo(px(k + rep), py(ys[i]));
-        ctx.lineTo(px(k + rep + 1), py(ys[i + 1]));
-        ctx.stroke();
-      }
-    }
-  });
-  ctx.globalAlpha = 1;
-  // UI gridlines + centre markers
-  ctx.strokeStyle = "rgba(255,255,255,0.18)";
-  ctx.setLineDash([4, 5]);
-  for (const k of [0, osr, 2 * osr]) {
+  ctx.setLineDash([3, 4]);
+  for (const k of [osr / 2, osr, 3 * osr / 2]) {
     ctx.beginPath();
     ctx.moveTo(px(k), plotY); ctx.lineTo(px(k), plotY + plotH); ctx.stroke();
   }
@@ -3578,77 +3728,105 @@ function drawEye(canvas, shown, t, perSweep, metricsEl, width) {
   const widthUI = Math.min(best, osr) / osr;
 
   const unit = tr.unit || "";
-  // note whether these metrics pool several swept eyes or describe just one
-  const swNote = isSweep
-    ? (perSweep ? `${records.length} eyes overlaid  |  ` : `${swSel.value}  |  `)
-    : "";
-  metricsEl.textContent = swNote +
-    `levels: ${km.levels.map((x) => fmtQty(x, unit)).join(" / ")}` +
-    `  |  eye height: ${eyes.map((h) => fmtQty(h, unit)).join(" / ")}` +
-    `  |  width: ${(widthUI * 100).toFixed(0)}% UI` +
-    `  |  ${centre.length} samples`;
+  // say whether these metrics pool several swept eyes or describe just one
+  const swNote = !isSweep ? "" : perSweep ? `${records.length} eyes overlaid` : swSel.value;
+  const q = (x) => escapeHtml(fmtQty(x, unit));
+  metricsEl.innerHTML =
+    statHtml("Eye height", q(Math.min(...eyes)), eyes.length > 1 ? eyes.map(q).join(" / ") : "")
+    + statHtml("Eye width", `${(widthUI * 100).toFixed(0)}% UI`, `${centre.length} samples`)
+    + statHtml("Levels", km.levels.map(q).join(" / "), escapeHtml(swNote), "wide long");
 
-  // draw level lines
-  ctx.strokeStyle = "rgba(120,255,160,0.35)";
-  ctx.setLineDash([2, 6]);
+  // decided levels
+  ctx.strokeStyle = ink3;
+  ctx.setLineDash([1, 5]);
   for (const l of km.levels) {
     ctx.beginPath();
     ctx.moveTo(plotX, py(l)); ctx.lineTo(plotX + plotW, py(l)); ctx.stroke();
   }
   ctx.setLineDash([]);
+  ctx.strokeStyle = rule;
+  ctx.strokeRect(plotX + 0.5, plotY + 0.5, plotW - 1, plotH - 1);
 
-  // axes: frame, ticks and labels around the plot area
-  ctx.save();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = "rgba(255,255,255,0.35)";
-  ctx.strokeRect(plotX + 0.5, plotY + 0.5, plotW, plotH);
-  ctx.font = '11px "SF Mono", ui-monospace, monospace';
-
-  // y-axis: amplitude ticks (fmtSI-formatted), evenly spaced across the range
-  ctx.fillStyle = "rgba(255,255,255,0.75)";
+  // amplitude ticks on round values, time ticks every half UI
+  ctx.font = PLOT_FONT;
+  ctx.fillStyle = ink3;
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
-  const yTicks = 5;
-  for (let i = 0; i <= yTicks; i++) {
-    const val = lo + (hi - lo) * i / yTicks;
-    const yp = py(val);
-    ctx.beginPath();
-    ctx.moveTo(plotX - 4, yp); ctx.lineTo(plotX, yp); ctx.stroke();
-    ctx.fillText(fmtSI(val), plotX - 7, yp);
+  const raw = (hi - lo) / Math.max(2, plotH / 48), mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].find((m) => m * mag >= raw) * mag;
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    const val = Math.abs(v) < step / 1e6 ? 0 : v;
+    ctx.fillRect(plotX - 4, py(val), 4, 1);
+    ctx.fillText(fmtSI(val), plotX - 8, py(val));
   }
-
-  // x-axis: time in unit intervals, 0 .. 2 UI
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  for (let i = 0; i <= 4; i++) {
-    const ui2 = i / 2;                          // 0, 0.5, 1, 1.5, 2
-    const xp = px(ui2 * osr);
-    ctx.beginPath();
-    ctx.moveTo(xp, plotY + plotH); ctx.lineTo(xp, plotY + plotH + 4); ctx.stroke();
-    ctx.fillText(ui2.toFixed(1), xp, plotY + plotH + 7);
-  }
+  for (let i = 0; i <= 4; i++) ctx.fillText((i / 2).toFixed(1), px(i / 2 * osr), plotY + plotH + 5);
+  ctx.fillText("time [UI]", plotX + plotW / 2, plotY + plotH + 19);
+  ctx.textAlign = "left";
+  ctx.fillStyle = ink;
+  if (unit) ctx.fillText(prettyUnit(unit), plotX + 7, plotY + 6);
+}
 
-  // axis titles
-  ctx.fillStyle = "rgba(255,255,255,0.55)";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "bottom";
-  ctx.fillText("time [UI]", plotX + plotW / 2, H - 1);
-  ctx.translate(12, plotY + plotH / 2);
-  ctx.rotate(-Math.PI / 2);
-  ctx.textBaseline = "top";
-  ctx.fillText(unit ? `amplitude [${unit}]` : "amplitude", 0, 0);
-  ctx.restore();
+// size a canvas's pixels to its laid-out box, in device pixels
+function crispCanvas(canvas, w = canvas.clientWidth, h = canvas.clientHeight) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(w, 160), H = Math.max(h, 120);
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  return { ctx, W, H, dpr };
+}
+
+// One UI of a folded eye as a hit-count image: `cols` x `rows` pixels, brighter
+// where the records pass more often (log scale, so rare edges stay visible).
+function eyeDensity(records, n, osr, shift, cols, rows, lo, hi, hue, thick) {
+  const hits = new Float32Array(cols * rows);
+  const row = (y) => (rows - 1) * (1 - (y - lo) / (hi - lo));
+  const dx = cols / osr;
+  for (const ys of records) {
+    for (let i = 0; i + 1 < n; i++) {
+      const xa = ((i + shift) % osr) * dx;
+      const ra = row(ys[i]), rb = row(ys[i + 1]);
+      const slope = (rb - ra) / dx, reach = Math.max(thick, Math.abs(slope)) / 2;
+      for (let c = Math.ceil(xa); c < xa + dx && c < cols; c++) {
+        const mid = ra + slope * (c - xa);
+        const top = mid - reach, bot = mid + reach;
+        const w = 1 / (2 * reach);           // a steep edge spreads its hit
+        for (let r = Math.max(0, Math.floor(top)); r <= bot && r < rows; r++)
+          hits[r * cols + c] += w * (Math.min(r + 1, bot) - Math.max(r, top));
+      }
+    }
+  }
+  let max = 0;
+  for (const v of hits) if (v > max) max = v;
+  const cv = document.createElement("canvas");
+  cv.width = cols; cv.height = rows;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = hue;                      // let the canvas parse any CSS colour
+  const base = [1, 3, 5].map((k) => parseInt(ctx.fillStyle.slice(k, k + 2), 16));
+  const end = isLight() ? base.map((v) => v * 0.35) : base.map((v) => v + (255 - v) * 0.85);
+  const img = ctx.createImageData(cols, rows), px = img.data;
+  const norm = 1 / Math.log1p(60);
+  for (let i = 0; i < hits.length; i++) {
+    if (!hits[i]) continue;
+    const u = Math.log1p(60 * hits[i] / max) * norm;
+    const m = Math.max(0, (u - 0.55) / 0.45);
+    for (let k = 0; k < 3; k++) px[4 * i + k] = base[k] + (end[k] - base[k]) * m;
+    px[4 * i + 3] = 255 * Math.min(1, 0.08 + 1.5 * u);
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
 }
 
 // ---------------------------------------------------------------------------
 // coherent link report: constellation scatter + EVM / per-cluster EVM / BER
 // ---------------------------------------------------------------------------
 function drawConstellation(canvas, coh) {
-  const W = canvas.width, H = canvas.height;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#121218";
-  ctx.fillRect(0, 0, W, H);
-  const m = 30, plotX = m, plotY = m, plotW = W - 2 * m, plotH = H - 2 * m;
+  const { ctx, W, H } = crispCanvas(canvas);
+  const m = 12, plotX = m, plotY = m, plotW = W - 2 * m, plotH = H - 2 * m;
   // symmetric range from the reference constellation (with headroom)
   let lim = 0;
   for (let i = 0; i < coh.const_re.length; i++)
@@ -3658,15 +3836,14 @@ function drawConstellation(canvas, coh) {
   const px = (x) => plotX + (x + lim) / (2 * lim) * plotW;
   const py = (y) => plotY + plotH - (y + lim) / (2 * lim) * plotH;
   // axes
-  ctx.strokeStyle = "#33334a"; ctx.lineWidth = 1;
+  ctx.strokeStyle = cssVar("--line-strong"); ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(px(-lim), py(0)); ctx.lineTo(px(lim), py(0));
   ctx.moveTo(px(0), py(-lim)); ctx.lineTo(px(0), py(lim));
   ctx.stroke();
   // received cloud
   const n = coh.rx_re.length;
-  ctx.fillStyle = coh.counted.ber > 1e-2
-    ? "rgba(240,143,176,0.5)" : "rgba(110,203,245,0.45)";
+  ctx.fillStyle = cssVar(coh.counted.ber > 1e-2 ? "--err" : "--electrical");
   const alpha = Math.max(0.15, Math.min(0.6, 400 / Math.max(n, 1)));
   ctx.globalAlpha = alpha;
   for (let i = 0; i < n; i++) {
@@ -3676,7 +3853,7 @@ function drawConstellation(canvas, coh) {
   }
   ctx.globalAlpha = 1;
   // reference points
-  ctx.fillStyle = "#ffb74d";
+  ctx.fillStyle = cssVar("--ink");
   for (let i = 0; i < coh.const_re.length; i++) {
     ctx.beginPath();
     ctx.arc(px(coh.const_re[i]), py(coh.const_im[i]), 3, 0, 2 * Math.PI);
@@ -3686,9 +3863,6 @@ function drawConstellation(canvas, coh) {
 
 function renderCoherent(holder, coh) {
   const c = coh.counted;
-  const berTxt = c.bit_errors === 0
-    ? `0 / ${c.bits} bits (< ${(1 / Math.max(c.bits, 1)).toExponential(1)})`
-    : `${c.bit_errors} / ${c.bits} bits = ${c.ber.toExponential(2)}`;
   const cfo = Math.abs(coh.freq_offset_hz) > 1
     ? `${fmtSI(coh.freq_offset_hz)}Hz` : "—";
   // per-cluster EVM (16/64-QAM): compact worst/mean summary
@@ -3700,29 +3874,35 @@ function renderCoherent(holder, coh) {
     : "—";
   holder.insertAdjacentHTML("beforeend", `
     <div class="link-grid">
-      <table id="link-table">
-        <tr><th>modulation</th><td>${coh.name} (vs ${coh.pattern},
-          UI ${fmtSI(coh.ui)}s)</td></tr>
-        <tr><th>EVM (rms)</th><td><b>${coh.evm_pct.toFixed(2)}%</b>
-          (${coh.evm_db.toFixed(1)} dB, SNR ${coh.snr_db.toFixed(1)} dB)</td></tr>
-        <tr><th>per-cluster EVM</th><td>${clTxt}</td></tr>
-        <tr><th>counted BER</th><td>${berTxt}</td></tr>
-        <tr><th>counted SER</th><td>${c.sym_errors} / ${c.symbols} symbols</td></tr>
-        <tr><th>EVM-fit BER</th><td>${coh.ber_evm.toExponential(2)}</td></tr>
-        <tr><th>DSP</th><td>eq: ${coh.eq}, CPR: ${coh.cpr}, CFO ${cfo},
-          lag ${coh.lag}</td></tr>
+      <div class="stats">${statHtml("EVM", `${coh.evm_pct.toFixed(2)}%`, `${coh.evm_db.toFixed(1)} dB rms`)}
+        ${statHtml("SNR", `${coh.snr_db.toFixed(1)} dB`)}${berStat(c)}
+        ${statHtml("BER from EVM", sciHtml(coh.ber_evm))}</div>
+      <table class="kv">
+        <tr><th>Modulation</th><td>${coh.name}, ${coh.pattern}, UI ${fmtQty(coh.ui, "s")}</td></tr>
+        <tr><th>EVM per cluster</th><td>${clTxt}</td></tr>
+        <tr><th>Symbol errors</th><td>${c.sym_errors} of ${c.symbols}</td></tr>
+        <tr><th>Equalizer</th><td>${coh.eq}</td></tr>
+        <tr><th>Carrier recovery</th><td>${coh.cpr}, frequency offset ${cfo}, lag ${coh.lag}</td></tr>
       </table>
-      <div id="link-plot" style="display:flex;align-items:center;
-        justify-content:center"></div>
+      <div id="link-plot"><canvas></canvas></div>
     </div>`);
-  const box = holder.querySelector("#link-plot");
-  const side = Math.max(220, Math.min(box.clientWidth || 360,
-    $("results").clientHeight - 40));
-  const canvas = document.createElement("canvas");
-  canvas.width = side; canvas.height = side;
-  canvas.style.maxWidth = "100%";
-  box.appendChild(canvas);
+  const box = holder.querySelector("#link-plot"), canvas = box.firstElementChild;
+  const side = Math.max(220, Math.min(box.clientWidth, $("results-body").clientHeight - 120));
+  canvas.style.width = canvas.style.height = `${side}px`;
   drawConstellation(canvas, coh);
+}
+
+// 2.4e-12 as 2.4 x 10^-12
+function sciHtml(x) {
+  if (x === null || x === undefined || !isFinite(x)) return "—";
+  if (x === 0) return "0";
+  const [m, e] = Number(x).toExponential(1).split("e");
+  return `${m}&times;10<sup style="font-size:.65em">${+e}</sup>`;
+}
+// counted bit errors; with none seen, the bound the record length supports
+function berStat(c) {
+  return statHtml("BER", c.bit_errors === 0 ? `&lt; ${sciHtml(1 / Math.max(c.bits, 1))}` : sciHtml(c.ber),
+    `${c.bit_errors} errors in ${c.bits} bits`);
 }
 
 // link report tab: BER/Q metrics + bathtub (transient) or pulse/COM (pulse)
@@ -3739,19 +3919,19 @@ function renderLink() {
     const div = document.createElement("div");
     div.className = "link-grid";
     div.innerHTML = `
-      <table id="link-table">
-        <tr><th>objective</th><td colspan="2">${opt.objective}
-          (${opt.maximize ? "maximized" : "minimized"})</td></tr>
-        <tr><th>best value</th><td colspan="2"><b>${fmtSI(opt.best_obj)}</b>
+      <table class="kv">
+        <tr><th>Objective</th><td colspan="2">${opt.objective},
+          ${opt.maximize ? "maximized" : "minimized"}</td></tr>
+        <tr><th>Best value</th><td colspan="2"><b>${fmtSI(opt.best_obj)}</b>
           after ${opt.evals} ${opt.corners
             ? `points &times; ${opt.evals_per_point} corners` : "runs"}</td></tr>
         ${opt.corners ? `<tr><th>${opt.aggregate} of</th><td colspan="2">${
           Object.entries(opt.corners).map(([c, v]) =>
             `${c === opt.plotted_corner ? `<b>${c}</b>` : c} ${fmtSI(v)}`).join(" &middot; ")}
           <span class="link-hint">(plots: ${opt.plotted_corner})</span></td></tr>` : ""}
-        <tr><th></th><td><b>optimum</b></td><td><b>d(obj)/d(param)</b></td></tr>
+        <tr><th></th><td class="dim">Optimum</td><td class="dim">Sensitivity</td></tr>
         ${rows}
-        <tr><td colspan="3"><button id="btn-opt-apply">Apply to schematic</button></td></tr>
+        <tr><td colspan="3"><button id="btn-opt-apply" class="btn primary">Apply to schematic</button></td></tr>
       </table>`;
     holder.appendChild(div);
     div.querySelector("#btn-opt-apply").addEventListener("click", () => {
@@ -3762,7 +3942,7 @@ function renderLink() {
         }
       });
       renderInspector();
-      alert("optimum applied to the schematic");
+      toast("Applied the optimum to the schematic", { action: undo, label: "Undo" });
     });
     // fall through: also show link/pulse cards from the final run, if any
   }
@@ -3772,13 +3952,10 @@ function renderLink() {
   const rep = lastResult?.link, pul = lastResult?.pulse;
   if ((opt || lastResult?.ami) && !rep && !pul) return;
   if (!rep && !pul) {
-    holder.innerHTML = `<div class="insp-empty" style="padding:16px">
-      No link report. Transient: pick a received probe in the
-      &ldquo;BER vs&rdquo; select above (needs a PRBS source), then Run.
-      Drop Rx&nbsp;FFE / Rx&nbsp;DFE blocks on the receive path to equalize.
-      Coherent link: build a QAM source &rarr; IQ&nbsp;modulator &rarr;
-      coherent&nbsp;receiver and set the coherent report&rsquo;s I/Q probes.
-      Or run the Pulse&nbsp;/&nbsp;COM analysis.</div>`;
+    holder.innerHTML = `<div class="empty">No link report for this run. Set &ldquo;BER at probe&rdquo; under
+      Measure (the circuit needs a PRBS source), then run a transient. Rx&nbsp;FFE and Rx&nbsp;DFE blocks
+      on the receive path equalize it. A QAM source, IQ&nbsp;modulator and coherent&nbsp;receiver with both
+      rails probed give a constellation; the Pulse analysis gives an ISI-limited figure of merit.</div>`;
     return;
   }
   const fmtTaps = (taps) => taps.map((v) => v.toFixed(3)).join(", ") || "—";
@@ -3788,27 +3965,26 @@ function renderLink() {
       ? ` <span class="link-hint">(LMS, rate ${rep.adapt_rate})</span>`
       : (rep.ffe_taps.length > 1 || rep.dfe_taps.length
         ? ' <span class="link-hint">(least-squares)</span>' : "");
-    const berTxt = c.bit_errors === 0
-      ? `0 / ${c.bits} bits (< ${(1 / c.bits).toExponential(1)})`
-      : `${c.bit_errors} / ${c.bits} bits = ${c.ber.toExponential(2)}`;
     holder.insertAdjacentHTML("beforeend", `
       <div class="link-grid">
-        <table id="link-table">
-          <tr><th>received probe</th><td>${rep.probe} (vs ${rep.pattern},
-            ${rep.nlv === 4 ? "PAM4" : "NRZ"}, UI ${fmtSI(rep.ui)}s)</td></tr>
-          <tr><th>sampling phase</th><td>${(rep.sampling_phase_ui * 100).toFixed(0)}%
+        <div class="stats">${berStat(c)}
+          ${q.ok ? statHtml("BER from Q fit", sciHtml(q.ber_est))
+            + statHtml(q.q.length > 1 ? "Q, worst eye" : "Q", Math.min(...q.q).toFixed(2),
+                       q.q.length > 1 ? q.q.map((x) => x.toFixed(2)).join(" / ") : "") : ""}
+          ${rep.tdecq ? statHtml("TDECQ", `${rep.tdecq.tdecq_db.toFixed(2)} dB`, rep.tdecq.tdecq_raw_db == null
+            ? "eye closed unequalized" : `${rep.tdecq.tdecq_raw_db.toFixed(2)} dB unequalized`) : ""}</div>
+        <table class="kv">
+          <tr><th>Received at</th><td>${rep.probe}, ${rep.pattern}
+            ${rep.nlv === 4 ? "PAM4" : "NRZ"}, UI ${fmtQty(rep.ui, "s")}</td></tr>
+          <tr><th>Sampling phase</th><td>${(rep.sampling_phase_ui * 100).toFixed(0)}%
             UI, lag ${rep.lag_ui} UI, corr ${rep.corr.toFixed(3)}</td></tr>
-          <tr><th>counted BER</th><td>${berTxt}</td></tr>
-          <tr><th>counted SER</th><td>${c.sym_errors} / ${c.symbols} symbols</td></tr>
+          <tr><th>Symbol errors</th><td>${c.sym_errors} of ${c.symbols}</td></tr>
           ${q.ok ? `
-          <tr><th>Q (per eye)</th><td>${q.q.map((x) => x.toFixed(2)).join(" / ")}</td></tr>
-          <tr><th>Q-fit BER</th><td>${q.ber_est.toExponential(2)}</td></tr>
-          <tr><th>levels</th><td>${q.levels.map((x) => fmtQty(x, rep.unit || "")).join(" / ")}</td></tr>`
+          <tr><th>Levels</th><td>${q.levels.map((x) => fmtQty(x, rep.unit || "")).join(" / ")}</td></tr>`
           : `<tr><th>Q fit</th><td>${q.reason || "failed"}</td></tr>`}
           ${rep.tdecq ? `
-          <tr><th>TDECQ</th><td><b>${rep.tdecq.tdecq_db.toFixed(2)} dB</b>
-            <span class="link-hint">(${rep.tdecq.tdecq_raw_db == null ? "unequalized eye closed" : `${rep.tdecq.tdecq_raw_db.toFixed(2)} dB unequalized`}${
-              rep.tdecq.family === "outer" ? "" : "; crossing-point OMA — set the PRBS sequence to prbs+oma, or run a full PRBS-13Q, for OMA_outer"})</span></td></tr>
+${rep.tdecq.family === "outer" ? "" : `<tr><th>OMA</th><td>Crossing point
+            <span class="link-hint">(set the PRBS sequence to prbs+oma, or run a full PRBS-13Q, for OMA_outer)</span></td></tr>`}
           <tr><th>TDECQ ref. EQ</th><td>${fmtTaps(rep.tdecq.ffe_taps)}${
               (rep.tdecq.dfe_b || []).length ? ` + DFE b ${fmtTaps(rep.tdecq.dfe_b)}` : ""}
             <span class="link-hint">(${rep.tdecq.standard ? `${rep.tdecq.standard}; ` : ""}C<sub>eq</sub> ${rep.tdecq.ceq.toFixed(3)};
@@ -3821,19 +3997,15 @@ function renderLink() {
     const tub = rep.bathtub;
     if (tub && tub.phase_ui.length > 4) {
       const opts = {
-        width: 460, height: Math.max(170, $("results").clientHeight - 170),
+        width: Math.max(280, holder.querySelector("#link-plot").clientWidth),
+        height: Math.max(200, $("results-body").clientHeight - 130),
         scales: { x: { time: false } },
         axes: [
-          { stroke: "#8a8aa3", grid: { stroke: "#33334a", width: 1 },
-            ticks: { stroke: "#33334a" }, label: "sampling phase [UI]",
-            labelFont: "11px sans-serif", labelSize: 18, font: "11px sans-serif" },
-          { stroke: "#8a8aa3", grid: { stroke: "#33334a", width: 1 },
-            ticks: { stroke: "#33334a" }, label: "log10(BER)", size: 46,
-            labelFont: "11px sans-serif", labelSize: 18, font: "11px sans-serif" },
+          plotAxis("sampling phase [UI]"), plotAxis("log10(BER)", { size: 46 }),
         ],
         series: [
           { label: "phase" },
-          { label: "bathtub", stroke: "#f08fb0", width: 1.6,
+          { label: "bathtub", stroke: cssVar("--ink"), width: 1.6,
             value: (u, v) => v == null ? "" : v.toFixed(2) },
         ],
         cursor: { drag: { x: true, y: false } },
@@ -3846,13 +4018,13 @@ function renderLink() {
   // pulse / COM report
   holder.insertAdjacentHTML("beforeend", `
     <div class="link-grid">
-      <table id="link-table">
-        <tr><th>probe</th><td>${pul.probe} (UI ${fmtSI(pul.ui)}s)</td></tr>
-        <tr><th>raw cursor</th><td>${fmtSI(pul.h_raw_peak)} at symbol
+      <div class="stats">${statHtml("ISI-limited figure of merit", `${pul.fom_db.toFixed(1)} dB`,
+          "half eye over rms residual ISI")}
+        ${statHtml("Residual ISI, rms", sciHtml(pul.sigma_isi))}</div>
+      <table class="kv">
+        <tr><th>Probe</th><td>${pul.probe}, ${pul.levels === 4 ? "PAM4" : "NRZ"}, UI ${fmtQty(pul.ui, "s")}</td></tr>
+        <tr><th>Raw cursor</th><td>${fmtSI(pul.h_raw_peak)} at symbol
           ${pul.cursor}</td></tr>
-        <tr><th>ISI-limited FOM</th><td><b>${pul.fom_db.toFixed(1)} dB</b>
-          (half eye / &sigma;<sub>ISI</sub>, ${pul.levels === 4 ? "PAM4" : "NRZ"})</td></tr>
-        <tr><th>&sigma;_ISI (residual)</th><td>${pul.sigma_isi.toExponential(3)}</td></tr>
         <tr><th>Wiener FFE taps</th><td>${fmtTaps(pul.ffe_taps)}</td></tr>
         <tr><th>DFE taps</th><td>${fmtTaps(pul.dfe_taps)}</td></tr>
       </table>
@@ -3866,21 +4038,17 @@ function renderLink() {
     if (j >= 0 && j < pul.eq_pulse.length) eqAligned[i] = pul.eq_pulse[j];
   }
   const opts = {
-    width: 460, height: Math.max(170, $("results").clientHeight - 170),
+    width: Math.max(280, holder.querySelector("#link-plot").clientWidth),
+        height: Math.max(200, $("results-body").clientHeight - 130),
     scales: { x: { time: false } },
     axes: [
-      { stroke: "#8a8aa3", grid: { stroke: "#33334a", width: 1 },
-        ticks: { stroke: "#33334a" }, label: "symbol", labelSize: 18,
-        labelFont: "11px sans-serif", font: "11px sans-serif" },
-      { stroke: "#8a8aa3", grid: { stroke: "#33334a", width: 1 },
-        ticks: { stroke: "#33334a" }, label: "normalised", size: 46,
-        labelFont: "11px sans-serif", font: "11px sans-serif" },
+      plotAxis("symbol"), plotAxis("normalised", { size: 46 }),
     ],
     series: [
       { label: "k" },
-      { label: "pulse h[k]", stroke: "#6ecbf5", width: 1.6,
+      { label: "pulse h[k]", stroke: cssVar("--electrical"), width: 1.6,
         points: { show: true, size: 5 } },
-      { label: "after EQ", stroke: "#8fd18f", width: 1.6, dash: [5, 4],
+      { label: "after EQ", stroke: cssVar("--ink"), width: 1.6, dash: [5, 4],
         points: { show: true, size: 4 } },
     ],
     cursor: { drag: { x: true, y: false } },
@@ -3929,54 +4097,53 @@ const AMI_COLORS = ["#6ecbf5", "#f0b46e", "#8fd18f", "#f08fb0", "#c39bf0",
   "#e6e67a", "#7ae6d2", "#f07a7a", "#a0a0ff", "#ffa0d0", "#d0ffa0", "#a0d0ff"];
 
 function amiAxes(xlabel, ylabel) {
-  const ax = (label, size) => ({
-    stroke: "#8a8aa3", grid: { stroke: "#33334a", width: 1 },
-    ticks: { stroke: "#33334a" }, label, labelSize: 18, size,
-    labelFont: "11px sans-serif", font: "11px sans-serif" });
-  return [ax(xlabel), ax(ylabel, 46)];
+  return [plotAxis(xlabel), plotAxis(ylabel, { size: 46 })];
 }
 
 function drawBerMap(canvas, map) {
-  // log10(BER) heat map: phase (x) x threshold (y), magma-ish ramp, with
-  // the 1e-6 / 1e-12 contour bands picked out
-  const W = canvas.width, H = canvas.height, m = 34;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#121218"; ctx.fillRect(0, 0, W, H);
+  // log10(BER) over phase (x) and threshold (y): the open eye keeps the panel's
+  // colour, ink builds up with the error rate; outlines at 1e-6 and 1e-12
+  const { ctx, W, H } = crispCanvas(canvas), m = 34;
   const z = map.log10_ber, nv = z.length, np = z[0].length;
   const cw = (W - 2 * m) / np, ch = (H - 2 * m) / nv;
-  const ramp = (t) => {        // t: 0 (BER 1e-16 or less) .. 1 (BER 0.5)
-    const r = Math.round(255 * Math.min(1, 0.05 + 1.2 * t));
-    const g = Math.round(255 * Math.max(0, Math.min(1, 1.3 * t - 0.35)));
-    const b = Math.round(255 * Math.max(0, Math.min(1, 0.45 - 0.4 * t + 0.6 * t * t)));
-    return `rgb(${r},${g},${b})`;
-  };
+  const at = (i, j) => z[i]?.[j] ?? -30;
+  ctx.fillStyle = cssVar("--electrical");
   for (let i = 0; i < nv; i++) {
     for (let j = 0; j < np; j++) {
-      const v = z[i][j] ?? -30;
-      ctx.fillStyle = (Math.abs(v + 12) < 0.35 || Math.abs(v + 6) < 0.25)
-        ? "#ffffff" : ramp(Math.max(0, (v + 16) / (16 + Math.log10(0.5))));
-      ctx.fillRect(m + j * cw, H - m - (i + 1) * ch, cw + 0.6, ch + 0.6);
+      ctx.globalAlpha = 0.45 * Math.min(1, Math.max(0, (at(i, j) + 16) / (16 + Math.log10(0.5)))) ** 1.6;
+      const x = Math.round(m + j * cw), y = Math.round(H - m - (i + 1) * ch);
+      ctx.fillRect(x, y, Math.round(m + (j + 1) * cw) - x, Math.round(H - m - i * ch) - y);
     }
   }
-  ctx.fillStyle = "#8a8aa3"; ctx.font = "11px sans-serif";
+  ctx.globalAlpha = 1; ctx.strokeStyle = cssVar("--ink"); ctx.lineWidth = 1.25;
+  for (const [level, dash] of [[-6, []], [-12, [3, 3]]]) {
+    ctx.setLineDash(dash); ctx.beginPath();
+    for (let i = 0; i < nv; i++) {
+      for (let j = 0; j < np; j++) {
+        const x = m + (j + 1) * cw, y = H - m - (i + 1) * ch, over = at(i, j) > level;
+        if (j + 1 < np && over !== at(i, j + 1) > level) { ctx.moveTo(x, y); ctx.lineTo(x, y + ch); }
+        if (i + 1 < nv && over !== at(i + 1, j) > level) { ctx.moveTo(x - cw, y); ctx.lineTo(x, y); }
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]); ctx.lineWidth = 1; ctx.strokeStyle = cssVar("--line-strong");
+  ctx.strokeRect(m + 0.5, m + 0.5, W - 2 * m - 1, H - 2 * m - 1);
+  ctx.fillStyle = cssVar("--ink-2"); ctx.font = PLOT_FONT;
   const ph = map.phase_ui, vv = map.v;
   ctx.fillText(`${ph[0].toFixed(2)}`, m, H - m + 14);
   ctx.fillText(`${ph[ph.length - 1].toFixed(2)} UI`, W - m - 34, H - m + 14);
-  ctx.fillText(`${(vv[vv.length - 1] * 1e3).toFixed(0)} mV`, 2, m + 4);
-  ctx.fillText(`${(vv[0] * 1e3).toFixed(0)}`, 2, H - m);
-  ctx.fillText("statistical eye (white: 1e-6 / 1e-12)", m, 14);
+  ctx.fillText(`${(vv[vv.length - 1] * 1e3).toFixed(0)} mV`, m + 5, m + 14);
+  ctx.fillText(`${(vv[0] * 1e3).toFixed(0)} mV`, m + 5, H - m - 6);
+  ctx.fillText("Statistical eye: BER 1e-6 solid, 1e-12 dashed", m, 14);
 }
 
-const escHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
-  .replace(/>/g, "&gt;");
+const escHtml = uiEsc;
 
 function renderAmi(holder, ami) {
   const fmtE = (x) => (x === null || x === undefined) ? "\u2014"
     : (x === 0 ? "0" : Number(x).toExponential(2));
   const c = ami.td.counted;
-  const berTxt = c.bit_errors === 0
-    ? `0 / ${c.bits} bits (&lt; ${(1 / Math.max(c.bits, 1)).toExponential(1)})`
-    : `${c.bit_errors} / ${c.bits} bits = ${fmtE(c.ber)}`;
   const eyes = ami.stat.eyes.map((e, i) =>
     `${ami.stat.eyes.length > 1 ? `eye ${i}: ` : ""}${(e["height_v@1e-06"] * 1e3).toFixed(1)} mV
      &times; ${e["width_ui@1e-06"].toFixed(3)} UI @1e-6,
@@ -4007,13 +4174,15 @@ function renderAmi(holder, ami) {
   }).join("");
   const div = document.createElement("div");
   div.className = "link-grid";
-  div.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:560px">
-    <table id="link-table" style="max-width:560px">
+  div.innerHTML = `<div class="stats">${berStat(c)}
+      ${statHtml("Statistical BER", sciHtml(ami.stat.ber), `${sciHtml(ami.stat.ber_lti)} as pure LTI`)}
+      ${statHtml("BER from Q fit", sciHtml(ami.td.qfit_ber))}</div>
+    <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+    <table class="kv">
       <tr><th>IBIS-AMI Rx</th><td><b>${escHtml(ami.model)}</b> (${ami.where}) on
         ${ami.probe}, ${ami.modulation}, UI ${fmtSI(ami.ui)}s</td></tr>
-      <tr><th>counted BER</th><td><b>${berTxt}</b>
-        <span class="link-hint">(GetWave + its recovered clock, after
-        ${ami.td.skip} ignored UI; Q-fit ${fmtE(ami.td.qfit_ber)})</span></td></tr>
+      <tr><th>Counted BER</th><td>GetWave with its recovered clock,
+        after ${ami.td.skip} ignored UI</td></tr>
       <tr><th>statistical BER</th><td>${fmtE(ami.stat.ber)}
         <span class="link-hint">(Init on the channel estimated from the probe;
         noise ${fmtSI(ami.noise_at_slicer)}V incl. ${fmtSI(ami.distortion_at_slicer)}V
@@ -4035,12 +4204,12 @@ function renderAmi(holder, ami) {
       <tr class="hdr"><td>quantity</td><td>Init</td><td>end</td></tr>
       ${adaptRows}
     </table></div>
-    <div id="ami-plots" style="display:flex;gap:12px;flex-wrap:wrap;flex:1;min-width:340px"></div>`;
+    <div id="ami-plots"></div>`;
   holder.appendChild(div);
   const box = div.querySelector("#ami-plots");
   const ph = Math.max(180, Math.min(260, $("results").clientHeight - 60));
   const canvas = document.createElement("canvas");
-  canvas.width = 300; canvas.height = ph;
+  canvas.style.cssText = `width:300px;height:${ph}px`;
   box.appendChild(canvas);
   drawBerMap(canvas, ami.stat.map);
 
@@ -4052,11 +4221,11 @@ function renderAmi(holder, ami) {
   const tubData = [xs];
   ami.stat.bathtubs.forEach((tb, i) => {
     tubSeries.push({ label: ami.stat.bathtubs.length > 1 ? `stat eye ${i}` : "statistical",
-      stroke: AMI_COLORS[i], width: 1.5, spanGaps: true });
+      stroke: traceInk(AMI_COLORS[i]), width: 1.5, spanGaps: true });
     tubData.push(on(tb.phase_ui, tb.log10_ber));
   });
-  tubSeries.push({ label: "time domain", stroke: "#ffffff", width: 0,
-    points: { show: true, size: 4, fill: "#ffffff" } });
+  tubSeries.push({ label: "time domain", stroke: cssVar("--ink"), width: 0,
+    points: { show: true, size: 4, fill: cssVar("--ink") } });
   tubData.push(on(ami.td.bathtub.phase_ui, ami.td.bathtub.log10_ber));
   const tub = document.createElement("div");
   box.appendChild(tub);
@@ -4080,7 +4249,7 @@ function renderAmi(holder, ami) {
     plots.push(new uPlot({ width: 420, height: ph, scales: { x: { time: false } },
       axes: amiAxes("time [UI]", "adaptation"),
       series: [{ label: "UI" }, ...keys.map((k, i) => ({
-        label: k, stroke: AMI_COLORS[i % AMI_COLORS.length], width: 1.2,
+        label: k, stroke: traceInk(AMI_COLORS[i % AMI_COLORS.length]), width: 1.2,
         show: !/ppm|agc_gain|symbols/.test(k) }))] },
     [t, ...keys.map((k) => ami.td.series[k])], ad));
   }
@@ -4126,11 +4295,12 @@ function kmeans1d(xs, k) {
 }
 document.querySelectorAll(".rtab").forEach((b) =>
   b.addEventListener("click", () => setResultsTab(b.dataset.tab)));
-$("btn-results-toggle").addEventListener("click", () => {
-  $("results").classList.toggle("collapsed");
-  $("btn-results-toggle").innerHTML =
-    $("results").classList.contains("collapsed") ? "&#9650;" : "&#9660;";
+$("btn-results-close").addEventListener("click", hideResults);
+$("btn-results-max").addEventListener("click", () => {
+  $("btn-results-max").classList.toggle("on", document.body.classList.toggle("results-max"));
 });
+$("btn-results-toggle").addEventListener("click", () =>
+  ($("results").classList.contains("collapsed") ? showResults() : hideResults()));
 
 $("btn-csv").addEventListener("click", () => {
   if (!lastResult?.ok || !lastResult.traces) return;
@@ -4169,14 +4339,12 @@ function download(name, text, mime) {
 }
 
 function saveJSON() {
-  download("circuit.json", JSON.stringify(
+  const name = (tabs[activeTab]?.title || "circuit").replace(/[^\w.-]+/g, "_");
+  download(`${name}.json`, JSON.stringify(
     { title: tabs[activeTab]?.title || "photonflux circuit",
       schematic: state, ...flowDocFields() },
     null, 2), "application/json");
 }
-$("btn-save").addEventListener("click", saveJSON);
-
-$("btn-load").addEventListener("click", () => $("file-load").click());
 $("file-load").addEventListener("change", async () => {
   const f = $("file-load").files[0];
   if (!f) return;
@@ -4188,22 +4356,35 @@ $("file-load").addEventListener("change", async () => {
     tabs[activeTab].title = f.name.replace(/\.json$/i, "");
     renderTabStrip();
     autosave();
-  } catch (e) { setHint(`could not load: ${e}`, true); }
+  } catch (e) { setHint(`Could not open ${f.name}: ${e}`, true); }
   $("file-load").value = "";
 });
 
-$("btn-new").addEventListener("click", () => {
+function clearSchematic() {
+  selection = null;
   commit(() => { state = { instances: {}, wires: [], probes: [], notes: [],
     globals: { baud: DEFAULT_BAUD } }; resolveSheet(); });
-  selection = null;
   const t = tabs[activeTab];
   if (t) { t.title = ""; renderTabStrip(); }
   renderInspector();
-});
+  toast("Cleared the schematic", { action: undo, label: "Undo" });
+}
 
 $("btn-undo").addEventListener("click", undo);
 $("btn-redo").addEventListener("click", redo);
 $("btn-newtab").addEventListener("click", newTab);
+$("btn-fit").addEventListener("click", zoomToFit);
+$("btn-zoom-in").addEventListener("click", () => zoomBy(1.25));
+$("btn-zoom-out").addEventListener("click", () => zoomBy(0.8));
+$("zoom-label").addEventListener("click", () => zoomBy(1 / view.k));
+$("btn-notes").addEventListener("click", toggleNotes);
+$("btn-notes").classList.add("on");
+document.querySelectorAll("#canvas-tools [data-tool]").forEach((b) => b.addEventListener("click", () => {
+  const t = b.dataset.tool;
+  if (t === "probe" && mode.kind !== "probe") armProbe();
+  else if (t === "ground" && !(mode.kind === "place" && mode.type === "ground")) armPlacement("ground");
+  else { disarm(); render(); }
+}));
 
 $("glob-baud").addEventListener("change", () => {
   const v = parseSI($("glob-baud").value);
@@ -4244,8 +4425,14 @@ function zoomToFit() {
     x0 = Math.min(x0, i.x - 20); y0 = Math.min(y0, i.y - 30);
     x1 = Math.max(x1, i.x + sym.w + 20); y1 = Math.max(y1, i.y + sym.h + 30);
   }
+  for (const tag of probeTags()) {
+    if (!tag) continue;
+    x0 = Math.min(x0, tag.bx - 10); x1 = Math.max(x1, tag.bx + tag.w + 10);
+    y0 = Math.min(y0, tag.by - 5); y1 = Math.max(y1, tag.by + 21);
+  }
   const circuitBox = [x0, y0, x1, y1];
-  for (const note of sheet.notes || []) {
+  const notes = document.body.classList.contains("no-notes") ? [] : sheet.notes || [];
+  for (const note of notes) {
     const rows = (note.title ? 1 : 0) +
       (note.lines || String(note.text || "").split("\n")).length;
     const longest = (note.lines || String(note.text || "").split("\n"))
@@ -4257,11 +4444,12 @@ function zoomToFit() {
   }
   const r = svg.getBoundingClientRect();
   if (r.width < 60 || r.height < 60) {  // pane hidden/not laid out yet
-    requestAnimationFrame(() => setTimeout(zoomToFit, 120));
+    view.fit = true;    // the canvas's resize observer fits it once it shows
     return;
   }
+  const usable = Math.max(80, r.height - 56);   // the toolbar floats below
   const fit = (bx0, by0, bx1, by1) => Math.min(1.6, Math.max(0.25,
-    Math.min(r.width / (bx1 - bx0), r.height / (by1 - by0)) * 0.92));
+    Math.min(r.width / (bx1 - bx0), usable / (by1 - by0)) * 0.94));
   // Frame the notes too, unless a long note would shrink the circuit itself
   // to under 3/4 of its own fit -- then the circuit wins and the note is a
   // pan away.
@@ -4270,46 +4458,28 @@ function zoomToFit() {
   if (k < 0.75 * kCircuit) { [x0, y0, x1, y1] = circuitBox; k = kCircuit; }
   view.k = k;
   view.x = (r.width - (x1 + x0) * k) / 2;
-  view.y = (r.height - (y1 + y0) * k) / 2;
+  view.y = (usable - (y1 + y0) * k) / 2;
+  view.fit = true;      // stays framed as panels open, until the user moves it
   render();
 }
 
+let EXAMPLES = [];      // [{id, title, description, group}], in display order
+
 async function loadExamples() {
-  const sel = $("sel-example");
+  try { EXAMPLES = await (await fetch("/api/examples")).json(); } catch {}
+}
+
+async function loadExample(id) {
   try {
-    const list = await (await fetch("/api/examples")).json();
-    // one <optgroup> per example group, in first-seen (numeric) order
-    const groups = new Map();
-    for (const ex of list) {
-      const g = ex.group || "More";
-      if (!groups.has(g)) {
-        const og = document.createElement("optgroup");
-        og.label = g;
-        groups.set(g, og);
-        sel.appendChild(og);
-      }
-      const o = document.createElement("option");
-      o.value = ex.id; o.textContent = ex.title;
-      if (ex.description) o.title = ex.description;   // hover shows the full blurb
-      groups.get(g).appendChild(o);
-    }
-  } catch {}
-  sel.addEventListener("change", async () => {
-    if (!sel.value) return;
-    try {
-      const doc = await (await fetch("/api/examples/" + sel.value)).json();
-      // don't clobber work in progress: open in a fresh tab unless this one is empty
-      if (!docEmpty(state)) newTab();
-      loadDocument(doc);
-      tabs[activeTab].title = doc.title || "";
-      renderTabStrip();
-      autosave();
-      // The full write-up already lives in the on-schematic notes textbox, so
-      // don't also echo the one-line description into the bottom hint bar —
-      // that duplicated the same information in two places (ALE-43).
-    } catch (e) { setHint(`could not load example: ${e}`, true); }
-    sel.value = "";
-  });
+    const doc = await (await fetch("/api/examples/" + id)).json();
+    // don't clobber work in progress: open in a fresh tab unless this one is empty
+    if (!docEmpty(state)) newTab();
+    loadDocument(doc);
+    tabs[activeTab].title = doc.title || "";
+    renderTabStrip();
+    renderInspector();
+    autosave();
+  } catch (e) { setHint(`Could not open the example: ${e}`, true); }
 }
 
 // ---------------------------------------------------------------------------
@@ -4355,28 +4525,24 @@ function syncSubcircuitSymbols() {
 }
 
 // upload a .va model: compiles server-side, appears in the palette
-$("btn-upva").addEventListener("click", () => {
-  const file = document.createElement("input");
-  file.type = "file";
-  file.accept = ".va";
-  file.onchange = () => {
-    const f = file.files[0];
-    if (!f) return;
-    f.text().then(async (text) => {
-      const resp = await (await fetch("/api/upload_va", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: f.name, content: text }),
-      })).json();
-      if (!resp.ok) { alert(`compile failed:\n${resp.error}`); return; }
-      CAT = await (await fetch("/api/components")).json();
-      ensureSymbols();
-      buildPalette();
-      const w = (resp.warnings || []).join("\n");
-      alert(`registered ${resp.entry.label}` + (w ? `\n\nnotes:\n${w}` : ""));
-    });
-  };
-  file.click();
-});
+function uploadVa() {
+  pickFile(".va", async (content, name) => {
+    toast(`Compiling ${name}`);
+    const resp = await postJSON("/api/upload_va", { name, content });
+    if (!resp.ok) {
+      openModal(`${modalHead("The model did not compile")}<pre class="modal-body">${
+        escapeHtml(resp.error)}</pre>`, "", "Compile error");
+      return;
+    }
+    CAT = await (await fetch("/api/components")).json();
+    ensureSymbols();
+    openCats.add(resp.entry.category);
+    buildPalette();
+    toast([`Added ${resp.entry.label} to the parts list`, ...(resp.warnings || [])].join("\n"),
+      { ms: resp.warnings?.length ? 12000 : 0 });
+  });
+}
+$("btn-upva").addEventListener("click", uploadVa);
 
 // coerce a persisted schematic into the in-memory shape (missing collections
 // default to empty; wires may be legacy [from, to] pairs)
@@ -4449,6 +4615,9 @@ function normalizeSchematic(s) {
 }
 
 async function boot() {
+  initShell();
+  // canvas text (axes, eyes) needs the font present before it draws
+  await document.fonts.load(PLOT_FONT).catch(() => {});
   CAT = await (await fetch("/api/components")).json();
   ensureSymbols();
   buildPalette();
@@ -4508,6 +4677,7 @@ async function boot() {
       tabs[activeTab].title = doc.title || "";
       renderTabStrip();
       undoStack.length = 0;     // a fresh session starts with no undo history
+      render();
     } catch { render(); }
   }
   renderInspector();

@@ -108,12 +108,12 @@ def capture_runs(server: str, data: Path, ids: list[str], timeout_s: float,
             try:
                 page.goto(server + "/", wait_until="load")
                 page.wait_for_function(
-                    "document.querySelectorAll('#sel-example option').length > 1")
+                    "typeof EXAMPLES !== 'undefined' && EXAMPLES.length > 0")
                 # a first visit auto-loads BOOT_EXAMPLE; it must land before
                 # another example is picked, or it can replace that one
                 page.wait_for_function(loaded, arg=boot_title)
                 if ex is not None:
-                    page.select_option("#sel-example", ex)
+                    page.evaluate("id => loadExample(id)", ex)
                     page.wait_for_function(loaded, arg=doc.get("title"))
                     page.wait_for_timeout(1500)   # example fetch + loadDocument
                 with page.expect_response(is_run, timeout=limit_s * 1000) as info:

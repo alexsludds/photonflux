@@ -23,21 +23,30 @@ container image does this, so production runs exactly one process.
 
 ## Using the editor
 
-* **Place**: click a part in the left palette, then click the canvas
+The canvas is in the middle, with parts on the left, results below, and a right
+column with two views: **Simulate** (what to run) and **Circuit** (the parts and
+probes, or whatever is selected). `Cmd+K` searches everything: actions, parts,
+examples and the parts of the open circuit. `E` opens the example gallery and
+`?` lists every shortcut.
+
+* **Place**: drag a part from the list, or click it and then the canvas
   (Shift-click to place several; `R` rotates the ghost, `F` flips it,
   `Shift+F` flips vertically; `Esc` cancels).
 * **Wire**: click a port (circle), then click the destination port.
   Optical ports/wires are amber, electrical are blue; domain mismatches are
   rejected (bridge domains with a photodiode/modulator, ground is exempt).
 * **Orient**: a selected component can be rotated (`R` or the inspector
-  ⟲ / ⟳ buttons) and mirrored (`F` / `Shift+F` or the ↔ / ↕ buttons) — the
+  button) and mirrored (`F` / `Shift+F` or the flip buttons) — the
   four rotations and a flip give all eight orientations, so signal flow can
   run whichever way keeps the wires clean (e.g. a mirrored splitter becomes
   an MZI combiner). Reference designators and pin labels always stay upright.
-* **Edit**: select a component — the right panel shows its parameters with
-  SPICE-style suffix input (`4n`, `1.5u`, `2k`, `3meg`). The headline value is
-  drawn under the reference designator.
-* **Probe**: `P` (or the palette Probe tool), then click a port. Probes are
+* **Edit**: select a component — the right column shows its parameters with
+  SPICE-style suffix input (`4n`, `1.5u`, `2k`, `3meg`). A name in bold differs
+  from the default; click it to reset. The headline value is drawn under the
+  reference designator.
+* **Select several**: Shift-click parts or Shift-drag an area, then move, nudge
+  (arrow keys), rotate, duplicate (`Cmd+D`), copy or delete them together.
+* **Probe**: `P` (or the canvas toolbar), then click a port. Probes are
   what gets recorded and plotted: optical probes plot |E|² in mW, electrical
   probes plot volts. Selecting a probe offers a **Hide from plots** toggle —
   the probe stays in the netlist (so AC `in_<x>`/`out_<x>` pairing and
@@ -70,7 +79,7 @@ container image does this, so production runs exactly one process.
   per-channel superposition. The only cost is bandwidth: the solver must
   resolve the whole grid, so a 200 GHz × 4-channel bus needs sub-picosecond
   steps (fine sampling, ~16k points).
-* **Analyses** (toolbar): transient (adaptive Diffrax PID or fixed-step BDF2 —
+* **Analyses** (Simulate view): transient (adaptive Diffrax PID or fixed-step BDF2 —
   auto-selects BDF2 for SKY130/OSDI devices, stiff lasers/injection rings and
   pattern-driven circuits), DC operating point, a vectorized DC sweep of any
   instance parameter (with an optional stepped second parameter for curve
@@ -94,8 +103,7 @@ container image does this, so production runs exactly one process.
     fall back to the z0-terminated S-parameter method (useful for amplifier
     transfer functions, but the measured two-port then includes whatever bias
     network hangs on the probed nodes).
-* **AC parameter sweep**: the AC toolbar has an optional `sweep instance /
-  param / values` — it overlays the |h21| family across those values (shaded
+* **AC parameter sweep**: turn on **Sweep** with the AC analysis — it overlays the |h21| family across those values (shaded
   by value) and logs f_T for each, so you can watch bandwidth track a device
   parameter (e.g. sweep a SKY130 NFET's `w_um`). Runtime params (R, ideal-FET
   W, …) and rebuild params (SKY130 `w_um`/`l_um`, baked into the OSDI model)
@@ -112,16 +120,16 @@ container image does this, so production runs exactly one process.
 ## Testbench flows
 
 A **flow** is a testbench's pre-configured chain of analyses, run as one job
-(the Flow card at the top of the Run panel; saved with the testbench as
-`doc["flow"]` next to `doc["analysis"]`). Switch the card to **Flow** and the
-Analysis / Measure / Vary cards edit the *selected step*; **Single analysis**
+(the switch at the top of the Simulate view; saved with the testbench as
+`doc["flow"]` next to `doc["analysis"]`). Switch it to **Flow** and the
+Analysis / Measure / Vary sections edit the *selected step*; **Single run**
 brings the tab's own analysis back. Steps share **flow variables**:
 
 * **vars** (the `vars` button): knobs with a starting value
   (`detune_pm = 1.5`), and the **design mapping** every step applies
   (`PN_A.length_m = pn_um*1e-6`, `PRBS.v0 = vbias - vswing/2`).
 * **Analysis step**: any single-run analysis (DC, DC sweep, transient, AC,
-  noise, pulse, with sweeps and fx expressions) plus
+  noise, pulse, with sweeps and expressions) plus
   *set for this step* (`*.wavelength_nm = lam_res - detune_pm*1e-3`; `*`
   writes every instance that has the parameter), *outputs* (`lam_res =
   xat_min(thru)`, `rlm = rlm(thru)`) that become variables, and *checks*
@@ -131,7 +139,7 @@ brings the tab's own analysis back. Steps share **flow variables**:
   large circuit's sweep ~4x. It is opt-in because on a circuit with several DC
   solutions (a latch, a bistable ring) the starting point picks the branch.
   Output expressions see the probes, `x`/`t`, the
-  variables, the fx vocabulary plus `xat_min`, `xat_max`, `cross`, and the
+  variables, the expression functions plus `xat_min`, `xat_max`, `cross`, and the
   stateye figures of merit `rlm`, `er_db`, `tdecq`, `tdec`, `oma_dbm`,
   `rel_oma_db(out, in)`, `il_db(out, in)` (scored exactly like the Eye tab's
   Measure button, with its settings).
@@ -195,7 +203,7 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
 * **IBIS-AMI Tx / Rx** (examples 50–53): the **IBIS-AMI Tx** source runs
   its pattern through a Tx model's `AMI_GetWave` when the circuit compiles;
   the **IBIS-AMI Rx** block is a unity buffer whose Link-tab report runs the
-  Rx model on the "BER vs" probe: `AMI_Init` on the channel estimated from
+  Rx model on the "BER at probe" probe: `AMI_Init` on the channel estimated from
   the probe (statistical eye, BER, bathtubs; a nonlinear residual such as
   square-law detection after dispersion is counted as distortion) and
   `AMI_GetWave` on the waveform (its own CDR, counted BER, adaptation
@@ -243,8 +251,8 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   trace has none. "show scored eye"
   draws the eye stateye measured (after the reference receiver and FFE,
   time-aligned to the probe).
-* **Link tab / BER report**: pick a received probe in the Link tab's
-  "BER vs" select. Alignment and error counting are data-aided
+* **Link tab / BER report**: pick a received probe under
+  **Measure → BER at probe** in the Simulate view. Alignment and error counting are data-aided
   against the PRBS source's known sequence: best sampling phase + lag by
   correlation, optional RX **FFE/DFE** — configured by dropping **Rx FFE** /
   **Rx DFE** blocks on the receive path (each carries a tap count and an
@@ -257,8 +265,8 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   (half eye = cursor/(2(L-1)), sigma_ISI the RMS residual ISI of random NRZ or
   PAM4 data) with the tap sets and the equalized pulse — a "best achievable EQ" oracle for
   any schematic link.
-* **Transient noise**: set `noise seeds` (+ bandwidth) in the transient
-  toolbar to enable photodiode **shot noise** (2qI on the instantaneous
+* **Transient noise**: set **Noise seeds** (+ bandwidth) of the transient
+  analysis to enable photodiode **shot noise** (2qI on the instantaneous
   current), laser **RIN** (set `rin_db` < 0 on a CW laser, dB/Hz), and TIA
   input-referred noise. N seeds re-run the compiled circuit (one compile,
   N solves); the eye and BER report pool all seeds. The noise PSD equals the
@@ -271,20 +279,19 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   channel noise is not modelled yet; optical chains: use transient seeds.)
 * **Optimize**: Nelder-Mead over up to 8 instance parameters
   (`INST.param=min:max, ...`), objective `expr:<name>` (a scalar from the
-  fx panel), `eye:<probe>`, `ber:<probe>` (minimized) or `fom`; runs the
+  Expressions box), `eye:<probe>`, `ber:<probe>` (minimized) or `fom`; runs the
   inner transient per evaluation (compile-time parameters recompile through
   the caches), reports the optimum + finite-difference sensitivities, and
   can apply the result back to the schematic. Derivative-free by design:
   eye/BER objectives are noisy and rebuild-parameters have no gradient
   through a recompile.
-* **Process corners**: the top-bar **Corner** menu sets the SKY130 corner
+* **Process corners**: **Conditions → SKY130 corner** sets the SKY130 corner
   (`tt`/`ss`/`ff`/`sf`/`fs`) for every FET. `all` runs any plot-producing
   analysis once per corner and overlays the runs (it composes with the
   parameter-sweep pane), and makes Optimize corner-robust: each design is
-  scored by its worst corner (or the mean, per the optimize `corners`
-  select), the per-corner values are reported, and the final plots show the
+  scored by its worst corner (or the mean, per **Across corners**), the per-corner values are reported, and the final plots show the
   worst corner.
-* **Expressions (fx button)**: derived traces evaluated server-side per
+* **Expressions** (Simulate view, one per line): derived traces evaluated server-side per
   run — `iph [A] = (1.8 - vout)/500`, `gain_db [dB] = db(vout/vin)`,
   `spectrum = spec(vout)` (extra log-f plot), scalars (`vpp = pk2pk(vout)`)
   land in the log and feed the optimizer. Whitelisted-AST evaluation.
@@ -540,7 +547,7 @@ strength in the other.
   every section (instead of only the phase change), so the part adds its
   full group delay, as Waveguide does. Example 49 is example 48 with
   traveling-wave arms and real optical transit.
-* **Bring your own .va**: the palette's "Upload .va" button compiles any
+* **Bring your own .va**: **Verilog-A model…** under the part list compiles any
   Verilog-A file through openvaf/bosdi into a placeable JAX component
   (ports from the module, parameters with their defaults). Uploads persist
   in `webapp/models_user/`. All ports are electrical; bridge power-domain
@@ -557,8 +564,9 @@ strength in the other.
   `showmod` exactly like `cx.sky130_fet`. First use of any new geometry parses
   the sky130 library (about a minute) — after that it's instant.
 * `Cmd+Z`/`Shift+Cmd+Z` undo/redo, `Del` delete, `Cmd+Enter` run,
-  `Cmd+S`/Save downloads the circuit JSON, Load restores it. The schematic
-  autosaves to localStorage; the Examples menu has 34 ready-made circuits
+  `Cmd+S` downloads the circuit JSON, **Open file** in the photonflux menu
+  restores it (Ctrl instead of Cmd outside macOS). The schematic
+  autosaves to localStorage; the example gallery (`E`) has the ready-made circuits
   grouped by topic — photonic links, lasers & modulators, SKY130 device
   studies, channels & equalization, passive photonics, WDM & crosstalk, and
   standard analog (RLC, rectifier, CS amp, diff pair, Sallen-Key, envelope
@@ -589,8 +597,8 @@ for sch in s.watch():                # yields on every canvas edit —
 ```
 
 `s.run()` with no arguments mirrors the Run button (canvas schematic +
-toolbar analysis); `transient/dc/dcsweep/ac/noise/pulse` helpers cover the
-toolbar modes, all accepting SI suffixes ("20n", "50G"). Progress streams
+the Simulate view's analysis); `transient/dc/dcsweep/ac/noise/pulse` helpers cover the
+analysis modes, all accepting SI suffixes ("20n", "50G"). Progress streams
 from `/api/progress`; interrupting the kernel cancels the run server-side.
 `Builder` composes schematics programmatically (an N-channel WDM bank is a
 loop) and `s.push(builder)` drops the result on the canvas for hand-tidying.
@@ -665,9 +673,10 @@ Tools (standalone, not part of the server)
   tools/wdm_spectrum.py   run example 18 and plot its optical spectra
 
 Frontend & data
-  static/            index.html, app.js (editor), flow.js (flow editor +
+  static/            index.html, ui.js (theme, dialogs, search, gallery),
+                     app.js (editor + results), flow.js (flow editor +
                      results), symbols.js (glyphs), style.css
-  static/vendor/     uPlot 1.6.31 (vendored, no CDN needed)
+  static/vendor/     uPlot 1.6.31 (vendored, no CDN needed), KaTeX, fonts
   examples/*.json    example circuits (schematic + layout + analysis)
   models_user/       uploaded .va models (auto-loaded at startup)
   uploads/           uploaded data files (Touchstone)

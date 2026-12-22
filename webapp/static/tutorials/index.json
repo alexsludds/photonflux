@@ -1,0 +1,76 @@
+{
+ "tracks": [
+  {
+   "id": "photonics",
+   "title": "Chapter 1. Photonics",
+   "color": "#fbbf24",
+   "lessons": [
+    "ring-resonator"
+   ]
+  },
+  {
+   "id": "electronics",
+   "title": "Chapter 2. Electronics",
+   "color": "#f472d0",
+   "lessons": []
+  },
+  {
+   "id": "communications",
+   "title": "Chapter 3. Communications",
+   "color": "#6ecbf5",
+   "lessons": [
+    "ctle",
+    "ffe",
+    "dfe",
+    "mlsd"
+   ]
+  }
+ ],
+ "lessons": {
+  "ring-resonator": {
+   "title": "Ring resonators and coupling",
+   "example": "32_ring_allpass_coupling",
+   "slides": 8,
+   "track": "Chapter 1. Photonics",
+   "level": "intro",
+   "minutes": 12,
+   "summary": "Resonance, FSR and critical coupling, with a knob on the coupler and the textbook curve beside the simulation."
+  },
+  "ctle": {
+   "title": "Continuous-time linear equalization (CTLE)",
+   "example": "13_ctle_copper_channel",
+   "slides": 7,
+   "track": "Chapter 3. Communications",
+   "level": "intermediate",
+   "minutes": 12,
+   "summary": "How a CTLE creates peaking, how to choose the setting on a 12 dB copper channel, and what it costs in noise."
+  },
+  "ffe": {
+   "title": "Feed-forward equalization (FFE)",
+   "example": "53_ami_mrm_pam4_adaptive",
+   "slides": 13,
+   "track": "Chapter 3. Communications",
+   "level": "intermediate",
+   "minutes": 25,
+   "summary": "Open a closed eye with two taps, see what zero forcing costs in noise, and follow LMS adaptation on a PAM4 link."
+  },
+  "dfe": {
+   "title": "Decision-feedback equalization (DFE)",
+   "example": "53_ami_mrm_pam4_adaptive",
+   "slides": 7,
+   "track": "Chapter 3. Communications",
+   "level": "intermediate",
+   "minutes": 14,
+   "summary": "Cancel postcursors using past decisions, without enhancing noise, and work out how errors propagate."
+  },
+  "mlsd": {
+   "title": "Maximum-likelihood sequence detection (MLSD)",
+   "example": "53_ami_mrm_pam4_adaptive",
+   "slides": 10,
+   "track": "Chapter 3. Communications",
+   "level": "advanced",
+   "minutes": 20,
+   "summary": "Work through the Viterbi algorithm by hand, then compare FFE, DFE and MLSD on the same channel."
+  }
+ }
+}

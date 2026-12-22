@@ -4,14 +4,15 @@ https://github.com/user-attachments/assets/0dac7b0e-1fee-4d63-bde9-962e2db27d65
 
 <sub>🔊 Sound on. The 65-second trailer, VHS-tape vintage, seagulls included.</sub>
 
-**[▶ Try it in your browser](https://alexsludds.github.io/photonflux/)**: the
-schematic editor with every example pre-simulated. There's nothing to install
-and no sign-in; pick an example and press Run.
+**[Download Photonflux for Mac](https://github.com/alexsludds/photonflux/releases/latest)**
+(Apple Silicon, macOS 15 or newer)
 
-To simulate circuits you edit, run the full simulator for free in a Codespace
-(needs a GitHub account; the app opens on port 7860 after about a minute):
-
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/alexsludds/photonflux?quickstart=1)
+Extract the ZIP and open **Photonflux.app**. Keep its window open while you
+work. The editor opens in your default browser and simulations run on your
+Mac. No Docker, Python installation, or account required. The app is not
+signed: on first launch, dismiss the warning, then click **Open Anyway** in
+System Settings → Privacy & Security. On Linux or Windows, use the
+[Quick start](#quick-start), or build the `Dockerfile` locally.
 
 Photonflux simulates **Verilog-A photonic compact models** together with **real
 SKY130 PDK transistors** inside [circulax](https://github.com/gdsfactory/circulax)
@@ -41,22 +42,22 @@ All four drop into circulax netlists as ordinary components.
 
 ## Architecture
 
-There is **one simulator: circulax**. Verilog-A models and SKY130 transistors
+There is **one simulator: circulax**. Verilog-A models and PDK transistors
 are compiled to OSDI, lowered to JAX by [`photonflux/cx.py`](photonflux/cx.py),
 and everything user-facing — the examples, the web app, the tests — solves
-through it. `libngspice` is present only so that ngspice can resolve the SKY130
-PDK and hand back BSIM4 model cards; it never simulates a circuit.
+through it. Photonflux uses `libngspice` to resolve BSIM4 model cards for
+SKY130, GF180MCU and FreePDK45.
 
 ```mermaid
 flowchart TD
   VA["models/*.va<br/>photonic device physics"] --> IR["bin/openvaf-ir<br/>Verilog-A → OSDI"]
-  BSIM["vendor/BSIM4 + SKY130 PDK<br/>transistor physics"] --> IR
+  BSIM["BSIM4 / BSIM-CMG / PSP + PDK cards<br/>transistor physics"] --> IR
   NG["libngspice<br/>PDK card extraction only"] -. cards .-> CX
   IR --> CX["photonflux/cx.py — the core tool<br/>circulax bridge (JAX)<br/>cx.va · cx.sky130_fet · cx.cw_laser · cx.mzm<br/>Newton DC · Diffrax transient · AC · jax.grad"]
   CX --> EX["examples/<br/>standalone benches → out/*.png"]
   CX --> WEB["webapp/<br/>schematic editor + solver"]
   CX --> TST["tests/<br/>steady-state physics pins"]
-  WEB --> DOC["Dockerfile → Google Cloud Run"]
+  WEB --> DOC["Desktop app → local solver"]
 ```
 
 ## Quick start
@@ -102,6 +103,36 @@ scripts/build-openvaf.sh                             # needs Rust + LLVM 18-21
 > fork must rerun it: `python -m photonflux doctor` flags the old build. It is gitignored because it is a native,
 > arch-specific binary the container rebuilds for Linux.
 
+## Optional transistor PDKs
+
+Install one kit by name or use `all` to run the [NMOS DC sweep](examples/pdk_sweep.py)
+across all four kits. These devices work independently of the SKY130 installation.
+
+```bash
+.venv-circulax/bin/python -m photonflux pdk install gf180
+.venv-circulax/bin/python -m photonflux pdk install all
+.venv-circulax/bin/python -m photonflux pdk list
+.venv-circulax/bin/python examples/pdk_sweep.py
+```
+
+The installer checks downloads against [pinned SHA-256 hashes](photonflux/pdk_sources.json)
+and reuses matching files under `~/.photonflux/pdks`. Set `PHOTONFLUX_PDKS` in
+both the installer and simulator environment to use a different directory.
+
+| Kit | Model | Example circulax component |
+| --- | --- | --- |
+| GF180MCU | BSIM4 | `pdks.fet("gf180", "nfet_03v3", w=10, l=0.28)` |
+| FreePDK45 (predictive) | BSIM4 | `pdks.fet("freepdk45", "nmos_vtg", w=1, l=0.05)` |
+| IHP SG13G2 | PSP 103 | `pdks.fet("sg13g2", "sg13_lv_nmos", w=1, l=0.13, ng=1)` |
+| ASAP7 (predictive) | BSIM-CMG 107 | `pdks.fet("asap7", "nmos_rvt", nfin=3)` |
+
+Use `from photonflux import pdks`. Each component has ports `d, g, s, b`.
+Widths and lengths are in µm. SG13G2 splits the total width across `ng`
+fingers. ASAP7 uses a fin count and a fixed 20 nm instance length for the
+reference sweep, overriding the card’s 21 nm default. The default corner is `tt`. Inspect
+`pdks.PDKS["asap7"].devices` and `pdks.corners("asap7")` for device names,
+default geometries and available corners.
+
 ## Browser app — `webapp/` ([webapp/README.md](webapp/README.md))
 
 A single-file stdlib server + static frontend: drag photonic and electrical
@@ -110,8 +141,8 @@ electrical**), edit parameters, attach probes, and simulate — solved by circul
 in-process and plotted live (optical probes as `|E|²` power, electrical as
 volts).
 
-- **Six analyses:** Transient, DC operating point, AC (S-parameters), Noise
-  (small-signal), Pulse / COM, and Optimize.
+- **Seven analyses:** Transient, Long pattern (1M symbols), DC operating point,
+  AC (S-parameters), Noise (small-signal), Pulse / COM, and Optimize.
 - **Testbench flows:** chain analyses into one pre-configured run — find a
   resonance, run a PAM4 eye at a detuning, optimize under constraints, then
   evaluate the best design over a full PRBS period against a spec (relOMA,
@@ -129,7 +160,12 @@ volts).
   electrical or optical; the Link tab reports counted BER from the model's
   own recovered clock, the statistical eye, bathtubs and the adaptation
   trace (examples 50–54, [IBIS-AMI](#ibis-ami-serdes-models--examplesibis_ami)).
-- **44 example circuits**, grouped: photonic links, lasers/modulators (SOA
+- **[Learn and Library](webapp/README.md#learn-library-and-writing-lessons)** provide
+  interactive lessons, a lesson editor, and searchable reference testbenches.
+  Open **Library → Guided experiments** to drive a ring at 53 GBd with SKY130,
+  reopen a PAM4 electrical eye with equalization, or keep a ring locked to its laser. [Compare runs, inspect
+  the schematic and study yield](webapp/README.md#experiments).
+- **Example circuits**, grouped: photonic links, lasers/modulators (SOA
   Fabry-Perot laser, Vernier tunable ring laser, TPA/FCA-limited high-Q ring,
   χ(3) four-wave mixing in a waveguide and resonantly enhanced inside a Kerr
   ring — all from the nonlinear VA models), SKY130 device studies, channels +
@@ -166,22 +202,13 @@ Linux-only (even 32-bit) vendor binaries run in a Docker container. The
 models and the six example studies; [docs/ibis-ami.md](docs/ibis-ami.md) has
 the design notes.
 
-## Deploy it as a public web app ([docs/README-DEPLOY.md](docs/README-DEPLOY.md))
+## Desktop releases
 
-The solver is JAX + native `circulax`, so a pure static / WebAssembly (GitHub
-Pages) build isn't possible — instead **one container serves both** the static
-UI and the `/api/run` solver. The image (repo-root [`Dockerfile`](Dockerfile))
-downloads a CI-built Linux `openvaf-ir`, installs circulax + the SKY130 PDK, and
-pre-warms every model cache via [`webapp/warmup.py`](webapp/warmup.py). Public
-builds disable Verilog-A upload and cap run time by env var.
-
-CI publishes the image to `ghcr.io/alexsludds/photonflux`, and the
-**Open in Codespaces** badge above runs it for free on the visitor's own
-Codespaces quota (the Codespace serves the image's copy of the code, not edits
-in the workspace). For a public URL without sign-in, Google Cloud Run costs $0
-at demo traffic but needs billing enabled; see
-[docs/README-DEPLOY.md](docs/README-DEPLOY.md) (Hugging Face's Docker SDK went
-paid for free accounts in 2026).
+[Desktop](.github/workflows/desktop.yml) builds and tests the Mac app on every
+pull request that touches it. Releases are automatic: to ship one, bump the
+version in `pyproject.toml` and `photonflux/__init__.py` in your PR. When it
+merges, CI publishes `v<version>` once the packaged app passes its photonics,
+SKY130 and IBIS-AMI simulations. Merges that keep the version publish nothing. See [desktop/README.md](desktop/README.md).
 
 ## Standalone examples — `examples/` ([examples/README.md](examples/README.md))
 
@@ -250,7 +277,8 @@ circulax's single complex-field nodes. Everything is content-hash cached under
 photonflux/       Python package — the circulax bridge (the only simulator)
   cx.py           cx.va / cx.sky130_fet / cx.cw_laser / cx.mzm (+ emitted-code repairs)
   toolchain.py    openvaf-ir / VA-include / SKY130-PDK discovery + `doctor`
-  _ngspice.py     ctypes binding to libngspice — SKY130 card extraction only
+  _ngspice.py     ctypes binding to libngspice for BSIM4 card extraction
+  pdks.py         optional PDK installer and transistor components
   signals.py      PRBS bit patterns (engine-agnostic stimulus)
   ibisami.py      IBIS-AMI models: PyAMI parsing, in-process / container execution
   ami_build.py    builds the IBIS-AMI models for this machine
@@ -271,8 +299,8 @@ tests/            circulax model-physics pins (steady state); transient studies
                   live in examples/
 include/          Verilog-A headers (discipline.h, constants.h)
 bin/openvaf-ir    Verilog-A → OSDI compiler (arm64; rebuilt for Linux in the image)
-Dockerfile        one-container build for public hosting
-docs/README-DEPLOY.md  deployment guide (Google Cloud Run, etc.)
+Dockerfile        local Linux container build
+desktop/               desktop launchers and release build
 ```
 
 ## Toolchain
@@ -282,7 +310,7 @@ Native arm64 for local dev; the container rebuilds the native pieces for Linux.
 | component | role | source |
 |---|---|---|
 | `bin/openvaf-ir` | Verilog-A front end for bosdi (`--dump-json`) and Verilog-A → OSDI (BSIM4-correct) | [cdaunt/OpenVAF](https://github.com/cdaunt/OpenVAF) @ `89a1f79` |
-| `libngspice` | SKY130 PDK card extraction only (no simulation) | Homebrew (apt in the container) |
+| `libngspice` | SKY130, GF180MCU and FreePDK45 card extraction | Homebrew (apt in the container) |
 | SKY130 PDK | CMOS transistors | volare (`~/.volare/sky130A`) |
 | `.venv-circulax` | circulax 0.2.7 + bosdi 0.1.11 + JAX (pins in `pyproject.toml`) | pip |
 
@@ -308,8 +336,8 @@ cargo build --release -p openvaf-driver --bin openvaf-r \
 ```
 
 (On macOS the fork links the `.osdi` dylibs through clang, which supplies the
-SDK and `-lSystem`. The Linux binary for the container is built by
-[`docker/openvaf-ir.Dockerfile`](docker/openvaf-ir.Dockerfile) in CI.)
+SDK and `-lSystem`. The Linux binary for the container comes from
+[`docker/openvaf-ir.Dockerfile`](docker/openvaf-ir.Dockerfile).)
 
 ## Writing a new photonic model
 

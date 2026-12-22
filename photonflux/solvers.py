@@ -40,7 +40,7 @@ def _machine_tag() -> str:
     flags = ""
     try:
         with open("/proc/cpuinfo") as fh:
-            flags = next((ln for ln in fh if ln.startswith("flags")), "")
+            flags = next((ln for ln in fh if ln.startswith(("flags", "Features"))), "")
     except OSError:
         pass
     ident = "|".join((platform.platform(), platform.machine(),

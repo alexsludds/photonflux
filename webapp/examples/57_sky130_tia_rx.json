@@ -1,0 +1,1440 @@
+{
+  "title": "25 Gb/s SKY130 optical receiver • TIA and DSP optimization",
+  "group": "Links & receivers",
+  "description": "Optimize a shunt-feedback CMOS TIA with DC cancellation and inductively peaked CML gain stages. The flow integrates noise and evaluates a 6-bit ADC with trained FFE and DFE. Requires SKY130 and BoTorch.",
+  "schematic": {
+    "instances": {
+      "VDD": {
+        "type": "vdc",
+        "x": 430,
+        "y": 90,
+        "rot": 0,
+        "settings": {
+          "V": 1.8
+        }
+      },
+      "LAS1": {
+        "type": "cw_laser",
+        "x": 0,
+        "y": 320,
+        "rot": 0,
+        "settings": {
+          "wavelength_nm": 1310.0,
+          "power": 0.0001
+        }
+      },
+      "PRBS1": {
+        "type": "prbs",
+        "x": 150,
+        "y": 180,
+        "rot": 180,
+        "settings": {
+          "mode": "nrz",
+          "order": 9,
+          "v0": 0.0,
+          "v1": 1.5,
+          "tr": 1.2e-11,
+          "seed": 1
+        }
+      },
+      "MZM1": {
+        "type": "mzm",
+        "x": 120,
+        "y": 310,
+        "rot": 0,
+        "settings": {
+          "vpi": 1.5,
+          "vbias": 1.5,
+          "il_db": 3.0,
+          "er_db": 6.0
+        }
+      },
+      "PD1": {
+        "type": "photodiode",
+        "x": 290,
+        "y": 320,
+        "rot": 0,
+        "settings": {
+          "R": 0.9,
+          "Cj": 6e-14
+        }
+      },
+      "RPD": {
+        "type": "resistor",
+        "x": 430,
+        "y": 350,
+        "rot": 0,
+        "settings": {
+          "R": 10.0
+        }
+      },
+      "ITST": {
+        "type": "idc",
+        "x": 380,
+        "y": 430,
+        "rot": 180,
+        "settings": {
+          "I": 0.0
+        }
+      },
+      "LIN": {
+        "type": "inductor",
+        "x": 540,
+        "y": 350,
+        "rot": 0,
+        "settings": {
+          "L": 2.5e-10
+        }
+      },
+      "MN1": {
+        "type": "sky130_nfet",
+        "x": 680,
+        "y": 440,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 8.0
+        }
+      },
+      "MP1": {
+        "type": "sky130_pfet",
+        "x": 680,
+        "y": 220,
+        "rot": 180,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 16.0
+        },
+        "flip": true
+      },
+      "RF": {
+        "type": "resistor",
+        "x": 620,
+        "y": 120,
+        "rot": 0,
+        "settings": {
+          "R": 500.0
+        }
+      },
+      "LF": {
+        "type": "inductor",
+        "x": 710,
+        "y": 120,
+        "rot": 0,
+        "settings": {
+          "L": 2e-10
+        }
+      },
+      "MNR": {
+        "type": "sky130_nfet",
+        "x": 820,
+        "y": 440,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 2.0
+        }
+      },
+      "MPR": {
+        "type": "sky130_pfet",
+        "x": 820,
+        "y": 220,
+        "rot": 180,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 4.0
+        },
+        "flip": true
+      },
+      "CREF": {
+        "type": "capacitor",
+        "x": 910,
+        "y": 458,
+        "rot": 90,
+        "settings": {
+          "C": 1e-12
+        }
+      },
+      "IREF": {
+        "type": "idc",
+        "x": 950,
+        "y": 40,
+        "rot": 0,
+        "settings": {
+          "I": 0.0002
+        }
+      },
+      "MB": {
+        "type": "sky130_nfet",
+        "x": 930,
+        "y": 640,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 4.0
+        }
+      },
+      "MT3": {
+        "type": "sky130_nfet",
+        "x": 1190,
+        "y": 640,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 32.0
+        }
+      },
+      "M3A": {
+        "type": "sky130_nfet",
+        "x": 1060,
+        "y": 410,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 6.0
+        }
+      },
+      "RD3A": {
+        "type": "resistor",
+        "x": 1070,
+        "y": 230,
+        "rot": 270,
+        "settings": {
+          "R": 200.0
+        }
+      },
+      "LD3A": {
+        "type": "inductor",
+        "x": 1070,
+        "y": 110,
+        "rot": 270,
+        "settings": {
+          "L": 4e-10
+        }
+      },
+      "M3B": {
+        "type": "sky130_nfet",
+        "x": 1250,
+        "y": 340,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 6.0
+        },
+        "flip": false
+      },
+      "RD3B": {
+        "type": "resistor",
+        "x": 1260,
+        "y": 230,
+        "rot": 270,
+        "settings": {
+          "R": 200.0
+        }
+      },
+      "LD3B": {
+        "type": "inductor",
+        "x": 1260,
+        "y": 110,
+        "rot": 270,
+        "settings": {
+          "L": 4e-10
+        }
+      },
+      "MT4": {
+        "type": "sky130_nfet",
+        "x": 1560,
+        "y": 640,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 48.0
+        }
+      },
+      "M4A": {
+        "type": "sky130_nfet",
+        "x": 1470,
+        "y": 410,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 8.0
+        }
+      },
+      "RD4A": {
+        "type": "resistor",
+        "x": 1480,
+        "y": 230,
+        "rot": 270,
+        "settings": {
+          "R": 150.0
+        }
+      },
+      "LD4A": {
+        "type": "inductor",
+        "x": 1480,
+        "y": 110,
+        "rot": 270,
+        "settings": {
+          "L": 3e-10
+        }
+      },
+      "M4B": {
+        "type": "sky130_nfet",
+        "x": 1660,
+        "y": 340,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.15,
+          "m": 8.0
+        },
+        "flip": false
+      },
+      "RD4B": {
+        "type": "resistor",
+        "x": 1670,
+        "y": 230,
+        "rot": 270,
+        "settings": {
+          "R": 150.0
+        }
+      },
+      "LD4B": {
+        "type": "inductor",
+        "x": 1670,
+        "y": 110,
+        "rot": 270,
+        "settings": {
+          "L": 3e-10
+        }
+      },
+      "CLp": {
+        "type": "capacitor",
+        "x": 1840,
+        "y": 440,
+        "rot": 90,
+        "settings": {
+          "C": 2e-14
+        }
+      },
+      "CLm": {
+        "type": "capacitor",
+        "x": 1770,
+        "y": 290,
+        "rot": 90,
+        "settings": {
+          "C": 2e-14
+        }
+      },
+      "ROp": {
+        "type": "resistor",
+        "x": 2070,
+        "y": 700,
+        "rot": 90,
+        "settings": {
+          "R": 100000.0
+        }
+      },
+      "RXp": {
+        "type": "resistor",
+        "x": 2070,
+        "y": 890,
+        "rot": 90,
+        "settings": {
+          "R": 150000.0
+        }
+      },
+      "COp": {
+        "type": "capacitor",
+        "x": 2150,
+        "y": 888,
+        "rot": 90,
+        "settings": {
+          "C": 4e-12
+        }
+      },
+      "ROm": {
+        "type": "resistor",
+        "x": 1780,
+        "y": 700,
+        "rot": 90,
+        "settings": {
+          "R": 100000.0
+        }
+      },
+      "RXm": {
+        "type": "resistor",
+        "x": 1780,
+        "y": 890,
+        "rot": 90,
+        "settings": {
+          "R": 150000.0
+        }
+      },
+      "COm": {
+        "type": "capacitor",
+        "x": 1860,
+        "y": 888,
+        "rot": 90,
+        "settings": {
+          "C": 4e-12
+        }
+      },
+      "MT5": {
+        "type": "sky130_nfet",
+        "x": 1340,
+        "y": 1230,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 1.0
+        }
+      },
+      "M5A": {
+        "type": "sky130_nfet",
+        "x": 1270,
+        "y": 990,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 1.0
+        },
+        "flip": true
+      },
+      "M5B": {
+        "type": "sky130_nfet",
+        "x": 1560,
+        "y": 1050,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 1.0
+        },
+        "flip": true
+      },
+      "M5C": {
+        "type": "sky130_pfet",
+        "x": 1250,
+        "y": 850,
+        "rot": 180,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 1.0
+        },
+        "flip": false
+      },
+      "M5D": {
+        "type": "sky130_pfet",
+        "x": 1480,
+        "y": 850,
+        "rot": 180,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 1.0
+        },
+        "flip": true
+      },
+      "MS": {
+        "type": "sky130_nfet",
+        "x": 540,
+        "y": 750,
+        "rot": 0,
+        "settings": {
+          "w_um": 5,
+          "l_um": 0.5,
+          "m": 1.0
+        },
+        "flip": true
+      },
+      "BUF": {
+        "type": "opamp",
+        "x": 2020,
+        "y": 330,
+        "rot": 0,
+        "settings": {
+          "A": 1.0
+        }
+      },
+      "ADC1": {
+        "type": "rx_adc",
+        "x": 2160,
+        "y": 335,
+        "rot": 0,
+        "settings": {
+          "n_bits": 6,
+          "noise_rms": 0.00155
+        }
+      },
+      "FFE1": {
+        "type": "rx_ffe",
+        "x": 2310,
+        "y": 335,
+        "rot": 0,
+        "settings": {
+          "n_taps": 7
+        }
+      },
+      "DFE1": {
+        "type": "rx_dfe",
+        "x": 2460,
+        "y": 335,
+        "rot": 0,
+        "settings": {
+          "n_taps": 1
+        }
+      },
+      "RL": {
+        "type": "resistor",
+        "x": 2570,
+        "y": 460,
+        "rot": 90,
+        "settings": {
+          "R": 1000000.0
+        }
+      },
+      "GND1": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 430,
+        "y": 200
+      },
+      "GND2": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 20,
+        "y": 420
+      },
+      "GND3": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 80,
+        "y": 180
+      },
+      "GND4": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 150,
+        "y": 420
+      },
+      "GND5": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 240,
+        "y": 420
+      },
+      "GND6": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 380,
+        "y": 540
+      },
+      "GND7": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 700,
+        "y": 540
+      },
+      "GND8": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 840,
+        "y": 540
+      },
+      "GND9": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 920,
+        "y": 538
+      },
+      "GND10": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 950,
+        "y": 740
+      },
+      "GND11": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1210,
+        "y": 740
+      },
+      "GND12": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1170,
+        "y": 490
+      },
+      "GND13": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1320,
+        "y": 420
+      },
+      "GND14": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1580,
+        "y": 740
+      },
+      "GND15": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1560,
+        "y": 490
+      },
+      "GND16": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1730,
+        "y": 420
+      },
+      "GND17": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1850,
+        "y": 510
+      },
+      "GND18": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1740,
+        "y": 350
+      },
+      "GND19": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 2080,
+        "y": 980
+      },
+      "GND20": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 2160,
+        "y": 980
+      },
+      "GND21": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1790,
+        "y": 980
+      },
+      "GND22": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1870,
+        "y": 980
+      },
+      "GND23": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1360,
+        "y": 1330
+      },
+      "GND24": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1210,
+        "y": 1070
+      },
+      "GND25": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 1480,
+        "y": 1150
+      },
+      "GND26": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 540,
+        "y": 850
+      },
+      "GND27": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 2040,
+        "y": 430
+      },
+      "GND28": {
+        "type": "ground",
+        "settings": {},
+        "rot": 0,
+        "x": 2580,
+        "y": 540
+      }
+    },
+    "wires": [
+      {
+        "from": "MP1,b",
+        "to": "MP1,s"
+      },
+      {
+        "from": "MPR,b",
+        "to": "MPR,s"
+      },
+      {
+        "from": "M5C,b",
+        "to": "M5C,s"
+      },
+      {
+        "from": "M5D,b",
+        "to": "M5D,s"
+      },
+      {
+        "from": "PD1,cat",
+        "to": "VDD,p1"
+      },
+      {
+        "from": "VDD,p1",
+        "to": "MP1,s"
+      },
+      {
+        "from": "MP1,s",
+        "to": "MPR,s"
+      },
+      {
+        "from": "MPR,s",
+        "to": "IREF,p1"
+      },
+      {
+        "from": "IREF,p1",
+        "to": "LD3A,p2"
+      },
+      {
+        "from": "LD3A,p2",
+        "to": "LD3B,p2"
+      },
+      {
+        "from": "LD3B,p2",
+        "to": "LD4A,p2"
+      },
+      {
+        "from": "LD4A,p2",
+        "to": "LD4B,p2"
+      },
+      {
+        "from": "PD1,cat",
+        "to": "M5C,s"
+      },
+      {
+        "from": "M5C,s",
+        "to": "M5D,s"
+      },
+      {
+        "from": "VDD,p2",
+        "to": "GND1,p1"
+      },
+      {
+        "from": "LAS1,p2",
+        "to": "GND2,p1"
+      },
+      {
+        "from": "PRBS1,p2",
+        "to": "GND3,p1"
+      },
+      {
+        "from": "MZM1,vn",
+        "to": "GND4,p1"
+      },
+      {
+        "from": "PD1,po_n",
+        "to": "GND5,p1"
+      },
+      {
+        "from": "ITST,p1",
+        "to": "GND6,p1"
+      },
+      {
+        "from": "MN1,s",
+        "to": "GND7,p1"
+      },
+      {
+        "from": "MN1,b",
+        "to": "MN1,s"
+      },
+      {
+        "from": "MNR,s",
+        "to": "GND8,p1"
+      },
+      {
+        "from": "MNR,b",
+        "to": "MNR,s"
+      },
+      {
+        "from": "CREF,p2",
+        "to": "GND9,p1"
+      },
+      {
+        "from": "MB,s",
+        "to": "GND10,p1"
+      },
+      {
+        "from": "MB,b",
+        "to": "MB,s"
+      },
+      {
+        "from": "MT3,s",
+        "to": "GND11,p1"
+      },
+      {
+        "from": "MT3,b",
+        "to": "MT3,s"
+      },
+      {
+        "from": "M3A,b",
+        "to": "GND12,p1"
+      },
+      {
+        "from": "M3B,b",
+        "to": "GND13,p1"
+      },
+      {
+        "from": "MT4,s",
+        "to": "GND14,p1"
+      },
+      {
+        "from": "MT4,b",
+        "to": "MT4,s"
+      },
+      {
+        "from": "M4A,b",
+        "to": "GND15,p1"
+      },
+      {
+        "from": "M4B,b",
+        "to": "GND16,p1"
+      },
+      {
+        "from": "CLp,p2",
+        "to": "GND17,p1"
+      },
+      {
+        "from": "CLm,p2",
+        "to": "GND18,p1"
+      },
+      {
+        "from": "RXp,p2",
+        "to": "GND19,p1"
+      },
+      {
+        "from": "COp,p2",
+        "to": "GND20,p1"
+      },
+      {
+        "from": "RXm,p2",
+        "to": "GND21,p1"
+      },
+      {
+        "from": "COm,p2",
+        "to": "GND22,p1"
+      },
+      {
+        "from": "MT5,s",
+        "to": "GND23,p1"
+      },
+      {
+        "from": "MT5,b",
+        "to": "MT5,s"
+      },
+      {
+        "from": "M5A,b",
+        "to": "GND24,p1"
+      },
+      {
+        "from": "M5B,b",
+        "to": "GND25,p1"
+      },
+      {
+        "from": "MS,s",
+        "to": "GND26,p1"
+      },
+      {
+        "from": "MS,b",
+        "to": "MS,s"
+      },
+      {
+        "from": "BUF,out_m",
+        "to": "GND27,p1"
+      },
+      {
+        "from": "RL,p2",
+        "to": "GND28,p1"
+      },
+      {
+        "from": "LAS1,p1",
+        "to": "MZM1,pin"
+      },
+      {
+        "from": "MZM1,vp",
+        "to": "PRBS1,p1"
+      },
+      {
+        "from": "MZM1,pout",
+        "to": "PD1,po_p"
+      },
+      {
+        "from": "PD1,an",
+        "to": "ITST,p2"
+      },
+      {
+        "from": "ITST,p2",
+        "to": "RPD,p1"
+      },
+      {
+        "from": "RPD,p2",
+        "to": "LIN,p1"
+      },
+      {
+        "from": "MS,d",
+        "to": "MN1,g"
+      },
+      {
+        "from": "MN1,g",
+        "to": "LIN,p2"
+      },
+      {
+        "from": "LIN,p2",
+        "to": "MP1,g"
+      },
+      {
+        "from": "LIN,p2",
+        "to": "RF,p1"
+      },
+      {
+        "from": "LF,p2",
+        "to": "M3B,g"
+      },
+      {
+        "from": "MP1,d",
+        "to": "MN1,d"
+      },
+      {
+        "from": "MP1,d",
+        "to": "M3B,g"
+      },
+      {
+        "from": "RF,p2",
+        "to": "LF,p1"
+      },
+      {
+        "from": "MPR,g",
+        "to": "MNR,g"
+      },
+      {
+        "from": "MNR,g",
+        "to": "MNR,d"
+      },
+      {
+        "from": "MNR,d",
+        "to": "MPR,d"
+      },
+      {
+        "from": "MPR,d",
+        "to": "CREF,p1"
+      },
+      {
+        "from": "CREF,p1",
+        "to": "M3A,g"
+      },
+      {
+        "from": "IREF,p2",
+        "to": "MB,d"
+      },
+      {
+        "from": "MB,d",
+        "to": "MB,g"
+      },
+      {
+        "from": "MB,d",
+        "to": "MT3,g"
+      },
+      {
+        "from": "MB,d",
+        "to": "MT5,g"
+      },
+      {
+        "from": "MB,d",
+        "to": "MT4,g"
+      },
+      {
+        "from": "M3A,s",
+        "to": "MT3,d"
+      },
+      {
+        "from": "MT3,d",
+        "to": "M3B,s"
+      },
+      {
+        "from": "M3A,d",
+        "to": "RD3A,p1"
+      },
+      {
+        "from": "RD3A,p1",
+        "to": "M4B,g"
+      },
+      {
+        "from": "RD3A,p2",
+        "to": "LD3A,p1"
+      },
+      {
+        "from": "RD3B,p1",
+        "to": "M3B,d"
+      },
+      {
+        "from": "M3B,d",
+        "to": "M4A,g"
+      },
+      {
+        "from": "RD3B,p2",
+        "to": "LD3B,p1"
+      },
+      {
+        "from": "M4A,s",
+        "to": "MT4,d"
+      },
+      {
+        "from": "MT4,d",
+        "to": "M4B,s"
+      },
+      {
+        "from": "M4A,d",
+        "to": "RD4A,p1"
+      },
+      {
+        "from": "RD4A,p1",
+        "to": "CLm,p1"
+      },
+      {
+        "from": "BUF,in_m",
+        "to": "ROm,p1"
+      },
+      {
+        "from": "CLm,p1",
+        "to": "BUF,in_m"
+      },
+      {
+        "from": "RD4A,p2",
+        "to": "LD4A,p1"
+      },
+      {
+        "from": "RD4B,p1",
+        "to": "M4B,d"
+      },
+      {
+        "from": "M4B,d",
+        "to": "CLp,p1"
+      },
+      {
+        "from": "M4B,d",
+        "to": "ROp,p1"
+      },
+      {
+        "from": "CLp,p1",
+        "to": "BUF,in_p"
+      },
+      {
+        "from": "RD4B,p2",
+        "to": "LD4B,p1"
+      },
+      {
+        "from": "M5A,g",
+        "to": "ROp,p2"
+      },
+      {
+        "from": "ROp,p2",
+        "to": "RXp,p1"
+      },
+      {
+        "from": "RXp,p1",
+        "to": "COp,p1"
+      },
+      {
+        "from": "M5B,g",
+        "to": "ROm,p2"
+      },
+      {
+        "from": "ROm,p2",
+        "to": "RXm,p1"
+      },
+      {
+        "from": "RXm,p1",
+        "to": "COm,p1"
+      },
+      {
+        "from": "M5A,s",
+        "to": "MT5,d"
+      },
+      {
+        "from": "MT5,d",
+        "to": "M5B,s"
+      },
+      {
+        "from": "M5A,d",
+        "to": "M5C,d"
+      },
+      {
+        "from": "M5C,d",
+        "to": "M5C,g"
+      },
+      {
+        "from": "M5C,g",
+        "to": "M5D,g"
+      },
+      {
+        "from": "MS,g",
+        "to": "M5D,d"
+      },
+      {
+        "from": "M5B,d",
+        "to": "M5D,d"
+      },
+      {
+        "from": "BUF,out_p",
+        "to": "ADC1,inp"
+      },
+      {
+        "from": "ADC1,out",
+        "to": "FFE1,inp"
+      },
+      {
+        "from": "FFE1,out",
+        "to": "DFE1,inp"
+      },
+      {
+        "from": "DFE1,out",
+        "to": "RL,p1"
+      }
+    ],
+    "probes": [
+      {
+        "name": "in_rx",
+        "at": "ITST,p2",
+        "color": "#64748b"
+      },
+      {
+        "name": "out_rx",
+        "at": "BUF,out_p",
+        "color": "#2563eb"
+      },
+      {
+        "name": "vtia",
+        "at": "MN1,d",
+        "color": "#dc2626"
+      },
+      {
+        "name": "vref",
+        "at": "MNR,d",
+        "color": "#16a34a"
+      },
+      {
+        "name": "vminus",
+        "at": "RD4A,p1",
+        "color": "#9333ea"
+      },
+      {
+        "name": "ap",
+        "at": "RD3B,p1",
+        "color": "#0891b2"
+      },
+      {
+        "name": "voc",
+        "at": "MS,g",
+        "color": "#d97706"
+      },
+      {
+        "name": "popt",
+        "at": "PD1,po_p",
+        "color": "#db2777"
+      }
+    ],
+    "globals": {
+      "baud": 25000000000.0
+    },
+    "notes": [
+      {
+        "x": 0,
+        "y": -160,
+        "title": "01   Optical input and shunt-feedback TIA",
+        "lines": [
+          "25 Gb/s NRZ • PRBS9 • 1310 nm • 6 dB extinction",
+          "ITST injects 1 A in AC only. Read out_rx in dBΩ.",
+          "RF sets gain. LIN and LF shape the high end.",
+          "The replica inverter tracks the input trip point."
+        ]
+      },
+      {
+        "x": 1050,
+        "y": -160,
+        "title": "02   Differential gain and peaking",
+        "lines": [
+          "Two CML stages share the MB bias. LD3 and LD4",
+          "peak the resistive drain loads. The passband sweep",
+          "starts at 300 MHz above the offset servo corner.",
+          "Sweep down to 100 kHz to see DC rejection."
+        ]
+      },
+      {
+        "x": 2020,
+        "y": -160,
+        "title": "03   Baud-rate ADC and equalization",
+        "lines": [
+          "BUF senses the differential output with unity gain.",
+          "Link samples out_rx once per UI, adds the integrated",
+          "noise as white Gaussian samples, then applies 6-bit",
+          "quantization, a 7-tap FFE and a 1-tap DFE."
+        ]
+      },
+      {
+        "x": 460,
+        "y": 940,
+        "title": "04   DC offset cancellation",
+        "lines": [
+          "RO, RX and CO average the output pair and lower",
+          "its common mode. The M5 differential pair and",
+          "mirror adjust the MS photocurrent sink. Compare",
+          "vtia with vref and inspect voc as laser power varies."
+        ]
+      },
+      {
+        "x": 2280,
+        "y": 730,
+        "title": "Run the design flow",
+        "lines": [
+          "Run through step 3 for the baseline. Step 4 searches",
+          "feedback resistance, input multiplicity, LIN and LD3",
+          "for maximum slicer SNR. Each trial recomputes noise",
+          "and refits the DSP. Steps 5–7 check the selected design",
+          "over a longer record. Allow several minutes.",
+          "The short training record and Gaussian Q fit are for",
+          "design comparisons. They cannot establish a BER floor."
+        ]
+      }
+    ]
+  },
+  "analysis": {
+    "mode": "transient",
+    "t_stop": 3.6e-08,
+    "points": 7200,
+    "dtmax": 2.5e-12,
+    "link": {
+      "probe": "out_rx",
+      "skip": 500
+    }
+  },
+  "flow": {
+    "name": "25 Gb/s receiver • maximize slicer SNR",
+    "vars": {
+      "rf": 500.0,
+      "m_in": 8.0,
+      "lin_ph": 250.0,
+      "lf_ph": 200.0,
+      "l1_ph": 400.0,
+      "l2_ph": 300.0,
+      "rd1": 200.0,
+      "rd2": 150.0
+    },
+    "set": {
+      "RF.R": "rf",
+      "MN1.m": "m_in",
+      "MP1.m": "2*m_in",
+      "MNR.m": "m_in/4",
+      "MPR.m": "m_in/2",
+      "LIN.L": "lin_ph*1e-12",
+      "LF.L": "lf_ph*1e-12",
+      "LD3A.L": "l1_ph*1e-12",
+      "LD3B.L": "l1_ph*1e-12",
+      "LD4A.L": "l2_ph*1e-12",
+      "LD4B.L": "l2_ph*1e-12",
+      "RD3A.R": "rd1",
+      "RD3B.R": "rd1",
+      "RD4A.R": "rd2",
+      "RD4B.R": "rd2"
+    },
+    "steps": [
+      {
+        "id": "ac0",
+        "kind": "analysis",
+        "title": "Passband transimpedance",
+        "analysis": {
+          "mode": "ac",
+          "f_start": 300000000.0,
+          "f_stop": 60000000000.0,
+          "points": 91
+        },
+        "outputs": {
+          "zt_db": "at(out_rx, 3e8)",
+          "bw_ghz": "bw_3db(out_rx)/1e9",
+          "peak_db": "max(out_rx) - at(out_rx, 3e8)"
+        }
+      },
+      {
+        "id": "noise0",
+        "kind": "analysis",
+        "title": "Integrated output noise",
+        "analysis": {
+          "mode": "noise",
+          "probe": "out_rx",
+          "f_start": 100000000.0,
+          "f_stop": 60000000000.0,
+          "points": 61
+        },
+        "outputs": {
+          "noise_v": "vn_rms"
+        }
+      },
+      {
+        "id": "eye0",
+        "kind": "analysis",
+        "title": "Baseline ADC and DSP",
+        "set": {
+          "ADC1.noise_rms": "noise_v"
+        },
+        "analysis": {
+          "mode": "transient",
+          "t_stop": 3.6e-08,
+          "points": 7200,
+          "dtmax": 2.5e-12,
+          "link": {
+            "probe": "out_rx",
+            "skip": 500
+          }
+        },
+        "outputs": {
+          "snr_db": "link_snr_db",
+          "log_ber": "link_log_ber"
+        }
+      },
+      {
+        "id": "opt",
+        "kind": "optimize",
+        "title": "Maximize slicer SNR",
+        "inner": [
+          "noise0",
+          "eye0"
+        ],
+        "method": "bayes",
+        "iters": 8,
+        "objective": "snr_db",
+        "maximize": true,
+        "constraints": [],
+        "params": [
+          {
+            "var": "rf",
+            "min": 350,
+            "max": 1200
+          },
+          {
+            "var": "m_in",
+            "min": 4,
+            "max": 14
+          },
+          {
+            "var": "lin_ph",
+            "min": 10,
+            "max": 600
+          },
+          {
+            "var": "l1_ph",
+            "min": 10,
+            "max": 1500
+          }
+        ]
+      },
+      {
+        "id": "ac1",
+        "kind": "analysis",
+        "title": "Selected passband",
+        "analysis": {
+          "mode": "ac",
+          "f_start": 300000000.0,
+          "f_stop": 60000000000.0,
+          "points": 91
+        },
+        "outputs": {
+          "zt_db": "at(out_rx, 3e8)",
+          "bw_ghz": "bw_3db(out_rx)/1e9",
+          "peak_db": "max(out_rx) - at(out_rx, 3e8)"
+        }
+      },
+      {
+        "id": "noise1",
+        "kind": "analysis",
+        "title": "Selected noise",
+        "analysis": {
+          "mode": "noise",
+          "probe": "out_rx",
+          "f_start": 100000000.0,
+          "f_stop": 60000000000.0,
+          "points": 61
+        },
+        "outputs": {
+          "noise_v": "vn_rms"
+        }
+      },
+      {
+        "id": "eye1",
+        "kind": "analysis",
+        "title": "Longer PRBS9 check",
+        "set": {
+          "ADC1.noise_rms": "noise_v"
+        },
+        "analysis": {
+          "mode": "transient",
+          "t_stop": 1e-07,
+          "points": 20000,
+          "dtmax": 2.5e-12,
+          "link": {
+            "probe": "out_rx",
+            "skip": 500
+          }
+        },
+        "outputs": {
+          "snr_db": "link_snr_db",
+          "log_ber": "link_log_ber"
+        }
+      }
+    ]
+  }
+}

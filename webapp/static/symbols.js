@@ -235,6 +235,20 @@ S.ring_mod_inj = {
     <line class="${EL}" x1="50" y1="0" x2="50" y2="12"/>`,
 };
 
+S.ring_mod_thermal = {
+  // ring_mod with the heat-wave glyph of ring_selfheat and a temperature monitor
+  w: 100, h: 80,
+  pins: { pin: [0, 70], pout: [100, 70], vp: [20, 0], vn: [80, 0], temp: [100, 40] },
+  label: [0, 96], pinLabels: true,
+  draw: () => `
+    <line class="${OPT}" x1="0" y1="70" x2="100" y2="70"/>
+    <circle class="${OPT}" cx="50" cy="44" r="20"/>
+    <path class="${OPT}" d="M42 42 q4 -6 8 0 q4 6 8 0" fill="none" stroke-width="1"/>
+    <path class="${OPT}" d="M42 50 q4 -6 8 0 q4 6 8 0" fill="none" stroke-width="1"/>
+    <path class="${EL}" d="M20 0 v14 a36 36 0 0 1 60 0 v-14" fill="none" stroke-width="1.2"/>
+    <line class="${EL}" x1="70" y1="44" x2="100" y2="40" stroke-width="1" stroke-dasharray="3 2"/>`,
+};
+
 S.mzm_seg = {
   w: 120, h: 70,
   pins: { pin: [0, 35], pout: [120, 35],
@@ -1008,6 +1022,17 @@ S.mod_driver = {
     <text x="16" y="22" style="font-size:7px">DRV</text>`,
 };
 
+S.rx_adc = {
+  w: 80, h: 50,
+  pins: { inp: [0, 25], out: [80, 25] },
+  label: [20, -6], pinLabels: true,
+  draw: () => `
+    <rect class="${EL} body-fill" x="12" y="4" width="56" height="42" rx="5"/>
+    <path class="${EL}" d="M0 25 h12 M68 25 h12 M20 36 h10 v-5 h10 v-5 h10 v-5 h10"
+      fill="none" stroke-width="1.3"/>
+    <text x="22" y="16" style="font-size:8px">ADC</text>`,
+};
+
 S.rx_ffe = {
   w: 80, h: 50,
   pins: { inp: [0, 25], out: [80, 25] },
@@ -1073,7 +1098,7 @@ const HEADLINE_PARAM = {
   laser_dml: "Ith", laser_rate: "taup", mzm_tw: "vpi",
   tw_gain_seg: "i_op_ma", tw_seg: "kappa_pm", phase_pad: "phi0_rad",
   edfa: "g0_db",
-  ring_mod_inj: "tau_c", mzm_seg: "vpi", ring_selfheat: "rth_k_w",
+  ring_mod_inj: "tau_c", mzm_seg: "vpi", ring_selfheat: "rth_k_w", ring_mod_thermal: "rth_k_w",
   phase_shifter: "vpi", pn_phase_shifter: "length_m",
   pn_phase_shifter_tw: "length_m",
   waveguide: "length_m", splitter: "split_ratio", dir_coupler: "coupling",
@@ -1083,7 +1108,7 @@ const HEADLINE_PARAM = {
   photodiode: "R", apd: "M", vdc: "V", vpulse: "v2", vsin: "V", idc: "I",
   resistor: "R", capacitor: "C", inductor: "L", diode: "Is",
   nmos: "W", pmos: "W", opamp: "A", tia: "gain_ohm", ctle: "peaking_db",
-  rx_ffe: "n_taps", rx_dfe: "n_taps", ami_rx: "model",
+  rx_adc: "n_bits", rx_ffe: "n_taps", rx_dfe: "n_taps", ami_rx: "model",
   mod_driver: "peaking_db", pcb_link: "loss_db",
   channel: "loss_db", s2p_channel: "z0", fiber_cd: "length_km",
   fiber_nl: "gamma_per_W_km",

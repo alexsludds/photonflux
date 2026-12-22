@@ -81,6 +81,29 @@ def test_netlist_keys_fets_by_corner(simulate):
     assert meta["sky130_geoms"][key] == ("nfet_01v8", 1.0, 0.15, "ss")
 
 
+@pytest.mark.parametrize("pdk,device,settings,geom", [
+    ("gf180", "nfet_03v3", {"w_um": 7}, {"w": 7, "l": 0.28}),
+    ("freepdk45", "pmos_vtg", {"l_um": 0.06}, {"w": 2, "l": 0.06}),
+    ("asap7", "nmos_rvt", {"nfin": 4}, {"nfin": 4}),
+    ("sg13g2", "sg13_lv_nmos", {"ng": 2}, {"w": 1, "l": 0.13, "ng": 2}),
+])
+def test_optional_fet_geometry_and_corners(simulate, pdk, device, settings, geom):
+    sch = _fet_schematic("ss")
+    sch["instances"]["M1"] = {"type": f"{pdk}_{device}", "settings": settings}
+    net, meta = simulate.schematic_to_netlist(sch)
+    key = net["instances"]["M1"]["component"]
+    assert meta["has_osdi"]
+    assert meta["pdk_geoms"][key] == dict(pdk=pdk, device=device, corner="ss", **geom)
+    sch["corner"] = "all"
+    if pdk in ("freepdk45", "asap7"):
+        assert simulate.sch_corners(sch) == ("tt", "ss", "ff")
+        sch["corner"] = "sf"
+        with pytest.raises(simulate.NetlistError, match="supports"):
+            simulate.sch_corners(sch)
+    else:
+        assert simulate.sch_corners(sch) == CORNERS
+
+
 def test_netlist_refuses_a_multi_corner_schematic(simulate):
     """"all" is resolved into one run per corner before the netlist is built;
     reaching the netlist with several corners is a routing error, not a

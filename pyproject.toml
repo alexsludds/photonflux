@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "photonflux"
-version = "0.2.0"
+version = "0.2.2"
 description = "Differentiable photonic + analog co-simulation in Python: Verilog-A (OpenVAF/OSDI) photonics + SKY130 electronics in one JAX/circulax system"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -30,12 +30,18 @@ dev = ["pytest"]
 eye = ["stateye @ git+https://github.com/DerekK44/stateye@db947b27f76b0f6a8bcf09dbee73a541ac530331"]
 # Bayesian optimization for the webapp flow Optimize step (webapp/bayesopt.py)
 bo = ["botorch>=0.14"]
+# A C compiler for the fixed-step transient's generated loop
+# (photonflux/native.py), on machines without cc, clang or gcc.
+native = ["ziglang"]
 
 [project.scripts]
 photonflux = "photonflux.cli:main"
 
 [tool.setuptools]
 packages = ["photonflux"]
+
+[tool.setuptools.package-data]
+photonflux = ["pdk_sources.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

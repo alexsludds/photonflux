@@ -93,7 +93,7 @@ function toast(msg, { err = false, action = null, label = "", ms = 0 } = {}) {
   setTimeout(() => el.remove(), ms || (err || action ? 7000 : 3500));
 }
 
-const modalOpen = () => !!document.querySelector(".modal-backdrop");
+const modalOpen = () => !!document.querySelector(".modal-backdrop, dialog[open]");
 
 // A modal surface: Esc or a click on the backdrop closes it, focus stays in it
 // and returns to where it was.
@@ -168,7 +168,9 @@ function openMainMenu() {
   showContextMenu(r.left, r.bottom + 6, [
     { label: "New schematic", action: newTab },
     { label: "Open file…", action: () => $("file-load").click() },
-    { label: "Browse examples…", hint: "E", action: () => openGallery() },
+    { label: "Library…", hint: "E", action: () => openGallery() },
+    { label: "Lessons", hint: "L", action: () => railShow("learn") },
+    { label: "Run history…", action: () => $("history-run").click() },
     { label: "Save as JSON", hint: "⌘S", action: saveJSON },
     { label: "Export results as CSV", disabled: !(lastResult?.ok && lastResult.traces),
       action: () => $("btn-csv").click() },
@@ -185,7 +187,7 @@ function openMainMenu() {
 function openShortcuts() {
   const rows = [
     ["Search everything", "⌘K"], ["Run", "⌘↩"], ["Stop, cancel, deselect", "Esc"],
-    ["Find a part", "I"], ["Browse examples", "E"], ["Place a probe", "P"], ["Place ground", "G"],
+    ["Find a part", "I"], ["Library", "E"], ["Lessons", "L"], ["Place a probe", "P"], ["Place ground", "G"],
     ["Rotate", "R"], ["Flip horizontal / vertical", "F / ⇧F"],
     ["Duplicate", "⌘D"], ["Copy, cut, paste", "⌘C  ⌘X  ⌘V"], ["Delete", "Del"],
     ["Select all", "⌘A"], ["Add to selection", "⇧ click"], ["Select an area", "⇧ drag"],
@@ -200,7 +202,7 @@ function openShortcuts() {
 }
 
 // ---------------------------------------------------------------------------
-// command palette (Cmd+K): actions, parts, examples and the circuit's parts
+// command palette (Cmd+K): actions, parts, lessons, examples and the circuit's parts
 // ---------------------------------------------------------------------------
 function partGlyph(type, w = 34, h = 26) {
   const sym = S[type];
@@ -214,7 +216,10 @@ function commandItems() {
   const act = (t, sub, run) => ({ g: "Actions", t, sub: keyText(sub), run });
   const items = [
     act("Run simulation", "⌘↩", () => runSim("all")),
-    act("Browse examples", "E", () => openGallery()),
+    act("Browse the library", "E", () => openGallery()),
+    act("Browse lessons", "L", () => railShow("learn")),
+    act("Run history", "", () => $("history-run").click()),
+    act("Robustness study", "", () => $("robust-run").click()),
     act("New schematic", "", newTab),
     act("Open file", "", () => $("file-load").click()),
     act("Save as JSON", "⌘S", saveJSON),
@@ -239,8 +244,12 @@ function commandItems() {
   for (const { type, entry } of placeableParts())
     items.push({ g: "Place a part", t: entry.label, sub: entry.category, type, key: type,
                  run: () => armPlacement(type) });
+  for (const [id, m] of Object.entries(pfLearn.INDEX.lessons || {}))
+    items.push({ g: "Lessons", t: m.title, sub: `${m.minutes} min`, run: () => pfLearn.startLesson(id) });
+  for (const [id, lab] of Object.entries(labCases))
+    items.push({ g: "Guided experiments", t: lab.title, sub: "", key: lab.help, run: () => openLab(id) });
   for (const ex of EXAMPLES)
-    items.push({ g: "Examples", t: ex.title, sub: ex.group, run: () => loadExample(ex.id) });
+    items.push({ g: "Library", t: ex.title, sub: ex.group, run: () => loadExample(ex.id) });
   return items;
 }
 
@@ -258,7 +267,7 @@ function matchScore(q, title, extra = "") {
 
 function openCommand() {
   const all = commandItems();
-  const m = openModal(`<input type="text" placeholder="Search parts, examples and actions" role="combobox"
+  const m = openModal(`<input type="text" placeholder="Search parts, circuits, lessons and actions" role="combobox"
       aria-expanded="true" autocomplete="off" spellcheck="false" aria-label="Search">
     <div class="cmd-list" role="listbox"></div>`, "cmd", "Search");
   const inp = m.el.querySelector("input"), list = m.el.querySelector(".cmd-list");
@@ -316,7 +325,8 @@ function openCommand() {
 }
 
 // ---------------------------------------------------------------------------
-// example gallery: every example with its schematic drawn from the document
+// library: guided experiments, then every example with its schematic drawn
+// from the document and links to the lessons built on it
 // ---------------------------------------------------------------------------
 const thumbCache = new Map();
 
@@ -369,9 +379,9 @@ async function fillThumb(el) {
 
 function openGallery() {
   const groups = [...new Set(EXAMPLES.map((e) => e.group || "More"))];
-  const m = openModal(`${modalHead("Examples", `<div class="search-field">${icon("search")}
-      <input type="text" placeholder="Filter examples" spellcheck="false" aria-label="Filter examples"></div>`)}
-    <div class="gal-main"><nav class="gal-nav"></nav><div class="gal-list"></div></div>`, "gallery", "Examples");
+  const m = openModal(`${modalHead("Library", `<div class="search-field">${icon("search")}
+      <input type="text" placeholder="Filter the library" spellcheck="false" aria-label="Filter the library"></div>`)}
+    <div class="gal-main"><nav class="gal-nav"></nav><div class="gal-list"></div></div>`, "gallery", "Library");
   const list = m.el.querySelector(".gal-list"), nav = m.el.querySelector(".gal-nav");
   const inp = m.el.querySelector("input");
   const io = new IntersectionObserver((es) => es.forEach((e) => {
@@ -381,17 +391,22 @@ function openGallery() {
   const fill = () => {
     const q = inp.value.trim().toLowerCase();
     const hit = EXAMPLES.filter((e) => !q || q.split(/\s+/).every((w) =>
-      `${e.title} ${e.description} ${e.group}`.toLowerCase().includes(w)));
-    list.innerHTML = groups.map((g, gi) => {
+      `${e.title} ${e.description} ${e.group} ${e.id}`.toLowerCase().includes(w)));
+    const labs = Object.entries(labCases).filter(([, l]) => !q || q.split(/\s+/).every((w) =>
+      `guided experiments ${l.title} ${l.help}`.toLowerCase().includes(w)));
+    list.innerHTML = (labs.length ? `<section data-g="labs"><h3>Guided experiments</h3><div class="gal-grid">${
+      labs.map(([id]) => labCard(id)).join("")}</div></section>` : "") + (groups.map((g, gi) => {
       const xs = hit.filter((e) => (e.group || "More") === g);
       return xs.length ? `<section data-g="${gi}"><h3>${uiEsc(g)}</h3><div class="gal-grid">${xs.map((e) => {
         // the description often repeats the title: only show what it adds
         const d = e.description && e.description !== e.title ? e.description : "";
         return `<button class="gal-card" data-id="${uiEsc(e.id)}"><div class="gal-thumb" data-ex="${uiEsc(e.id)}"></div>
-          <div class="t">${uiEsc(e.title)}</div><div class="d">${uiEsc(d)}</div></button>`;
+          <div class="t"><span class="num">${/^\d+/.exec(e.id)?.[0] || ""}</span>${uiEsc(e.title)}</div><div class="d">${uiEsc(d)}</div>${
+            pfLearn.lessonsFor(e.id).map((l) => `<span class="gal-lesson" role="link" tabindex="0" data-lesson="${uiEsc(l)}">${
+              icon("learn")}${uiEsc(pfLearn.INDEX.lessons[l].title)}</span>`).join("")}</button>`;
       }).join("")}</div></section>` : "";
-    }).join("") || `<div class="empty">No example matches “${uiEsc(q)}”.</div>`;
-    nav.innerHTML = groups.map((g, gi) => {
+    }).join("") || (labs.length ? "" : `<div class="empty">Nothing in the library matches “${uiEsc(q)}”.</div>`));
+    nav.innerHTML = (labs.length ? `<button data-g="labs">Guided experiments<span>${labs.length}</span></button>` : "") + groups.map((g, gi) => {
       const n = hit.filter((e) => (e.group || "More") === g).length;
       return n ? `<button data-g="${gi}">${uiEsc(g)}<span>${n}</span></button>` : "";
     }).join("");
@@ -410,14 +425,21 @@ function openGallery() {
     if (b) list.scrollTo({ top: list.querySelector(`section[data-g="${b.dataset.g}"]`).offsetTop - list.offsetTop });
   });
   list.addEventListener("click", (e) => {
-    const b = e.target.closest(".gal-card");
-    if (b) { m.close(); loadExample(b.dataset.id); }
+    const lesson = e.target.closest("[data-lesson]"), b = e.target.closest(".gal-card, .lab-card");
+    if (!b) return;
+    m.close();
+    if (lesson) pfLearn.startLesson(lesson.dataset.lesson);
+    else if (b.dataset.lab) openLab(b.dataset.lab);
+    else loadExample(b.dataset.id);
+  });
+  list.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches("[data-lesson]")) { e.preventDefault(); e.target.click(); }
   });
   inp.addEventListener("input", fill);
   inp.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();   // or the same key also presses the button that gets the focus back
-    list.querySelector(".gal-card")?.click();
+    list.querySelector(".gal-card, .lab-card")?.click();
   });
   fill();
   inp.focus();
@@ -463,6 +485,8 @@ function initShell() {
   if (!isMac) document.querySelectorAll("kbd").forEach((k) => { k.textContent = keyText(k.textContent); });
   $("btn-menu").addEventListener("click", openMainMenu);
   $("btn-command").addEventListener("click", openCommand);
+  $("btn-library").addEventListener("click", openGallery);
+  $("btn-learn").addEventListener("click", () => railShow("learn"));
   $("right-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (b) setRightView(b.dataset.view, true);
@@ -470,10 +494,12 @@ function initShell() {
   $("canvas-empty").addEventListener("click", (e) => {
     const a = e.target.closest("button")?.dataset.act;
     if (a === "examples") openGallery();
-    if (a === "parts") { setPane("left", true); $("palette-search").focus(); }
+    if (a === "learn") railShow("learn");
+    if (a === "parts") { railShow("parts"); $("palette-search").focus(); }
   });
   window.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "k"
+        && !document.querySelector("dialog[open]")) {
       e.preventDefault();
       openCommand();
     }

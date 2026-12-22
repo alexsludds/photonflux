@@ -6,13 +6,13 @@
 <meta name="color-scheme" content="dark light">
 <title>photonflux</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' rx='4.5' fill='%23121514'/%3E%3Ccircle cx='10' cy='8' r='4.2' stroke='%23ffb224' stroke-width='1.8' fill='none'/%3E%3Cpath d='M2.5 14.6h15' stroke='%23ffb224' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
-<script>
-// before first paint: the stored theme (none = follow the system)
-try { const t = localStorage.getItem("photonflux_theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
-</script>
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/vendor/uPlot.min.css">
 <link rel="stylesheet" href="/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/learn.css">
+<link rel="stylesheet" href="/experiments.css">
+<link rel="stylesheet" href="/lab-stage.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -46,6 +46,15 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
     <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500"/></symbol>
     <symbol id="i-up" viewBox="0 0 16 16"><path d="M4.500 9.500 8 6l3.500 3.500"/></symbol>
     <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 3v7M5 7.500 8 10.500l3-3M3.500 13h9"/></symbol>
+    <symbol id="i-learn" viewBox="0 0 16 16"><path d="M1.5 6.300 8 3.200l6.500 3.100L8 9.400zM4 7.700v3.500c0 .9 1.800 1.800 4 1.800s4-.9 4-1.800V7.700"/></symbol>
+    <symbol id="i-library" viewBox="0 0 16 16"><path d="M3 3h2.700v10H3zM5.700 3h2.700v10H5.700zM9.300 3.900l2.500-.7 2.300 9-2.500.7z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.500 8.500 3 3 6-7"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 16 16"><path d="M5.500 2.500h5M6.500 2.500v4L4.300 9.300h7.400L9.500 6.500v-4M8 9.300v4.200"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 16 16"><path d="M1.800 11c2.500 0 2.500-6 5-6s2.500 6 7.400 6"/><path d="M1.800 8c3 0 3.500 3.500 5.500 3.500S10 5.500 14.200 5.500" stroke-dasharray="1.500 2"/></symbol>
+    <symbol id="i-share" viewBox="0 0 16 16"><path d="M8 9.500V2.500M5.300 5 8 2.500 10.700 5M4 7.500H3v6h10v-6h-1"/></symbol>
+    <symbol id="i-history" viewBox="0 0 16 16"><path d="M3.200 5.500a5.300 5.300 0 1 1-.5 3M2.800 2.700v3h3M8 5.300V8.300l2 1.200"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 16 16"><path d="m3 13 .6-2.700 7.200-7.200 2.100 2.100-7.200 7.200z"/></symbol>
+    <symbol id="i-present" viewBox="0 0 16 16"><rect x="2.500" y="3" width="11" height="7.500" rx="1"/><path d="M8 10.500v2.500M5.500 13h5"/></symbol>
   </defs>
 </svg>
 
@@ -57,7 +66,9 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
   <div id="tabs" role="tablist" aria-label="Open schematics"></div>
   <button id="btn-newtab" class="icon-btn" title="New schematic"><svg class="ico"><use href="#i-plus"/></svg></button>
   <span class="tb-spacer"></span>
-  <button id="btn-command" title="Search parts, examples and actions">
+  <button id="btn-library" class="text-btn" title="Example circuits and guided experiments (E)"><svg class="ico"><use href="#i-library"/></svg><span>Library</span></button>
+  <button id="btn-learn" class="text-btn" title="Interactive lessons (L)"><svg class="ico"><use href="#i-learn"/></svg><span>Learn</span></button>
+  <button id="btn-command" title="Search parts, circuits, lessons and actions">
     <svg class="ico"><use href="#i-search"/></svg><span>Search</span><kbd>&#8984;K</kbd></button>
   <span id="run-progress-label" hidden></span>
   <span id="run-status" role="status" aria-live="polite"></span>
@@ -79,10 +90,21 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
   <span id="run-progress" hidden aria-hidden="true"><span id="run-progress-fill"></span></span>
 </header>
 
+<dialog id="experiments" class="modal" aria-labelledby="exp-heading">
+  <div class="modal-head"><h2 id="exp-heading" class="modal-title"></h2>
+    <button id="exp-close" class="icon-btn" title="Close (Esc)" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></div>
+  <div id="exp-content" class="modal-body"></div>
+</dialog>
+
 <input type="file" id="file-load" accept=".json" hidden>
 
 <div id="main">
-  <aside id="palette" aria-label="Parts">
+  <aside id="sidepanel">
+    <div id="rail" class="seg" role="tablist" aria-label="Left panel">
+      <button type="button" role="tab" class="rail-btn on" data-panel="parts">Parts</button>
+      <button type="button" role="tab" class="rail-btn" data-panel="learn">Learn</button>
+    </div>
+    <div id="palette" class="sp-pane" data-pane="parts">
     <div class="search-field">
       <svg class="ico"><use href="#i-search"/></svg>
       <input id="palette-search" type="text" placeholder="Find a part" title="Find a part (I)"
@@ -94,6 +116,8 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
       <button id="btn-upva" class="text-btn"
         title="Compile a Verilog-A model via openvaf/bosdi to a JAX component and add it to the parts list. All ports are electrical; bridge power-domain optical ports with the Field/Power adapters."><svg class="ico"><use href="#i-plus"/></svg><span>Verilog-A model&hellip;</span></button>
     </div>
+    </div>
+    <div id="learn" class="sp-pane" data-pane="learn" hidden></div>
   </aside>
 
   <section id="center">
@@ -116,8 +140,9 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
       <div id="subcircuit-crumb" hidden></div>
       <div id="canvas-empty" hidden>
         <h2>Start with a circuit</h2>
-        <p>Open one of the examples and change it, or drag parts in from the left.</p>
-        <div><button class="btn primary" data-act="examples">Browse examples</button>
+        <p>Open a working circuit and change it, follow a lesson, or drag parts in from the left.</p>
+        <div><button class="btn primary" data-act="examples">Browse the library</button>
+          <button class="btn" data-act="learn">Start a lesson</button>
           <button class="btn" data-act="parts">Find a part</button></div>
       </div>
       <div id="canvas-hint" role="status"></div>
@@ -146,10 +171,17 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
         <button class="rtab" data-tab="link">Link</button>
         <button class="rtab" data-tab="op">Operating point</button>
         <button class="rtab" data-tab="log">Log</button>
+        <span id="run-source" role="status"></span>
         <span class="tb-spacer"></span>
         <label id="flow-view-wrap" hidden title="Which flow step the Waveforms, Eye, Link and Operating point tabs show">Showing
           <select id="flow-view"></select></label>
-        <button id="btn-csv" class="text-btn" title="Download results as CSV"><svg class="ico"><use href="#i-download"/></svg>CSV</button>
+        <div id="run-actions">
+          <button id="pin-run" class="text-btn" title="Keep this run as the baseline to compare later runs with"><svg class="ico"><use href="#i-pin"/></svg><span>Pin</span></button>
+          <button id="compare-run" class="text-btn" title="Compare this run with the pinned baseline"><svg class="ico"><use href="#i-compare"/></svg><span>Compare</span></button>
+          <button id="history-run" class="text-btn" title="Earlier runs on this device"><svg class="ico"><use href="#i-history"/></svg><span>History</span></button>
+          <button id="share-run" class="text-btn" title="Share this run as a link or a file, or save its plots as SVG"><svg class="ico"><use href="#i-share"/></svg><span>Share</span></button>
+          <button id="btn-csv" class="text-btn" title="Download results as CSV"><svg class="ico"><use href="#i-download"/></svg><span>CSV</span></button>
+        </div>
         <button id="btn-results-max" class="icon-btn" title="Maximize results"><svg class="ico"><use href="#i-max"/></svg></button>
         <button id="btn-results-close" class="icon-btn" title="Close results"><svg class="ico"><use href="#i-close"/></svg></button>
       </div>
@@ -316,6 +348,7 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
         <div id="an-modes" class="modes" role="radiogroup" aria-label="Analysis type"></div>
         <select id="sel-analysis" hidden>
           <option value="transient">Transient</option>
+          <option value="long">Long pattern</option>
           <option value="dc">DC</option>
           <option value="ac">AC</option>
           <option value="noise">Noise</option>
@@ -336,6 +369,9 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
             <label class="f"><span>Max step</span><input id="an-dtmax" type="text" value="" placeholder="auto"><em>s</em></label>
             <label class="f" title="Transient noise: photodiode shot noise, laser RIN (set rin_db < 0 on the CW laser) and TIA input noise, band-limited to the bandwidth below. N seeds re-run the compiled circuit; the eye and BER report pool all seeds."><span>Noise seeds</span><input id="an-nz-seeds" type="text" value="" placeholder="off"></label>
             <label class="f"><span>Noise bandwidth</span><input id="an-nz-bw" type="text" value="50G"><em>Hz</em></label>
+          </div>
+          <div class="an-group fields" data-mode="long" hidden>
+            <label class="f"><span>Symbols</span><input id="an-lp-symbols" type="text" value="1M"></label>
           </div>
           <div class="an-group fields" data-mode="noise" hidden>
             <label class="f"><span>From</span><input id="an-nq-fstart" type="text" value="1meg"><em>Hz</em></label>
@@ -362,6 +398,7 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
             <label class="f"><span>Impedance</span><input id="an-ac-z0" type="text" value="50"><em>&#8486;</em></label>
           </div>
         </div>
+        <p class="note" id="run-estimate"></p>
       </section>
 
       <section class="sec flow-only" id="flow-set-card" hidden>
@@ -384,7 +421,7 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
               <option value="mean">mean</option>
             </select></label>
         </div>
-        <label class="f an-group" data-mode="transient" title="BER and Q report against the PRBS source's known data (needs a PRBS source). Drop Rx FFE / Rx DFE blocks on the receive path to equalize."><span>BER at probe</span><select id="link-probe"><option value="">off</option></select></label>
+        <label class="f an-group" data-mode="transient" title="BER and Q report against the PRBS source's known data (needs a PRBS source). Place Rx ADC, Rx FFE or Rx DFE blocks to digitize or equalize the received voltage."><span>BER at probe</span><select id="link-probe"><option value="">off</option></select></label>
         <div class="lbl">Expressions <span class="dim">one per line</span></div>
         <textarea id="expr-text" rows="3" spellcheck="false"
           placeholder="iph [A] = (1.8 - vout) / 500&#10;gain_db [dB] = db(vout / vin)&#10;vpp = pk2pk(vout)"></textarea>
@@ -400,7 +437,7 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
           <textarea id="flow-step-checks" rows="2" spellcheck="false"
             placeholder="notch_db < -3"></textarea>
           <details class="help"><summary>Functions</summary><p class="note">Expressions see probes, <code>x</code>/<code>t</code> and
-            the variables: <code>min max mean xat_min xat_max cross dbp</code> and the stateye
+            the variables: <code>min max mean xat_min xat_max cross at bw_3db vn_rms link_snr_db link_q link_log_ber dbp</code> and the stateye
             figures of merit <code>rlm er_db tdecq rel_oma_db(out, in) il_db(out, in) oma_dbm</code>.</p></details>
           <div class="flow-err" id="flow-measure-err"></div>
         </div>
@@ -412,7 +449,7 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
           <div class="lbl">Parameters <span class="dim">INST.param = min : max</span></div>
           <input id="an-op-params" type="text" placeholder="MN1.w_um=0.5:4, R1.R=100:1k">
           <p class="note">Nelder-Mead over up to 8 parameters. With Corner = all,
-            every design runs at all five corners.</p>
+            every design runs at all corners shared by the selected devices.</p>
         </div>
         <div id="runcfg-panel" class="an-group" data-modes="transient dc ac noise pulse">
           <label class="switch"><h3>Sweep</h3>
@@ -444,17 +481,22 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
         </div>
       </section>
 
+      <section class="sec" id="rp-robust">
+        <h3>Robustness</h3>
+        <p class="note">See how the result moves when parameters drift: ±σ sensitivity, Monte Carlo yield and trade-offs.</p>
+        <button id="robust-run" class="btn">Set up a study</button>
+      </section>
       <section class="sec" id="rp-conditions">
         <h3>Conditions</h3>
         <label class="f" title="Signaling rate for the whole schematic. The PRBS source's unit interval (UI = 1/baud) and the eye-diagram fold both use it."><span>Baud rate</span><input id="glob-baud" type="text" value="10G"><em>Bd</em></label>
-        <label class="f" title="SKY130 process corner for every SKY130 FET on the schematic. ss = slow NMOS + PMOS, ff = fast both; the skewed names read PMOS-first in SKY130: sf = fast NMOS / slow PMOS, fs = slow NMOS / fast PMOS. 'all' runs the analysis at all five corners and overlays them; Optimize then scores the worst corner (or the mean). Each new corner extracts its own model cards the first time."><span>SKY130 corner</span>
+        <label class="f" title="Process corner for every PDK FET. ss = slow NMOS + PMOS, ff = fast both; skewed names depend on the PDK. In SKY130: sf = fast NMOS / slow PMOS, fs = slow NMOS / fast PMOS. 'all' runs the analysis at all corners shared by the selected devices and overlays them; Optimize then scores the worst corner (or the mean). Each new corner extracts its own model cards the first time."><span>Process corner</span>
           <select id="glob-corner">
             <option value="tt">tt, typical</option>
             <option value="ss">ss, slow</option>
             <option value="ff">ff, fast</option>
-            <option value="sf">sf, fast N slow P</option>
-            <option value="fs">fs, slow N fast P</option>
-            <option value="all">all five</option>
+            <option value="sf">sf, skewed</option>
+            <option value="fs">fs, skewed</option>
+            <option value="all">all corners</option>
           </select></label>
       </section>
     </div>
@@ -468,7 +510,17 @@ try { const t = localStorage.getItem("photonflux_theme"); if (t) document.docume
 <script src="/vendor/katex/contrib-auto-render.min.js"></script>
 <script src="/symbols.js"></script>
 <script src="/ui.js"></script>
+<script src="/experiments.js"></script>
+<script src="/lab-stage.js"></script>
+<script src="/ring-lab.js"></script>
+<script src="/eq-lab.js"></script>
+<script src="/lock-lab.js"></script>
+<script src="/lab.js"></script>
+<script src="/instrument.js"></script>
+<script src="/robust.js"></script>
 <script src="/app.js"></script>
 <script src="/flow.js"></script>
+<script src="/learn.js"></script>
+<script src="/learn-editor.js"></script>
 </body>
 </html>

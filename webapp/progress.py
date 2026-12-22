@@ -8,6 +8,9 @@ solver reports where it is in the ``[0, t_stop]`` time interval through a
 updating the singleton here; the frontend polls ``GET /api/progress`` on a timer
 while its ``/api/run`` request is in flight and fills a bar from these numbers.
 
+The fixed-step solver (``photonflux.fixedstep``) steps in blocks called from
+Python and reports between them, with no callback.
+
 The compile phase (which precedes stepping and can dominate the first run) emits
 no callbacks, so ``phase`` starts as ``"compiling"`` and flips to ``"solving"``
 once the first step reports — the UI shows an indeterminate bar until then.

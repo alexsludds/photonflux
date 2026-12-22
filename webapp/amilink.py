@@ -154,8 +154,8 @@ def ami_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
         log.append("IBIS-AMI report: needs a pattern source and the 'BER at probe' "
                    "probe at the Rx block's input")
         return None
-    if pattern.get("sequence", "prbs") not in ("prbs", "prbs+oma"):
-        log.append("IBIS-AMI report: needs PRBS data (sequence prbs)")
+    if pattern.get("sequence", "prbs") not in wavesrc.DATA_SEQUENCES:
+        log.append("IBIS-AMI report: needs data (sequence prbs, prbs+oma or sspr)")
         return None
     ui = float(pattern.get("ui", 100e-12))
     ts = ui / NSPUI

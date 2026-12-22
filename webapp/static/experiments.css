@@ -1,0 +1,52 @@
+/* Run history, comparison and sharing; the robustness study; results shown on
+   the schematic. */
+dialog.modal { margin: 7vh auto auto; padding: 0; border: 0; color: inherit; max-height: 86vh; }
+dialog.modal:not([open]) { display: none; }
+dialog::backdrop { background: rgba(6, 10, 8, .55); }
+#experiments { width: min(940px, 94vw); }
+#robust { width: min(760px, 94vw); }
+
+#exp-content, #robust .modal-body { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; overflow-wrap: anywhere; }
+:is(#exp-content, #robust .modal-body) > :is(p, section, table, textarea, details, div, fieldset) { width: 100%; }
+:is(#experiments, #robust) p { color: var(--ink-3); line-height: 1.5; }
+#exp-content section { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#exp-content section + section { padding-top: 10px; border-top: 1px solid var(--line); }
+#exp-content section strong { flex: 1; min-width: 160px; font-weight: 500; }
+#exp-content section span { color: var(--ink-3); }
+#exp-content select { width: auto; max-width: 50%; }
+#exp-content pre { white-space: pre-wrap; font: 12px/1.6 var(--mono); }
+#exp-content p > input { width: calc(100% - 70px); margin-right: 6px; }
+#exp-content p > .btn { vertical-align: top; }
+:is(#experiments, #robust) table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+:is(#experiments, #robust) :is(td, th) { text-align: right; padding: 6px 0 6px 14px; border-bottom: 1px solid var(--line); max-width: 240px; }
+:is(#experiments, #robust) :is(td, th):first-child { text-align: left; padding-left: 0; }
+:is(#experiments, #robust) th { color: var(--ink-3); font-weight: 400; }
+.exp-charts { display: flex; gap: 8px; flex-wrap: wrap; }
+.exp-charts svg { flex: 1; min-width: min(350px, 100%); max-width: 100%; border-radius: 6px; }
+
+#robust fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+#robust fieldset:not([hidden]), #rb-knobs > div, #rb-goals > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#robust label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+#robust :is(input, select) { width: auto; } #robust input { width: 96px; } #robust select { max-width: min(310px, 80vw); }
+#rb-knobs, #rb-goals { width: 100%; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+#rb-goals { padding-top: 12px; margin-top: 4px; border-top: 1px solid var(--line); }
+#rb-goals > .btn { align-self: flex-start; }
+#rb-knobs label { margin-left: auto; }
+#rb-status:empty { display: none; }
+#rb-results { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; overflow: auto; }
+#rb-results:empty { display: none; }
+#rb-results h4 { margin: 8px 0 0; }
+#rb-results canvas { background: var(--canvas); width: 100%; border-radius: 8px; }
+
+/* overlays on the schematic */
+#instrument { display: flex; align-items: center; gap: 8px; margin-left: 4px; padding-left: 5px; border-left: 1px solid var(--line-strong); min-width: 0; }
+#instrument select { width: auto; flex: none; background-color: transparent; border-color: transparent; color: var(--ink-2); }
+#instrument select:hover { background-color: var(--hover); }
+#instrument span { display: flex; align-items: center; gap: 8px; }
+#instrument input { width: 120px; }
+#instrument output { color: var(--ink-3); font-size: 12px; padding-right: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#instrument output:empty { display: none; }
+#instrument-overlay { pointer-events: none; font: 11px var(--mono); }
+#instrument-model { font-size: 12px; line-height: 1.55; color: var(--ink-2); padding-bottom: 8px; }
+#instrument-model strong { color: var(--ink); font-weight: 600; }
+#instrument-model svg { display: block; width: 100%; background: var(--field); margin: 6px 0; border-radius: 6px; }

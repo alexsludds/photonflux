@@ -26,7 +26,7 @@ container image does this, so production runs exactly one process.
 The canvas is in the middle, with parts on the left, results below, and a right
 column with two views: **Simulate** (what to run) and **Circuit** (the parts and
 probes, or whatever is selected). `Cmd+K` searches everything: actions, parts,
-examples and the parts of the open circuit. `E` opens the example gallery and
+examples and the parts of the open circuit. `E` opens the Library, `L` opens Learn and
 `?` lists every shortcut.
 
 * **Place**: drag a part from the list, or click it and then the canvas
@@ -81,7 +81,15 @@ examples and the parts of the open circuit. `E` opens the example gallery and
   steps (fine sampling, ~16k points).
 * **Analyses** (Simulate view): transient (adaptive Diffrax PID or fixed-step BDF2 —
   auto-selects BDF2 for SKY130/OSDI devices, stiff lasers/injection rings and
-  pattern-driven circuits), DC operating point, a vectorized DC sweep of any
+  pattern-driven circuits. BDF2 runs on `photonflux/fixedstep.py`, which
+  eliminates the linear part of the circuit once and iterates only on the
+  nonlinear unknowns; it falls back to circulax's solver where that does not
+  apply, and `"newton": "full"` in the analysis forces circulax's. With a C
+  compiler on the machine (`cc`, `clang`, `gcc`, or `pip install
+  photonflux[native]`) the iteration runs as C generated from the device models,
+  2–6x faster than the JAX version; SKY130 transistors always use JAX.
+  `PHOTONFLUX_CC` names the compiler, and `PHOTONFLUX_CC=0` turns the C off),
+  DC operating point, a vectorized DC sweep of any
   instance parameter (with an optional stepped second parameter for curve
   families, SPICE `.step` style; instance `* (all)` sweeps the parameter in
   lockstep on *every* instance that has it — pick `wavelength_nm` to trace
@@ -89,9 +97,10 @@ examples and the parts of the open circuit. `E` opens the example gallery and
   S-parameter sweep, a small-signal
   **noise** analysis, a **pulse/COM** analysis, and an **optimizer** (all
   described below). AC pairs probes by name (`in_<x>` drives, `out_<x>`
-  responds) and reports |S21| plus |h21| — the 0 dB crossing of |h21| is f_T,
-  logged per pair. Electrical-only circuits compile as real-valued systems;
-  AC/noise are not available for optical circuits yet.
+  responds). Put the input probe on a DC current source and the output
+  probe on a signal node for transimpedance in dBΩ. A voltage source gives
+  gain in dB, normalized to the first point for electro-optic response.
+  Electrical two-port fixtures report |S21| and |h21|.
   * *Fixture-free f_T*: place the `in_<x>`/`out_<x>` probes on the terminals
     of the DC **sources** that bias the device (gate source and drain source,
     connected directly — no bias resistor or choke needed). The analysis then
@@ -117,6 +126,167 @@ examples and the parts of the open circuit. `E` opens the example gallery and
   y-axis (and x, where valid) switches between linear / log / dBm, the results
   panel is resizable, and cursors are synced across plots.
 
+## Learn, Library and writing lessons
+
+**Library** and **Learn** are in the top bar. Library opens a searchable gallery:
+the guided experiments first, then every reference testbench in `examples/`,
+grouped. Learn shows the interactive lessons, grouped into chapters, in the left
+panel. The tabs at the top of that panel switch between **Parts** (the component
+palette) and **Learn**.
+
+A **lesson** is a slide deck tied to a live testbench. Opening one loads its
+circuit into a tab, and each slide can:
+
+* spotlight parts on the canvas with callout labels (the rest dims);
+* set parameters and the analysis, run, and flip the results tab on entry;
+* offer **knobs**, sliders bound to `INST.param` that re-run on release;
+* draw a **theory plot**, the textbook formula evaluated from the circuit's
+  current values, with a dot that follows a knob;
+* ask a multiple-choice **question** (predict-then-run works well);
+* grade a **challenge** against the next run (a statistic of a probe: max,
+  min, peak-to-peak, max/min in dB, crossing point, ...).
+
+**Present** mode hides the editor chrome and shows big slides beside the live
+circuit, for teaching; arrow keys / PageUp / PageDown page through.
+
+**Writing lessons needs no JSON.** In Learn, *+ New lesson* picks a testbench
+(a Library example or the circuit on the canvas) and opens the editor: set the
+circuit up for a slide and press *Capture my circuit changes* / *Capture
+analysis settings*, *Pick parts on the canvas* to spotlight them, and fill in
+knobs, buttons, questions and challenges from dropdowns (*use the value from
+the last run* fills a challenge target). Drafts autosave in the browser;
+*Preview* plays the lesson from the current slide. *Save to project* writes
+`static/tutorials/<id>.json` and its `index.json` entry, ready to commit. It
+is on in a git checkout and off in the packaged app (override with
+`PHOTONFLUX_ALLOW_LESSON_SAVE=0/1`); *Download .json* works everywhere. The
+pencil on a lesson row opens a shipped lesson in the editor; **Edit** inside an
+open lesson rewords its slides in place.
+
+## Experiments
+
+Open **Library** in the top bar. The guided experiments are at the top.
+
+**Can SKY130 drive a ring at 53 GBd?** opens a full-screen challenge in four steps. Start from a
+closed optical eye, find what closes it, size the SKY130 driver, place the laser,
+then meet a spec with the least energy per bit. The sliders move through a grid
+of 126 saved transients of example 45, so the eyes respond at once and need no
+PDK. **Open this design in the editor** solves the chosen circuit live. That
+needs the SKY130 PDK, and a transistor size the machine has not seen before can
+take minutes to compile. After changing example 45 or its device models,
+refresh the saved runs with `python scripts/capture_ring_lab.py`.
+
+**Reopening a PAM4 electrical eye with equalization** has six steps. See why a lossy trace
+closes the eyes, then reopen them with a transmit FFE, a CTLE, a receive FFE
+and a DFE, one at a time. The last step combines them on a 20 dB trace. Three
+eyes, the response to a single symbol and the gain curves show what each one
+fixes and what it costs in noise. Designs are scored by slicer SNR, defined as
+in the Link report. The link is example 13. It is linear, so the lab adds up
+saved solver responses to one symbol instead of running a new transient for
+each slider move. It assumes Gaussian noise, ideal timing and correct DFE
+decisions.
+**Open this design in the editor** adds the matching ADC, FFE and DFE blocks,
+solves the circuit live and shows the Link report. After changing example 13
+or its models, run `python scripts/capture_eq_lab.py`.
+
+**Keeping a ring on its laser** has six steps. Watch heat pull example 58's self-heating
+ring off its laser, find the resonance with a heater sweep, then build the controller
+that holds it: one that holds the average light, one that dithers the heater to
+maximize OMA, and one that combines them. The last step adds a cold start, drift, a
+dimming laser and a neighbouring ring. Nothing is saved: bits are 100,000 times
+faster than the loop, so `lock-lab.js` averages the optics over PRBS7 at each
+distance from the laser and steps only the temperatures and the controller, in a few
+milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
+`longrun.py`. The heater, monitor noise, neighbour and controller timing are
+assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
+where the run ended, without the controller, and runs 1M symbols.
+
+### Compare and export
+
+* **Pin baseline** after a run. Edit and rerun, then choose **Compare** for
+  probe overlays, raw two-UI eyes, metric deltas and changed inputs. Eyes
+  use the first 320 UI at each run's baud rate. Use the Eye tab for
+  decision-phase alignment, reference filtering and stateye measurements.
+* **History** keeps the last 12 runs and one pinned baseline in this browser's
+  IndexedDB, subject to local storage limits. Restore opens a separate tab.
+  Changes to simulation inputs flag prior results as stale. Partial flows can
+  include results reused from earlier runs.
+* **Share / SVG** exports a vector plot or an experiment with input settings,
+  result arrays, available package versions and model fingerprints. Enter
+  conclusions and optionally attach matching Verilog-A sources. Attached
+  sources are reference material. Rerunning uses the receiver's installed
+  models, PDKs and libraries. Only open trusted experiments.
+* Links encode the experiment in the URL fragment. They require no upload,
+  but anyone with the link can read the data. The recipient needs the same
+  app URL or can use **Load** with an experiment JSON file. Use JSON for
+  runs over 750 kB compressed or when a messaging app truncates long links.
+
+### Inspect a design
+
+Select an overlay in the **Schematic** menu. Optical power shows probe means
+in dBm, waveguide loss from model settings and insertion loss across probed
+optical ports. DC shows probe voltages and resistor and DC voltage source
+branch measurements. Positive power is absorbed. Eyes and time playback use
+single transient records, with the first trace of a noise family. Click a
+microring to inspect its static transfer curve and available measured signals.
+
+**Robustness** uses a live, single-corner transient. Add numeric component
+parameters and enter one standard deviation in each parameter's native units.
+Run nominal, then select two objectives, directions and optional limits.
+Custom scalar expressions and optional stateye scores are available. Every
+knob gets a separate ±1σ test. Monte Carlo draws independent Gaussian
+deviations using the displayed seed. No clipping or correlations are assumed.
+Sample yield counts only Monte Carlo trials and requires a limit. The frontier
+covers the sampled variations. The worst case is selected by the primary
+objective across both sets. Use **Bottlenecks** for ranked adverse changes
+on the schematic. These describe local sensitivity.
+
+### Check the experiment workflows
+
+With the server running and Playwright Chromium installed, run from the repo root
+
+```bash
+node --test tests/*.test.cjs
+python scripts/check_experiments.py --server http://localhost:8642
+python scripts/check_ring_lab.py --server http://localhost:8642
+python scripts/check_eq_lab.py --server http://localhost:8642
+python scripts/check_lock_lab.py --server http://localhost:8642
+python scripts/check_learn.py --server http://localhost:8642
+```
+
+## SKY130 analog design examples
+
+Open the Library with the SKY130 PDK configured. Example 55 explores
+Miller compensation in a two-stage op amp. Example 56 uses a cross-coupled
+LC oscillator with MOS tuning capacitors.
+
+**Example 57** connects a 25 Gb/s NRZ optical link to an inverter TIA, two
+inductively peaked differential stages and a slow offset servo. The replica
+inverter sets the reference. The filtered output imbalance controls an
+NMOS sink at the TIA input. Compare `vtia` with `vref` as laser power changes.
+The AC passband starts at 300 MHz to exclude DC suppression. Lower the
+start to 100 kHz to inspect the servo response separately.
+
+Run through step 3 for the baseline. Step 4 needs the `bo` extra and tries
+eight settings of RF, input FET multiplicity, input L and first-stage load L.
+The SKY130 `m` parameter scales parallel devices without extracting a new
+card. Fractional values approximate continuous sizing. Each trial integrates
+100 MHz–60 GHz output noise (`noise_v = vn_rms`) and passes it to the ADC
+as independent Gaussian voltage samples. This approximation ignores temporal
+noise correlation. The ADC autoranges on the second half of the record.
+The Link report fits a seven-tap FFE and one-tap DFE using known symbols
+and exposes `link_snr_db`, minimum eye `link_q` and `link_log_ber` (log10 of
+Gaussian-fit BER, floored at −300). Steps 5–7 remeasure the chosen design
+with a longer transient. The taps are refit on that record, so the metrics
+describe training performance. A short PRBS9 run cannot validate rare BER.
+
+In a nominal SKY130 run, trial 6 selected 528 Ω feedback, input NMOS
+multiplicity 8.12, 600 pH at the input and 878 pH in each first-stage
+load. The input inductor hit its upper bound. To compare on equal records,
+run steps 5–7 on the starting design as well. At 2,500 symbols the
+baseline and selected designs gave 12.0 and 12.6 dB slicer SNR, respectively.
+Bandwidth rose from 8.6 to 9.3 GHz while integrated output noise rose
+from 1.55 to 1.64 mV rms. Inductors are ideal in this example.
+
 ## Testbench flows
 
 A **flow** is a testbench's pre-configured chain of analyses, run as one job
@@ -139,7 +309,9 @@ brings the tab's own analysis back. Steps share **flow variables**:
   large circuit's sweep ~4x. It is opt-in because on a circuit with several DC
   solutions (a latch, a bistable ring) the starting point picks the branch.
   Output expressions see the probes, `x`/`t`, the
-  variables, the expression functions plus `xat_min`, `xat_max`, `cross`, and the
+  variables, the expression functions plus `xat_min`, `xat_max`, `cross`,
+  `at(trace, x0)` (linear interpolation), `bw_3db(trace_dB)` (first
+  downward half-power crossing relative to the first point), and the
   stateye figures of merit `rlm`, `er_db`, `tdecq`, `tdec`, `oma_dbm`,
   `rel_oma_db(out, in)`, `il_db(out, in)` (scored exactly like the Eye tab's
   Measure button, with its settings).
@@ -221,7 +393,8 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   512 UI (PAM4 >= 7 threes / 6 zeros, NRZ >= 8 / 8), so TDECQ's OMA_outer
   and TDEC's OMA_8180 are measurable on records far shorter than a PRBS
   period; `square` (top/bottom runs of `run_ui`); `staircase` (PAM4
-  0,1,2,3,2,1 for RLM). Coherent QAM drive is a separate **QAM Source**
+  0,1,2,3,2,1 for RLM); `sspr` (the OIF Short Stress Pattern Random of
+  OIF-CEI-03.1, NRZ, 32,762 bits). Coherent QAM drive is a separate **QAM Source**
   (one per I/Q rail). The waveform is precomputed and baked at
   compile time (parameter edits recompile, seconds). A **PWL source** plays
   arbitrary `t v` breakpoints (paste or Load CSV) — the simplest way to
@@ -257,8 +430,23 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   correlation, optional RX **FFE/DFE** — configured by dropping **Rx FFE** /
   **Rx DFE** blocks on the receive path (each carries a tap count and an
   adaptation rate: 0 = one-shot least-squares/Wiener, > 0 = normalized-LMS
-  adaptation) — counted BER/SER, per-eye Gaussian **Q-fit BER**, and a
+  adaptation). The one-shot fit removes any DC offset first. A closed eye has
+  no useful middle to sample, so an **Rx ADC** with `eq_timing` = 1 samples
+  where the equalized eye has the best SNR instead — counted BER/SER, per-eye Gaussian **Q-fit BER**, and a
   **bathtub** curve. Multi-seed noise runs pool their statistics.
+* **Long pattern analysis** (`webapp/longrun.py`): 1M symbols (up to 2M)
+  through self-heating ring modulators (`ring_mod_thermal`) in about a
+  second. Light only travels forward, so the ring's field and temperature are
+  stepped symbol by symbol without the circuit solver, at 32 samples/UI.
+  Waveforms shows the settled optical levels and dT against time; the Eye tab
+  folds every symbol, two probes side by side on one scale, with worst-case
+  height and width and, for NRZ, TDEC (BER 1e-12, BT4 at baud/2; `skip` in 5%
+  steps). A thermally bistable ring starts on its hot, locked branch, here and
+  in every circuit analysis. The temperature is held over each symbol, so keep
+  `tau_th_s` above about 50 symbols (the log warns below that). Each
+  ring takes one CW laser at `pin` and one pattern source at `vp`; other
+  parts, pattern jitter and WDM carriers are refused. The same part also runs
+  in every circuit analysis, and the tests hold the two solvers together.
 * **Pulse / COM analysis**: reruns the PRBS source in single-pulse mode,
   extracts the symbol-spaced pulse response at a probe, designs a Wiener
   FFE(+DFE) and reports an ISI-limited FOM = 20 log10(half eye / sigma_ISI)
@@ -274,9 +462,10 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   noise bandwidth), so set the bandwidth to at least twice the receiver's.
 * **Noise analysis (small-signal)**: output-referred V/sqrt(Hz) at a probe
   via one adjoint solve per frequency; sources are resistor thermal 4kT/R
-  (incl. PDK resistors), TIA `in_noise`, and diode shot at the operating
-  point, with a per-source breakdown and integrated Vrms. (SKY130 FET
-  channel noise is not modelled yet; optical chains: use transient seeds.)
+  (including PDK resistors), TIA `in_noise`, diode and PIN photodiode shot
+  noise, and approximate SKY130 channel thermal noise from the DC Jacobian.
+  Select an electrical probe for the breakdown and integrated `vn_rms`.
+  This excludes flicker noise, RIN, ASE and APD excess noise.
 * **Optimize**: Nelder-Mead over up to 8 instance parameters
   (`INST.param=min:max, ...`), objective `expr:<name>` (a scalar from the
   Expressions box), `eye:<probe>`, `ber:<probe>` (minimized) or `fom`; runs the
@@ -510,6 +699,12 @@ strength in the other.
   thermo-optic HYSTERESIS loop (the heated resonance locks to the laser on the
   way to the red, then snaps back; cold on the way to the blue), the classic
   bistability fingerprint (`examples/ring_selfheat.py` pins the physics);
+  example 58 puts the same heating in a modulator (`ring_mod_thermal`) and
+  sends 1M symbols of SSPR through it in about a second (Long pattern
+  analysis): the ring's temperature and both optical levels settle over a few
+  thermal time constants (100 ns) after an idle line, then keep wandering with
+  the pattern's mix of 1s and 0s. The wander costs about 0.6 dB of TDEC
+  against a heat-free twin tuned to the same bias;
   example 42 is the ring-modulator **EO frequency comb** — `ring_mod`
   (models/optical_field/ring_mod.va) with a CW laser parked on its resonance
   slope while a strong 10 GHz `vsin` drives the depletion electrode: sweeping
@@ -566,7 +761,7 @@ strength in the other.
 * `Cmd+Z`/`Shift+Cmd+Z` undo/redo, `Del` delete, `Cmd+Enter` run,
   `Cmd+S` downloads the circuit JSON, **Open file** in the photonflux menu
   restores it (Ctrl instead of Cmd outside macOS). The schematic
-  autosaves to localStorage; the example gallery (`E`) has the ready-made circuits
+  autosaves to localStorage; the Library (`E`) has ready-made circuits
   grouped by topic — photonic links, lasers & modulators, SKY130 device
   studies, channels & equalization, passive photonics, WDM & crosstalk, and
   standard analog (RLC, rectifier, CS amp, diff pair, Sallen-Key, envelope
@@ -642,8 +837,8 @@ The modules group by role:
 ```
 Server core
   server.py          stdlib HTTP server (static + /api/components, /api/run,
-                     /api/upload, /api/upload_va, /api/schematic; runs
-                     serialized by a lock)
+                     /api/upload, /api/upload_va, /api/schematic,
+                     /api/tutorials; runs serialized by a lock)
   session.py         live schematic mirror + SSE change feed (the notebook
                      bridge; client side is photonflux/nb.py)
   simulate.py        schematic JSON -> circulax netlist -> dc/dcsweep/
@@ -673,9 +868,14 @@ Tools (standalone, not part of the server)
   tools/wdm_spectrum.py   run example 18 and plot its optical spectra
 
 Frontend & data
-  static/            index.html, ui.js (theme, dialogs, search, gallery),
+  static/            index.html, theme.js, ui.js (theme, dialogs, search, Library),
                      app.js (editor + results), flow.js (flow editor +
-                     results), symbols.js (glyphs), style.css
+                     results), symbols.js (glyphs), style.css, learn.js (Learn
+                     panel, lesson player), learn-editor.js (lesson
+                     editor), learn.css, experiments.js (run history, compare,
+                     share), robust.js, instrument.js (results on the
+                     schematic), lab*.js (guided experiments)
+  static/tutorials/  lessons (one JSON per lesson) + index.json (tracks)
   static/vendor/     uPlot 1.6.31 (vendored, no CDN needed), KaTeX, fonts
   examples/*.json    example circuits (schematic + layout + analysis)
   models_user/       uploaded .va models (auto-loaded at startup)

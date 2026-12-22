@@ -12,7 +12,7 @@ models. Each entry declares:
            field<->re/im adapters around the Verilog-A core
 
 ``build_models()`` returns the models_map for ``circulax.compile_circuit``.
-Heavyweight imports (jax, circulax, photonflux) happen lazily inside it so
+Heavyweight imports (jax, circulax) happen lazily inside it so
 the catalog itself can be served instantly.
 """
 from __future__ import annotations
@@ -20,6 +20,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any
+
+from photonflux import pdks, toolchain
 
 # repo root (webapp/'s parent) — built-in Verilog-A sources live under models/
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -520,6 +522,47 @@ CATALOG: dict[str, dict] = {
                 "pin": "tap,c", "pout": "join,c",
                 "vp": "ring,vp", "vn": "ring,vn", "gnd": "ring,gnd",
             },
+        },
+    },
+    "ring_mod_thermal": {
+        "label": "Microring Modulator, Self-Heating",
+        "category": "Modulators",
+        "stiff": True,   # ps photon + us thermal scales: default to BDF2
+        "doc": "Depletion microring modulator (the ring_mod equations) heated by "
+               "the light it absorbs. The fraction heat_frac of the ring's loss "
+               "that is absorbed drives a one-pole thermal reservoir (rth_k_w, "
+               "tau_th_s), and the temperature rise red-shifts the resonance by "
+               "dl_dt_pm per kelvin. Absorption depends on the data, so both "
+               "optical levels wander with the data's average over about "
+               "tau_th. lambda_res_nm is the COLD resonance at 0 V. `temp` is "
+               "a monitor: probe it to read the temperature rise, 1 V = 1 K, "
+               "and leave it unloaded. Native JAX model: use the Long pattern "
+               "analysis for ~1M symbols in seconds. Not included: TPA and "
+               "free-carrier heating, photocurrent heating, and the slower "
+               "heating of the surrounding oxide.",
+        "ports": _ports("pin:o pout:o vp:e vn:e temp:e"),
+        "params": [
+            _p("lambda_nm", 1309.98, "nm", "Laser wavelength"),
+            _p("lambda_res_nm", 1310.0, "nm", "Cold resonance (0 V)"),
+            _p("radius_um", 7.5, "um", "Ring radius"),
+            _p("n_g", 4.0, "", "Group index"),
+            _p("loss_db_m", 7000.0, "dB/m", "Propagation loss"),
+            _p("kappa2", 0.10, "", "Power coupling k^2"),
+            _p("dl_dv_pm", 45.0, "pm/V", "Tuning slope"),
+            _p("cj_ff_um", 0.5, "fF/um", "Junction cap."),
+            _p("heat_frac", 0.7, "", "Absorbed fraction of loss"),
+            _p("rth_k_w", 4.0e3, "K/W", "Thermal resistance"),
+            _p("tau_th_s", 1.0e-7, "s", "Thermal time constant"),
+            _p("dl_dt_pm", 60.0, "pm/K", "Thermo-optic shift"),
+        ],
+        "expand": {
+            "instances": {
+                "ring": {"component": "_ring_mod_thermal", "settings": "ALL"},
+                # lets the monitor stay unwired
+                "tie": {"component": "resistor", "settings": {"R": 1e9}},
+            },
+            "connections": [("ring,temp", "tie,p1"), ("ring,vn", "tie,p2")],
+            "port_map": {p: f"ring,{p}" for p in ("pin", "pout", "vp", "vn", "temp")},
         },
     },
     # --- SOA + cavity building blocks (directed-wave VA models) ------------
@@ -1598,6 +1641,33 @@ CATALOG: dict[str, dict] = {
         ],
         "eq": "dfe",
     },
+    "rx_adc": {
+        "label": "Rx ADC",
+        "category": "Amplifiers & EQ",
+        "doc": "Baud-rate ADC in front of a DSP receiver. Drop it inline on "
+               "the receive path: during the transient it is an ideal unity "
+               "buffer, like the Rx FFE / DFE blocks. The Link BER report "
+               "takes one sample per UI of the selected \u201cBER vs\u201d "
+               "probe, adds noise_rms of white Gaussian noise (the front "
+               "end's integrated output noise, e.g. from a noise analysis) "
+               "and aperture jitter, and quantizes to n_bits (integer, 1–16) over vfs "
+               "(peak-to-peak, centred on the signal mean; samples beyond it "
+               "clip). vfs = 0 ranges the ADC on the second half of the record, "
+               "like a converged AGC. The Rx FFE / DFE blocks then equalize "
+               "the quantized samples. The sampling point is the middle of the "
+               "received eye. A closed eye has no useful middle, so set "
+               "eq_timing = 1 to sample where the equalized eye is best, like "
+               "a clock recovery loop that runs after the equalizer.",
+        "ports": _ports("inp:e out:e"),
+        "params": [
+            _p("n_bits", 6, "", "Resolution (bits)"),
+            _p("vfs", 0.0, "V", "Full scale p-p (0 = auto)"),
+            _p("noise_rms", 0.0, "V", "Input noise (rms)"),
+            _p("jitter_rms", 0.0, "s", "Aperture jitter (rms)"),
+            _p("eq_timing", 0, "", "Time on equalized eye (0/1)"),
+        ],
+        "eq": "adc",
+    },
     "ami_rx": {
         "label": "IBIS-AMI Rx",
         "category": "Amplifiers & EQ",
@@ -1686,7 +1756,9 @@ CATALOG: dict[str, dict] = {
                "zeros) over the PRBS every 512 UI, so OMA_outer (TDECQ) "
                "and OMA_8180 (TDEC) are measurable on short records; "
                "square alternates top/bottom runs of run_ui symbols; "
-               "staircase steps PAM4 through 0,1,2,3,2,1 (RLM). "
+               "staircase steps PAM4 through 0,1,2,3,2,1 (RLM); sspr is the "
+               "OIF Short Stress Pattern Random (NRZ, 32,762 bits), at least "
+               "as hard on baseline wander as 10,000 years of random bits. "
                "mode=pulse emits one isolated, "
                "jitter-free UI for pulse-response runs. For coherent QAM drive use the QAM Source. "
                "The unit interval is set globally by the top-bar baud rate "
@@ -1699,7 +1771,7 @@ CATALOG: dict[str, dict] = {
             _p("mode", "nrz", "", "Mode", rebuild=True, kind="enum",
                choices=["nrz", "pam4", "pulse"]),
             _p("sequence", "prbs", "", "Sequence", rebuild=True, kind="enum",
-               choices=["prbs", "prbs+oma", "square", "staircase"]),
+               choices=["prbs", "prbs+oma", "square", "staircase", "sspr"]),
             _p("order", 7, "", "PRBS order", rebuild=True, kind="enum",
                choices=[7, 9, 11, 13, 15, 23, 31]),
             _p("run_ui", 8, "UI", "Run length (square / staircase / OMA)",
@@ -1837,6 +1909,31 @@ CATALOG: dict[str, dict] = {
 }
 
 
+def _pdk_fets():
+    labels = {"w": "Width", "l": "Length", "ng": "Gate fingers", "nfin": "Fins"}
+    for pdk in pdks.PDKS.values():
+        for name, device in pdk.devices.items():
+            if device.kind not in ("nfet", "pfet"):
+                continue
+            params = []
+            for key, default in device.geom.items():
+                unit = "um" if key in ("w", "l") else ""
+                params.append(_p(key + ("_um" if unit else ""), default, unit,
+                                 labels[key], rebuild=True))
+            yield f"{pdk.name}_{name}", {
+                "label": f"{pdk.title} {device.label}",
+                "category": f"{pdk.title} FETs",
+                "doc": f"{name} via OSDI. Corners: {', '.join(pdk.corners)}. "
+                       f"Install on the server with python -m photonflux pdk install {pdk.name}.",
+                "ports": _ports("d:e g:e s:e b:e"),
+                "params": params,
+                "pdk": pdk.name, "device": name, "kind": device.kind,
+            }
+
+
+CATALOG.update(_pdk_fets())
+
+
 def _sky130_fet_entry(device: str, label: str, doc: str,
                       w: float, l: float) -> dict:  # noqa: E741
     return {
@@ -1845,11 +1942,14 @@ def _sky130_fet_entry(device: str, label: str, doc: str,
         "doc": f"Real sky130_fd_pr__{device}, BSIM4.8 via OSDI — exact PDK "
                f"physics. {doc} Transient auto-switches to the fixed-step "
                "BDF2 solver. First use of a new geometry extracts + compiles "
-               "the model card (slow once, cached forever).",
+               "the model card (slow once, cached forever). `m` puts that "
+               "many identical devices in parallel (fractions allowed): it "
+               "needs no new card, so it is the width knob to optimize.",
         "ports": _ports("d:e g:e s:e b:e"),
         "params": [
             _p("w_um", w, "um", "Width", rebuild=True),
             _p("l_um", l, "um", "Length", rebuild=True),
+            _p("m", 1.0, "", "Parallel devices"),
         ],
         "sky130": {"kind": "fet", "device": device},
     }
@@ -2368,14 +2468,14 @@ def _mod_driver():
 
 
 def _rx_eq_buffer():
-    """Rx FFE / DFE placeholder: an ideal unity buffer.
+    """Rx ADC / FFE / DFE placeholder: an ideal unity buffer.
 
     The receive-side equalizers are *measurement-time* post-processing (see
     linkpost.py) rather than a filter in the transient solve, so the inline
     schematic block is electrically transparent: a high-impedance input
     (draws no current, does not load the channel) driving an output held at
-    the input voltage. ``n_taps``/``adapt_rate`` are read by the Link BER
-    report, not by this model — they are accepted here only because every
+    the input voltage. The Link BER report reads the block's settings.
+    They are accepted here only because every
     catalog param is passed through as a component setting.
     """
     from circulax.components.base_component import Signals, States, component
@@ -2386,6 +2486,10 @@ def _rx_eq_buffer():
         s: States,
         n_taps: float = 7.0,
         adapt_rate: float = 0.0,
+        n_bits: float = 6.0,
+        vfs: float = 0.0,
+        noise_rms: float = 0.0,
+        jitter_rms: float = 0.0,
     ) -> tuple[dict, dict]:
         vin = signals.inp.real
         return {
@@ -2522,6 +2626,43 @@ def _field_to_ri_matched():
         }, {}
 
     return FieldToRIMatched
+
+
+def _ring_mod_thermal():
+    """Self-heating depletion ring on the complex field: the CMT mode A =
+    kappa*a [sqrt(W)] and the temperature rise dT, equations in longrun.py."""
+    import jax.numpy as jnp
+    from circulax.components.base_component import Signals, States, component
+
+    from longrun import ring_detuning, ring_rates
+
+    @component(ports=("pin", "pout", "vp", "vn", "temp"),
+               states=("a", "dt", "i_out", "i_temp"))
+    def RingModThermal(
+        signals: Signals, s: States,
+        lambda_nm: float = 1309.98, lambda_res_nm: float = 1310.0,
+        radius_um: float = 7.5, n_g: float = 4.0, loss_db_m: float = 7000.0,
+        kappa2: float = 0.10, dl_dv_pm: float = 45.0, cj_ff_um: float = 0.5,
+        heat_frac: float = 0.7, rth_k_w: float = 4.0e3,
+        tau_th_s: float = 1.0e-7, dl_dt_pm: float = 60.0,
+    ) -> tuple[dict, dict]:
+        inv_i, inv_e = ring_rates(radius_um, n_g, loss_db_m, kappa2)
+        tau = 1.0 / (inv_i + inv_e)
+        delta = ring_detuning(lambda_nm, lambda_res_nm,
+                              dl_dv_pm * (signals.vp - signals.vn).real
+                              + dl_dt_pm * s.dt.real)
+        heat = rth_k_w * heat_frac * inv_i / inv_e * jnp.abs(s.a) ** 2
+        q_j = cj_ff_um * 1e-15 * 2 * jnp.pi * radius_um * (signals.vp - signals.vn)
+        return {
+            "pin": signals.pin,                       # matched, no reflection
+            "pout": s.i_out, "temp": s.i_temp, "vp": 0.0, "vn": 0.0,
+            "i_out": signals.pout - (signals.pin + 1j * s.a),
+            "i_temp": signals.temp - s.dt,
+            "a": (1 + 1j * tau * delta) * s.a - 2j * tau * inv_e * signals.pin,
+            "dt": s.dt - heat,
+        }, {"a": tau * s.a, "dt": tau_th_s * s.dt, "vp": q_j, "vn": -q_j}
+
+    return RingModThermal
 
 
 def _grating_r():
@@ -2714,6 +2855,14 @@ def _waveguide_transit(n_st: int):
     return WaveguideTransit
 
 
+def _alternating(n: int):
+    """The (n, n) matrix of s_k = u_k - s_{k-1}: s = matrix @ u."""
+    import numpy as np
+
+    k = np.arange(n)
+    return np.tril((-1.0) ** np.subtract.outer(k, k))
+
+
 def _pn_phase_shifter_tw(n_sec: int = 10, n_stage: int = 0):
     """Traveling-wave depletion PN phase shifter, distributed over n_sec
     sections.
@@ -2739,6 +2888,7 @@ def _pn_phase_shifter_tw(n_sec: int = 10, n_stage: int = 0):
     p2 meets the sections in reverse order.
     """
     import jax.numpy as jnp
+    import numpy as np
     from circulax.components.base_component import Signals, States, component
     from circulax.s_transforms import s_to_y
 
@@ -2775,64 +2925,79 @@ def _pn_phase_shifter_tw(n_sec: int = 10, n_stage: int = 0):
         g_ref = jnp.sqrt(1.0 + jnp.maximum(vref, 1e-3) / vbi) - 1.0
         dn_ref = center_wavelength_nm * 1e-7 * vref / (2.0 * vpil_vcm)
 
-        vr_node = jnp.real(signals.ref)
-        nodes = ([jnp.real(signals.e_in)]
-                 + [jnp.real(getattr(s, f"v{k}")) for k in range(n)]
-                 + [jnp.real(signals.e_out)])
+        # whole-ladder arrays, not a loop over sections: one vector operation
+        # per line compiles and runs an order of magnitude faster than n
+        # scalar ones, and this model is evaluated every Newton iteration
+        def column(prefix, count, first=0):
+            return jnp.stack([getattr(s, f"{prefix}{k}")
+                              for k in range(first, first + count)])
+
         f: dict = {}
         q: dict = {}
-        for b in range(n + 1):                 # series R-L branches
-            half = 0.5 if b in (0, n) else 1.0
-            ib = jnp.real(getattr(s, f"i{b}"))
-            f[f"i{b}"] = half * r_sec * ib - (nodes[b] - nodes[b + 1])
-            q[f"i{b}"] = half * l_sec * ib
-        f["e_in"] = jnp.real(getattr(s, "i0"))
-        f["e_out"] = -jnp.real(getattr(s, f"i{n}"))
-        f_ref, q_ref = 0.0, 0.0
-        mods = []
-        for k in range(n):                     # shunt line C + junction
-            v, u = nodes[k + 1], jnp.real(getattr(s, f"u{k}"))
-            vr = polarity * (u - vr_node)      # junction reverse bias
-            x = 1.0 + vr / vbi
-            xm = 0.1
-            sq = jnp.where(x > xm, jnp.sqrt(jnp.maximum(x, xm)),
-                           jnp.sqrt(xm) + (x - xm) / (2.0 * jnp.sqrt(xm)))
-            g = sq - 1.0
-            gn = g / g_ref
-            ij = (v - u) / rs
-            ileak = vr / (rleak * n)
-            qj = 2.0 * cj0 * vbi * g
-            f[f"v{k}"] = (jnp.real(getattr(s, f"i{k + 1}"))
-                          - jnp.real(getattr(s, f"i{k}")) + ij)
-            q[f"v{k}"] = c_sec * (v - vr_node)
-            f[f"u{k}"] = -ij + polarity * ileak
-            q[f"u{k}"] = polarity * qj
-            f_ref = f_ref - polarity * ileak
-            q_ref = q_ref - polarity * qj - c_sec * (v - vr_node)
-            # this section's field change: log-amplitude and phase vs 0 V
-            dloss = (jnp.maximum(loss_dB_cm - dloss_dB_cm * gn, 0.0)
-                     - loss_dB_cm) * dz * 100.0
-            dphi = 2.0 * jnp.pi * dn_ref * gn * dz / (wavelength_nm * 1e-9)
-            mods.append(-dloss * jnp.log(10.0) / 20.0 - 1j * dphi)
-        f["ref"], q["ref"] = f_ref, q_ref
+        vr_node = jnp.real(signals.ref)
+        v, u = jnp.real(column("v", n)), jnp.real(column("u", n))
+        ib = jnp.real(column("i", n + 1))      # series R-L branches
+        half = np.ones(n + 1)
+        half[[0, n]] = 0.5
+        nodes = jnp.concatenate([jnp.real(signals.e_in)[None], v,
+                                 jnp.real(signals.e_out)[None]])
+        f_i = half * r_sec * ib - (nodes[:-1] - nodes[1:])
+        q_i = half * l_sec * ib
+        f["e_in"], f["e_out"] = ib[0], -ib[n]
+
+        vr = polarity * (u - vr_node)          # junction reverse bias
+        x = 1.0 + vr / vbi
+        xm = 0.1
+        sq = jnp.where(x > xm, jnp.sqrt(jnp.maximum(x, xm)),
+                       jnp.sqrt(xm) + (x - xm) / (2.0 * jnp.sqrt(xm)))
+        g = sq - 1.0
+        gn = g / g_ref
+        ij = (v - u) / rs                      # shunt line C + junction
+        ileak = polarity * vr / (rleak * n)
+        qj = polarity * 2.0 * cj0 * vbi * g
+        q_line = c_sec * (v - vr_node)
+        f_v, q_v = ib[1:] - ib[:-1] + ij, q_line
+        f_u, q_u = ileak - ij, qj
+        f["ref"], q["ref"] = -jnp.sum(ileak), -jnp.sum(qj + q_line)
+        for prefix, fs, qs in (("i", f_i, q_i), ("v", f_v, q_v), ("u", f_u, q_u)):
+            for k in range(fs.shape[0]):
+                f[f"{prefix}{k}"], q[f"{prefix}{k}"] = fs[k], qs[k]
+        # each section's field change: log-amplitude and phase vs 0 V
+        dloss = (jnp.maximum(loss_dB_cm - dloss_dB_cm * gn, 0.0)
+                 - loss_dB_cm) * dz * 100.0
+        dphi = 2.0 * jnp.pi * dn_ref * gn * dz / (wavelength_nm * 1e-9)
+        mods = -dloss * jnp.log(10.0) / 20.0 - 1j * dphi
+
         n0 = neff + (neff - n_group) / center_wavelength_nm * (
             wavelength_nm - center_wavelength_nm)
         phi0 = 2.0 * jnp.pi * n0 * length_um / wavelength_nm * 1000.0
         Ts = (10.0 ** (-loss_dB_cm * length_um / 1e4 / 20.0)
               * jnp.exp(-1j * phi0))
         if m:
-            # the field crosses section k (m stages), then takes its change
-            gains = [jnp.exp(mk) for mk in mods]
+            # The field crosses section k (m Pade stages, each 2 x - in),
+            # then takes its change: z_{k+1} = e^{m_k} (sgn z_k + c_k), with
+            # c_k the sum over the section's stages. With E_k the product of
+            # the factors up to section k, z_k = E_k w_k and w is a plain
+            # running sum.
+            sgn = (-1.0) ** m
+            inside = 2.0 * _alternating(m)                    # stage <- states
+            before = np.tril(np.ones((n + 1, n)), -1)         # section < k
 
             def chain(prefix, order):
+                names = [f"{prefix}{k}_{j}" for k in order for j in range(m)]
+                x = jnp.stack([getattr(s, k) for k in names]).reshape(n, m) + 0j
+                change = before @ mods[np.array(order)]
+                sums = x @ np.vstack([np.zeros(m), inside]).T
+
                 def run(z):
-                    for k in order:
-                        for j in range(m):
-                            z = _transit_stage(
-                                f, q, getattr(s, f"{prefix}{k}_{j}"),
-                                f"{prefix}{k}_{j}", z, tau / m)
-                        z = z * gains[k]
-                    return z
+                    turn = sgn ** np.arange(n + 1)
+                    w = z + before @ (sgn * turn[:-1] * jnp.exp(-change[:-1])
+                                      * sums[:, m])
+                    zk = turn * jnp.exp(change) * w
+                    z_in = zk[:-1, None] * (-1.0) ** np.arange(m) + sums[:, :m]
+                    f.update(zip(names, (x - z_in).reshape(-1)))
+                    q.update(zip(names, 0.5 * tau / m * x.reshape(-1)))
+                    return zk[n]
                 return run
 
             _transit_ports(f, s, signals, Ts, chain("f", range(n)),
@@ -2840,14 +3005,14 @@ def _pn_phase_shifter_tw(n_sec: int = 10, n_stage: int = 0):
             return f, q
         # accumulate along the guide: a_k = D[a_{k-1}] + m_k, D = one
         # section's transit as a Pade(1,1) all-pass, 2 x - in with
-        # (tau/2) x' + x = in
-        acc = mods[0]
-        for k in range(1, n):
-            xk = getattr(s, f"x{k}")
-            f[f"x{k}"] = xk - acc
-            q[f"x{k}"] = 0.5 * tau * xk
-            acc = (2.0 * xk - acc) + mods[k]
-        T = Ts * jnp.exp(acc)
+        # (tau/2) x' + x = in. So a_k = 2 x_k - a_{k-1} + m_k, an alternating
+        # sum.
+        xs = (column("x", n - 1, 1) if n > 1 else jnp.zeros(0)) + 0j
+        acc = _alternating(n) @ (mods + 2.0 * jnp.concatenate([jnp.zeros(1), xs]))
+        names = [f"x{k}" for k in range(1, n)]
+        f.update(zip(names, xs - acc[:-1]))
+        q.update(zip(names, 0.5 * tau * xs))
+        T = Ts * jnp.exp(acc[n - 1])
         S = jnp.array([[0.0, T], [T, 0.0]], dtype=jnp.complex128)
         iv = s_to_y(S) @ jnp.array([signals.p1, signals.p2],
                                    dtype=jnp.complex128)
@@ -3325,7 +3490,7 @@ _NOISY_BUILDERS = {"cwn": _cw_laser_noisy, "pdn": _photodiode_noisy,
 # user-uploaded Verilog-A models (webapp/models_user/*.va)
 # ---------------------------------------------------------------------------
 
-USER_VA_DIR = Path(__file__).resolve().parent / "models_user"
+USER_VA_DIR = toolchain.DATA_DIR / "models_user"
 
 
 def _veriloga_file(entry: dict) -> Path | None:
@@ -3489,6 +3654,7 @@ def _builtin_factories() -> dict[str, Any]:
         "apd": _apd,
         "iq_modulator": _iq_modulator,
         "coherent_rx": _coherent_rx,
+        "_ring_mod_thermal": _ring_mod_thermal,
         "_f2ri_m": _field_to_ri_matched,
         "_ri2f": cx.ri_to_field,
         "_ring_va": va("ring_mod"),
@@ -3530,6 +3696,7 @@ def _builtin_factories() -> dict[str, Any]:
         "mod_driver": _mod_driver,
         "rx_ffe": _rx_eq_buffer,
         "rx_dfe": _rx_eq_buffer,
+        "rx_adc": _rx_eq_buffer,
         "ami_rx": _rx_eq_buffer,
         "opt_f2p": _field_to_power,
         "opt_p2f": _power_to_field,
@@ -3541,7 +3708,7 @@ def build_models(sky130_geoms: dict[str, tuple[str, float, float, str]] | None =
                  waveforms: dict[str, tuple] | None = None,
                  noisy: dict[str, tuple] | None = None,
                  ltis: dict[str, dict] | None = None,
-                 needed=None) -> dict:
+                 needed=None, pdk_geoms: dict[str, dict] | None = None) -> dict:
     """models_map for compile_circuit.
 
     ``sky130_geoms`` maps a model key (e.g. ``"sky130_nfet:1x0.15@tt"``) to
@@ -3569,6 +3736,8 @@ def build_models(sky130_geoms: dict[str, tuple[str, float, float, str]] | None =
             models[key] = cx.va(USER_VA_DIR / f"{entry['user_va']}.va")
     for key, (device, w_um, l_um, corner) in (sky130_geoms or {}).items():
         models[key] = cx.sky130_fet(device, w=w_um, l=l_um, corner=corner)
+    for key, spec in (pdk_geoms or {}).items():
+        models[key] = pdks.fet(**spec)
     for key, (wt, wv) in (waveforms or {}).items():
         models[key] = _waveform_source(wt, wv)
     for key, (kind, bank, dt_n) in (noisy or {}).items():

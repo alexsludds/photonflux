@@ -317,7 +317,8 @@ def _expand(sch: dict, inst: str, param: str) -> list[str]:
     names = []
     for name, node in (sch.get("instances") or {}).items():
         entry = simulate.CATALOG.get(node.get("type"), {})
-        if entry.get("wave") or entry.get("lti") or entry.get("sky130"):
+        if (entry.get("wave") or entry.get("lti") or entry.get("pdk")
+                or (entry.get("sky130") and param != "m")):
             continue
         if any(p["name"] == param for p in entry.get("params", [])):
             names.append(name)
@@ -422,7 +423,8 @@ def fom_values(score: dict, p_in_mw: float) -> dict:
 
 def _result_ctx(res: dict, sch: dict, vars_: dict, flow: dict):
     """Names an output expression sees: variables, x/t, probe traces, fx
-    scalars; functions: exprs' vocabulary + xat_min/xat_max/cross and the
+    scalars (and a link report's link_q / link_log_ber / link_snr_db);
+    functions: exprs' vocabulary + xat_min/xat_max/cross/at/bw_3db and the
     stateye figures of merit (rlm, er_db, tdecq, rel_oma_db, il_db, ...)."""
     ctx = _var_ctx(vars_)
     x = np.asarray(res.get("x") or [0.0], float)
@@ -442,6 +444,14 @@ def _result_ctx(res: dict, sch: dict, vars_: dict, flow: dict):
     if ami:
         ctx["ami_ber"] = float(ami["stat"]["ber"])
         ctx["ami_ber_counted"] = float(ami["td"]["counted"]["ber"])
+    link = res.get("link")
+    if link:                                   # BER report (analysis.link)
+        qfit = link.get("qfit") or {}
+        # below 1e-300 the Q-fit BER underflows; keep its log finite
+        ctx["link_log_ber"] = math.log10(max(qfit["ber_est"], 1e-300)) \
+            if qfit.get("ok") else float("nan")
+        ctx["link_q"] = min(qfit["q"]) if qfit.get("ok") else float("nan")
+        ctx["link_snr_db"] = float(link["snr_db"])
 
     funcs = exprs._make_funcs(x)
 
@@ -463,6 +473,16 @@ def _result_ctx(res: dict, sch: dict, vars_: dict, flow: dict):
             return float("nan")
         i = int(idx[0])
         return float(x[i] - y[i] * (x[i + 1] - x[i]) / (y[i + 1] - y[i]))
+
+    def at(y, x0):
+        return float(np.interp(float(x0), x, np.asarray(y, float)))
+
+    def bw_3db(y):
+        """-3 dB frequency of a dB response, relative to its first point."""
+        import simulate
+
+        bw = simulate._bw_3db(x, np.asarray(y, float))
+        return float("nan") if bw is None else bw
 
     pattern = _pattern(sch)
     cache: dict[int, tuple] = {}   # id -> (array kept alive, score)
@@ -494,7 +514,7 @@ def _result_ctx(res: dict, sch: dict, vars_: dict, flow: dict):
 
     funcs.update({
         "xat_min": lambda y: _peak(y, 1.0), "xat_max": lambda y: _peak(y, -1.0),
-        "cross": cross, "ptp": lambda y: float(np.ptp(y)),
+        "cross": cross, "at": at, "bw_3db": bw_3db, "ptp": lambda y: float(np.ptp(y)),
         "rlm": fom("rlm"), "er_db": fom("er_db"), "tdecq": fom("tdecq_db"),
         "tdec": fom("tdec_db"), "oma_dbm": fom("oma_dbm"),
         "oma_mw": lambda y: score(y)["oma_mw"],

@@ -1,0 +1,244 @@
+{
+ "id": "ring-resonator",
+ "title": "Ring resonators and coupling",
+ "example": "32_ring_allpass_coupling",
+ "slides": [
+  {
+   "title": "What is a ring resonator?",
+   "figure": "<svg viewBox=\"0 0 320 130\">\n<path class=\"fig-o\" d=\"M10 104 H310\"/>\n<circle class=\"fig-o\" cx=\"160\" cy=\"56\" r=\"40\"/>\n<path class=\"fig-a\" d=\"M192 30 a40 40 0 0 0 -64 0\" marker-end=\"url(#ar)\"/>\n<defs><marker id=\"ar\" viewBox=\"0 0 8 8\" refX=\"6\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"var(--accent2)\"/></marker></defs>\n<path class=\"fig-d\" d=\"M160 96 V104\"/>\n<text class=\"fig-k\" x=\"168\" y=\"102\">κ²</text>\n<text class=\"fig-t\" x=\"12\" y=\"96\">in</text><text class=\"fig-t\" x=\"292\" y=\"96\">thru</text>\n<text class=\"fig-s\" x=\"160\" y=\"60\" text-anchor=\"middle\">L ≈ 200 µm</text>\n<text class=\"fig-s\" x=\"160\" y=\"73\" text-anchor=\"middle\">loss α, n_g = 4</text>\n<text class=\"fig-s\" x=\"214\" y=\"28\">light circulates;</text>\n<text class=\"fig-s\" x=\"214\" y=\"40\">a = round-trip</text>\n<text class=\"fig-s\" x=\"214\" y=\"52\">field survival</text>\n</svg>",
+   "focus": {
+    "LAS": "1 mW laser, swept in wavelength",
+    "CPL": "coupler: κ² of the power crosses over",
+    "WG": "the ring: a 200 µm loop"
+   },
+   "enter": {
+    "analysis": {
+     "mode": "dcsweep",
+     "instance": "*",
+     "param": "wavelength_nm",
+     "start": 1307.5,
+     "stop": 1312.5,
+     "points": 2001
+    },
+    "set": {
+     "CPL.coupling": 0.05
+    }
+   },
+   "body": "Ring resonators are one of the key building blocks of photonics. They can be used for communications, sensing and quantum photonics. \n\nRings are composed of two parts: a lossy waveguide and a coupler.\n\nWhen light enters the ring it starts to circulate."
+  },
+  {
+   "title": "Spectrum of a ring ",
+   "body": "Once light has entered the ring it propagates around the ring. if it interferes with new light entering the ring constructively (**in phase**) then we will see the intensity inside of the ring grow. \nConstructive interference happens when:\n\n$$m\\,\\lambda_m = n_\\text{eff}\\,L$$\n\nAt those wavelengths light builds up in the ring and cancels the through port, so the **thru** spectrum shows a notch. The notches repeat every *free spectral range*:\n\n$$\\text{FSR} \\approx \\frac{\\lambda^2}{n_g L} = \\frac{(1310\\ \\text{nm})^2}{4 \\times 200\\ \\mu\\text{m}} \\approx 2.15\\ \\text{nm}$$\n\nRun the sweep (1307.5 to 1312.5 nm) and count the notches.",
+   "actions": [
+    {
+     "label": "▶ Run the sweep",
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Check",
+    "q": "How many notches fall inside the 5 nm sweep window?",
+    "options": [
+     "1",
+     "3",
+     "about 10"
+    ],
+    "answer": 1,
+    "explain": "With FSR ≈ 2.15 nm, a 5 nm window holds the resonance at 1310 nm and one on each side (about 1307.85 and 1312.15 nm)."
+   }
+  },
+  {
+   "title": "Field and power transmission",
+   "figure": "<svg viewBox=\"0 0 320 135\">\n<defs><marker id=\"ar2\" viewBox=\"0 0 8 8\" refX=\"6\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0 0L8 4L0 8z\" fill=\"var(--accent2)\"/></marker></defs>\n<path class=\"fig-o\" d=\"M10 108 H310\"/>\n<circle class=\"fig-o\" cx=\"160\" cy=\"58\" r=\"40\"/>\n<path class=\"fig-a\" d=\"M192 24 a47 47 0 0 0 -64 0\" marker-end=\"url(#ar2)\"/>\n<path class=\"fig-d\" d=\"M160 98 V108\"/>\n<text class=\"fig-t\" x=\"12\" y=\"100\">E_in</text><text class=\"fig-t\" x=\"276\" y=\"100\">E_thru</text>\n<text class=\"fig-k\" x=\"204\" y=\"86\">E₁</text><text class=\"fig-k\" x=\"104\" y=\"86\">E₂</text>\n<text class=\"fig-s\" x=\"160\" y=\"62\" text-anchor=\"middle\">a, φ</text>\n<text class=\"fig-s\" x=\"160\" y=\"125\" text-anchor=\"middle\">coupler: t, κ</text>\n</svg>",
+   "body": "**1. Coupler.** A lossless coupler passes a field fraction $t$ and crosses over $i\\kappa$, with $t^2 + \\kappa^2 = 1$:\n\n$$\\begin{aligned} E_\\text{thru} &= t\\,E_\\text{in} + i\\kappa\\,E_2 \\\\ E_1 &= i\\kappa\\,E_\\text{in} + t\\,E_2 \\end{aligned}$$\n\n**2. Round trip.** Going once around, the field is scaled by $a$ and picks up a phase $\\phi$:\n\n$$E_2 = a\\,e^{i\\phi}E_1, \\qquad \\phi = \\frac{2\\pi n_\\text{eff}L}{\\lambda}$$\n\nHere $a$ is the fraction of the field left after one round trip:\n\n$$a = e^{-\\alpha L}$$\n\n$\\alpha$ is the waveguide's field loss per unit length and $L$ is the ring's circumference. \n\n**3. Solve for the field in the ring.** Substitute $E_2$ into the equation for $E_1$:\n\n$$E_1 = \\frac{i\\kappa}{1 - t\\,a\\,e^{i\\phi}}\\,E_\\text{in}$$\n\n**4. Field transmission.** Substitute back into $E_\\text{thru}$ and use $t^2+\\kappa^2=1$:\n\n$$\\frac{E_\\text{thru}}{E_\\text{in}} = t - \\frac{\\kappa^2 a\\,e^{i\\phi}}{1 - t\\,a\\,e^{i\\phi}} = \\frac{t - a\\,e^{i\\phi}}{1 - t\\,a\\,e^{i\\phi}}$$\n\n**5. Power transmission.** Take the magnitude squared:\n\n$$T = \\left|\\frac{E_\\text{thru}}{E_\\text{in}}\\right|^2 = \\frac{t^2 - 2ta\\cos\\phi + a^2}{1 - 2ta\\cos\\phi + t^2a^2}$$\n\nOn resonance $\\phi = 2\\pi m$, so $\\cos\\phi = 1$ and\n\n$$T_\\text{min} = \\left(\\frac{t - a}{1 - ta}\\right)^2$$"
+  },
+  {
+   "title": "Coupling regimes",
+   "body": "There are three coupling regimes for ring resonators: undercoupled, critically coupled and overcoupled.\n\nWhen the amount of coupling strength into the ring is the same as the round trip loss then we have critical coupling. This is because the amount of light we are adding to the ring exactly equals the amount we are lossing from the waveguide.\n\nFor undercoupling, our coupling is weaker than the round-trip loss of the waveguide, resulting in a lower extinction ratio, but higher quality factor.\n\nFor overcoupling, our coupling into the ring is stronger than the round trip loss of the ring. This again leads to a lower extinction ratio, since light leaves the ring primarily through coupling. It also leads to a lower quality factor.\n\nRun the example here to see the three coupling regimes!",
+   "quiz": {
+    "kind": "Predict",
+    "q": "Which $\\kappa^2$ gives the deepest thru-port notch?",
+    "options": [
+     "The weakest, $\\kappa^2 = 0.02$, because the ring stores light longest",
+     "The moderate one, $\\kappa^2 = 0.088$",
+     "The strongest, $\\kappa^2 = 0.30$, because the most light enters the ring"
+    ],
+    "answer": 1,
+    "explain": "The notch reaches zero only when the light coupled out of the ring exactly cancels the light passing straight through. That happens when the coupling loss equals the round-trip loss: **critical coupling**, $\\kappa^2 = 1 - a^2 \\approx 0.088$ here."
+   },
+   "actions": [
+    {
+     "label": "▶ Run κ² = 0.02 / 0.088 / 0.30",
+     "run": true,
+     "tab": "plots",
+     "analysis": {
+      "mode": "dcsweep",
+      "instance": "*",
+      "param": "wavelength_nm",
+      "start": 1307.5,
+      "stop": 1312.5,
+      "points": 2001,
+      "step_instance": "CPL",
+      "step_param": "coupling",
+      "step_values": [
+       0.02,
+       0.088,
+       0.3
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "title": "Critical coupling",
+   "enter": {
+    "analysis": {
+     "mode": "dcsweep",
+     "instance": "*",
+     "param": "wavelength_nm",
+     "start": 1307.5,
+     "stop": 1312.5,
+     "points": 2001
+    }
+   },
+   "focus": {
+    "CPL": "drag the knob: this is κ²"
+   },
+   "body": "\nWith $t = \\sqrt{1-\\kappa^2}$ the field that stays on the bus, and $a$ the field that survives one round trip, the thru transmission at resonance is\n\n$$T_\\text{min} = \\left(\\frac{a - t}{1 - a\\,t}\\right)^2$$\n\nIt is zero when $t = a$. Drag the knob: the plot below shows this formula, and releasing the knob re-runs the real circuit, so you can compare the two.",
+   "plot": {
+    "x": [
+     0,
+     0.4
+    ],
+    "vars": {
+     "a": "pow(10, -WG.loss_dB_cm * WG.length_m * 100 / 20)"
+    },
+    "expr": "10*log10(max(1e-6, pow((a - sqrt(1-x)) / (1 - a*sqrt(1-x)), 2)))",
+    "marker": "CPL.coupling",
+    "ylim": [
+     -50,
+     0
+    ],
+    "xlabel": "coupler κ²",
+    "ylabel": "notch depth [dB]",
+    "caption": "$T_{min}$ vs $\\kappa^2$ for the ring's current loss — the dot is your coupler"
+   },
+   "knobs": [
+    {
+     "label": "coupler κ²",
+     "param": "CPL.coupling",
+     "min": 0.01,
+     "max": 0.4,
+     "step": 0.002
+    }
+   ]
+  },
+  {
+   "title": "Challenge: the ring got lossier",
+   "enter": {
+    "analysis": {
+     "mode": "dcsweep",
+     "instance": "*",
+     "param": "wavelength_nm",
+     "start": 1307.5,
+     "stop": 1312.5,
+     "points": 2001
+    },
+    "set": {
+     "WG.loss_dB_cm": 40,
+     "CPL.coupling": 0.088
+    }
+   },
+   "focus": {
+    "WG": "loss doubled to 40 dB/cm",
+    "CPL": "re-tune me"
+   },
+   "body": "\nA rougher etch doubled the waveguide loss to **40 dB/cm**. At the old $\\kappa^2 = 0.088$ the notch is now shallow. Find the new critical coupling.",
+   "plot": {
+    "x": [
+     0,
+     0.4
+    ],
+    "vars": {
+     "a": "pow(10, -WG.loss_dB_cm * WG.length_m * 100 / 20)"
+    },
+    "expr": "10*log10(max(1e-6, pow((a - sqrt(1-x)) / (1 - a*sqrt(1-x)), 2)))",
+    "marker": "CPL.coupling",
+    "ylim": [
+     -50,
+     0
+    ],
+    "xlabel": "coupler κ²",
+    "ylabel": "notch depth [dB]",
+    "caption": "$T_{min}$ vs $\\kappa^2$ for the ring's current loss — the dot is your coupler"
+   },
+   "knobs": [
+    {
+     "label": "coupler κ²",
+     "param": "CPL.coupling",
+     "min": 0.01,
+     "max": 0.4,
+     "step": 0.002
+    }
+   ],
+   "check": {
+    "text": "Get the thru notch at least **20 dB** deep (max/min of `thru`).",
+    "probe": "thru",
+    "stat": "ext_db",
+    "op": ">=",
+    "value": 20,
+    "unit": "dB",
+    "hint": "Critical means $\\kappa^2 = 1 - a^2$. The round trip now loses 0.8 dB, so $a^2 = 10^{-0.08} \\approx 0.83$.",
+    "success": "Critical coupling tracks the loss. That is why ring designers measure propagation loss before they draw the coupler gap."
+   }
+  },
+  {
+   "title": "Linewidth tells under- from over-coupled",
+   "enter": {
+    "analysis": {
+     "mode": "dcsweep",
+     "instance": "*",
+     "param": "wavelength_nm",
+     "start": 1309.4,
+     "stop": 1310.6,
+     "points": 2001
+    },
+    "set": {
+     "WG.loss_dB_cm": 20
+    }
+   },
+   "body": "\nThe sweep now zooms into a 1.2 nm window around 1310 nm. An under-coupled ring and an over-coupled ring can have the **same notch depth**. What tells them apart is the **width** of the notch.\n\nThe loaded quality factor $Q \\approx \\lambda / \\Delta\\lambda_\\text{FWHM}$ counts all the ways light leaves the ring. The coupler is one of those ways, so stronger coupling means a lower Q and a wider notch.",
+   "knobs": [
+    {
+     "label": "coupler κ²",
+     "param": "CPL.coupling",
+     "min": 0.01,
+     "max": 0.4,
+     "step": 0.002
+    }
+   ],
+   "quiz": {
+    "kind": "Think",
+    "q": "You measure two rings, both with 6 dB notches. Ring A's notch is 3× wider than ring B's. Which is over-coupled?",
+    "options": [
+     "Ring A, the wide one",
+     "Ring B, the narrow one",
+     "You can't tell from the thru port"
+    ],
+    "answer": 0,
+    "explain": "More coupling means more total loss, a lower loaded Q and a wider notch. (The thru *phase* also tells them apart: an over-coupled ring wraps through 2π, an under-coupled one does not.)"
+   }
+  },
+  {
+   "title": "What you've got",
+   "body": "\n- Resonances sit where $m\\lambda = n_\\text{eff}L$, spaced one FSR $\\approx \\lambda^2/(n_g L)$ apart.\n- The notch depth depends on how the coupling compares with the loss. It is deepest at **critical coupling**, $\\kappa^2 = 1-a^2$.\n- The notch width sets the loaded Q: stronger coupling gives a wider notch.\n\n### Where next\n- **Ring add-drop filter** (Library 16): a second coupler pulls the resonant light out a *drop* port.\n- **Vernier dual ring** (33): two rings with slightly different FSRs give a wide tuning range.\n- **Microring modulator tuning** (03): move the resonance with voltage and you have a modulator.",
+   "actions": [
+    {
+     "label": "Reset the testbench",
+     "reset": true
+    }
+   ]
+  }
+ ]
+}

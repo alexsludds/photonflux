@@ -39,7 +39,7 @@ function flowFmt(v) {
 // plain decimals in the human range (0.5, not "500m"); SI prefixes otherwise
 function flowNum(v) {
   const a = Math.abs(v);
-  return a === 0 || (a >= 1e-3 && a < 1e5) ? String(+v.toPrecision(9)) : fmtNum(v);
+  return a === 0 || (a >= 1e-3 && a < 1e5) ? String(v) : analysisNumber(v);
 }
 
 // --- text <-> object helpers (the editors are plain "lhs = rhs" lines) -------
@@ -314,6 +314,7 @@ function flowLoadStep() {
       flowStateyeNote();
     }
   } finally { FL.loading = false; }
+  FL.loaded = JSON.stringify(flowReadCards(st));
   flowSyncPanel();
 }
 
@@ -323,6 +324,17 @@ function flowSaveCards() {
   const t = flowTab(), doc = flowDoc(), st = flowStep();
   if (!t?.flowOn || !doc || !st) return;
   doc.name = $("flow-name").value.trim();
+  // leave a step nobody edited alone: the form spells out its defaults, and
+  // that alone would mark the last run's result as stale
+  const next = flowReadCards(st), text = JSON.stringify(next);
+  if (text !== FL.loaded) Object.assign(st, next);
+  FL.loaded = text;
+  flowRenderSteps();
+}
+
+// the step as the Run panel describes it
+function flowReadCards(step) {
+  const st = { ...step };
   st.title = $("flow-step-title").value.trim() || st.id;
   const kind = st.kind || "analysis";
   if (kind === "analysis") {
@@ -336,6 +348,8 @@ function flowSaveCards() {
     }
     // an option the form has no field for (the DC sweep's warm start)
     if (a.mode === "dcsweep" && st.analysis?.warm_start) a.warm_start = true;
+    // Preserve the link settling interval when editing a transient step.
+    if (a.link && st.analysis?.link?.skip != null) a.link.skip = st.analysis.link.skip;
     st.analysis = a;
     const e1 = [], e2 = [];
     st.set = flowParseAssign($("flow-step-set").value, "set", e1);
@@ -372,7 +386,7 @@ function flowSaveCards() {
     st.fom = fom;
     $("flow-eval-err").textContent = errs.join("; ");
   }
-  flowRenderSteps();
+  return st;
 }
 
 // the vars editor shows the active flow: refill it whenever that changes
@@ -634,6 +648,8 @@ function flowSetView(id) {
   const rec = fr?.steps.find((s) => s.id === id);
   if (!rec?.result) return;
   t.flowView = id;
+  if (t.experiment?.flowResult === fr) t.experiment = {...t.experiment, flowView:id};
+  updateExperimentBar();
   t.lastResult = lastResult = rec.result;
   $("flow-view").value = id;
   clearResults();
@@ -655,6 +671,13 @@ function flowApplyDesign() {
   toastUndo(`Applied ${fr.design.length} values to the schematic`);
 }
 
+function flowMetricLabel(doc, step, name) {
+  const expr = doc?.steps.find(s => s.id === step)?.outputs?.[name];
+  if (expr === "ami_ber") return name + " (statistical BER estimate)";
+  if (expr === "ami_ber_counted") return name + " (counted BER)";
+  return name;
+}
+
 function flowReport() {
   const t = flowTab(), fr = t?.flowResult;
   if (!fr) return;
@@ -671,8 +694,8 @@ function flowReport() {
     L.push("");
   }
   L.push("## Variables", "", "| name | value | from |", "|---|---|---|");
-  for (const [k, v] of Object.entries(fr.vars)) L.push(`| ${k} | ${flowFmt(v)} | ${fr.origin?.[k] || ""} |`);
-  for (const [k, v] of Object.entries(fr.overrides || {})) L.push(`| ${k} | ${flowFmt(v)} | ${fr.origin?.[k] || ""} |`);
+  for (const [k, v] of Object.entries(fr.vars)) L.push(`| ${flowMetricLabel(t.flow, fr.origin?.[k], k)} | ${flowFmt(v)} | ${fr.origin?.[k] || ""} |`);
+  for (const [k, v] of Object.entries(fr.overrides || {})) L.push(`| ${flowMetricLabel(t.flow, fr.origin?.[k], k)} | ${flowFmt(v)} | ${fr.origin?.[k] || ""} |`);
   L.push("", "## Checks", "");
   fr.steps.forEach((s) => (s.checks || []).forEach((c) =>
     L.push(`- ${c.ok ? "pass" : "FAIL"} — ${s.title}: \`${c.expr}\` (${flowFmt(c.value)})`)));
@@ -1002,7 +1025,7 @@ function flowRenderTab() {
     .map(([k, v]) => {
       const o = fr.origin?.[k];
       const from = o && o in idx ? circled(idx[o]) : (o === "vars" ? "var" : "");
-      return `<tr><td class="mono">${escapeHtml(k)}</td><td>${flowFmt(v)}</td><td class="dim">${from}</td></tr>`;
+      return `<tr><td class="mono">${escapeHtml(flowMetricLabel(doc, o, k))}</td><td>${flowFmt(v)}</td><td class="dim">${from}</td></tr>`;
     }).join("");
   const checks = fr.steps.flatMap((s, i) => (s.checks || []).map((c) =>
     `<div class="fl-check">${c.ok ? `<span class="ok">&#10003;</span>`

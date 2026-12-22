@@ -1,0 +1,97 @@
+# Builds the Mac app (desktop/build.py) and publishes releases.
+#
+# Pull requests that touch the app build and smoke-test it. Each merge to main
+# reads the version in pyproject.toml; if no release of that version exists
+# yet, it builds the app and publishes it as v<version>. To ship a release,
+# bump the version in your PR.
+name: Desktop
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['desktop/**', 'photonflux/**', 'webapp/**', 'models/**', 'vendor/**',
+            'pyproject.toml', '.github/workflows/desktop.yml']
+  push:
+    branches: [main]
+
+# Runs on main queue rather than overlap, so two quick merges of the same
+# version cannot both try to publish it. A newer push to a PR replaces the
+# older run.
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          if ! grep -qx "__version__ = \"$version\"" photonflux/__init__.py; then
+            echo "::error::pyproject.toml says $version but photonflux/__init__.py disagrees"
+            exit 1
+          fi
+          release=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && ! gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            release=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Version $version; publish a release: $release"
+
+  build:
+    needs: version
+    # on main, only when there is a new version to publish
+    if: github.event_name != 'push' || needs.version.outputs.release == 'true'
+    # macos-15: the bundled Homebrew libngspice requires the runner's macOS
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+      - run: brew install libngspice
+      - run: python -m pip install zstandard
+      - name: Build and test the relocated desktop bundle
+        run: python desktop/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: Photonflux-*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: [version, build]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-macos
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Photonflux $TAG" --generate-notes \
+            --notes "For Apple Silicon Macs on macOS 15 or newer: extract the ZIP and open Photonflux.app. Keep its window open while using the editor. The app is not signed: on first launch, dismiss the warning, then click Open Anyway in System Settings > Privacy & Security." \
+            Photonflux-macos-arm64.zip

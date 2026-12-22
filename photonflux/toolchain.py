@@ -25,6 +25,9 @@ from ._ngspice import find_libngspice
 
 REPO = Path(__file__).resolve().parents[1]
 MODELS_DIR = REPO / "models"
+# Desktop bundles are read-only. Keep generated files outside the install.
+DATA_DIR = Path(os.environ.get("PHOTONFLUX_DATA_DIR", REPO / "webapp"))
+CACHE_DIR = (DATA_DIR if "PHOTONFLUX_DATA_DIR" in os.environ else MODELS_DIR) / "__jax__"
 
 
 def openvaf_ir_path() -> Path:

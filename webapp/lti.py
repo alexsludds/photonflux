@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
+
+from photonflux import toolchain
 
 import numpy as np
 
 import vf
 from ssfm import beta23, resolve_dispersion
 
-UPLOADS = Path(__file__).resolve().parent / "uploads"
+UPLOADS = toolchain.DATA_DIR / "uploads"
 _C0 = 299792458.0
 
 

@@ -12,7 +12,7 @@ const PROBE_COLORS = ["#fbbf24", "#6ecbf5", "#4ade80", "#f472d0", "#f87171",
                       "#a78bfa", "#fb923c", "#34d399"];
 
 const ID_PREFIX = {
-  cw_laser: "LAS", mzm: "MZM", pulse_mod: "MOD", ring_mod: "RING",
+  cw_laser: "LAS", mzm: "MZM", pulse_mod: "MOD", ring_mod: "RING", ring_mod_thermal: "RING",
   phase_shifter: "PS", pn_phase_shifter: "PN",
   waveguide: "WG", splitter: "SPL", dir_coupler: "DC", photodiode: "PD",
   apd: "APD",
@@ -526,6 +526,7 @@ function autosave() {
         flow: t.flow, flowOn: t.flowOn, flowSel: t.flowSel })),
     }));
   } catch {}
+  updateExperimentBar();
   schedulePushMirror();   // keep the notebook-facing mirror in step
 }
 
@@ -666,6 +667,7 @@ function snapshotActiveTab() {
   // in flow mode the Run panel shows a step; the tab's own analysis is stashed
   t.analysis = t.flowOn ? flowSingleAnalysis(t) : collectAnalysis();
   t.runCfg = readRunCfg();
+  t.eyeSkip = $("eye-skip").value;
   t.exprs = exprText();
   t.lastResult = lastResult;
 }
@@ -689,6 +691,7 @@ function checkoutTab(i) {
   if (t.analysis) applyAnalysis(t.analysis);
   applyRunCfg(t.runCfg);
   $("expr-text").value = t.exprs || "";
+  $("eye-skip").value = t.eyeSkip ?? "10%";
   syncGlobalsUI();
   $("eye-ui").value = fmtNum(globalUI());
   renderInspector();
@@ -701,6 +704,7 @@ function checkoutTab(i) {
   if (lastResult && !lastResult.ok) setResultsTab("log");
   flowCheckout(t);
   if (lastResult || t.flowResult || t.flowLive) showResults(); else hideResults();   // no empty dock
+  updateExperimentBar();
   renderTabStrip();
 }
 
@@ -803,7 +807,7 @@ function globalBaud() {
   return b > 0 ? b : DEFAULT_BAUD;
 }
 function globalUI() { return 1 / globalBaud(); }
-// SKY130 process corner for every FET ("all" = overlay / optimize across all)
+// PDK process corner for every FET ("all" = overlay / optimize across all)
 function globalCorner() { return (state.globals && state.globals.corner) || "tt"; }
 
 // Make `state.globals.baud` authoritative. On a schematic that predates the
@@ -969,7 +973,7 @@ function render() {
     if (!sym.hideRef) {
       const valTxt = headlineValue(inst);
       const [wx, wy] = labelPos(inst, sym);
-      ltext += `<text class="refdes" x="${wx}" y="${wy - 11}">${id}</text>
+      ltext += `<text class="refdes" x="${wx}" y="${wy - 11}">${escapeHtml(id)}</text>
         <text class="val" x="${wx}" y="${wy + 1}">${escapeHtml(valTxt)}</text>`;
     }
     // pin labels for multiport symbols: offset each label away from the
@@ -1091,6 +1095,8 @@ function render() {
 
   updateSweepSelectors();
   updateRunCount();
+  // the Learn panel re-applies its canvas spotlight + callouts (learn.js)
+  if (typeof learnAfterRender === "function") learnAfterRender();
 }
 
 // the part's outline on the sheet, after its rotation and flip
@@ -1723,6 +1729,7 @@ window.addEventListener("keydown", (ev) => {
     case "-": zoomBy(0.8); break;
     case "n": case "N": toggleNotes(); break;
     case "e": case "E": ev.preventDefault(); openGallery(); break;
+    case "l": case "L": ev.preventDefault(); railShow("learn"); break;
     case "?": openShortcuts(); break;
     case "Delete": case "Backspace": ev.preventDefault(); deleteSelection(); break;
     case "r": case "R":
@@ -1742,7 +1749,7 @@ window.addEventListener("keydown", (ev) => {
     case "i": case "I":
       // focus the components search box (preventDefault so "i" isn't typed in)
       ev.preventDefault();
-      setPane("left", true);
+      railShow("parts");
       $("palette-search").focus();
       break;
     case "g": case "G":
@@ -2000,12 +2007,12 @@ function renderInspector() {
   if (selection.kind === "inst") renderPartInspector(body, selection.id);
   else if (selection.kind === "multi") {
     body.innerHTML = `${BACK_BTN}<div class="insp-title">${selIds().length} parts</div>${orientButtons()}
-      ${selIds().map((id) => `<button class="out-row" data-inst="${id}"><span class="nm">${id}</span>
+      ${selIds().map((id) => `<button class="out-row" data-inst="${escapeHtml(id)}"><span class="nm">${escapeHtml(id)}</span>
         <span class="sub">${escapeHtml(catEntry(sheet.instances[id].type)?.label || "")}</span></button>`).join("")}`;
   } else if (selection.kind === "wire") {
     const w = sheet.wires[selection.id];
     body.innerHTML = `${BACK_BTN}<div class="insp-title">Wire</div>
-      <div class="insp-type">${w.from.replace(",", ".")} to ${w.to.replace(",", ".")}</div>
+      <div class="insp-type">${escapeHtml(w.from.replace(",", "."))} to ${escapeHtml(w.to.replace(",", "."))}</div>
       <div class="row"><button class="btn danger" data-do="del">Delete wire</button></div>`;
   } else renderProbeInspector(body, sheet.probes[selection.id]);
 }
@@ -2357,9 +2364,10 @@ function analysisMode() { return $("sel-analysis").value; }
 
 const AN_BLURB = {
   transient: "Waveforms over time, and from them the eye and BER.",
+  long: "Steps self-heating ring modulators through up to 2M symbols without the circuit solver. Each ring needs its own CW laser at pin and a pattern source at vp.",
   dc: "One bias point, or a DC curve with Sweep on.",
-  ac: "Pairs probes by name: in_x drives, out_x responds. Reports |S21| and |h21|.",
-  noise: "Output voltage noise density at one probe. Electrical circuits only; for optical chains use noise seeds in a transient.",
+  ac: "Pairs probes by name: in_x drives, out_x responds. A current source drives transimpedance, a voltage source gain; two-ports give |S21| and |h21|.",
+  noise: "Output voltage noise density at an electrical probe, from resistors, SKY130 channels, TIAs and photodiodes.",
   pulse: "One pulse through the link, a Wiener FFE/DFE for it, and the ISI-limited figure of merit. Needs a PRBS source.",
   optimize: "Searches parameter values that improve an objective, re-running a transient each time.",
 };
@@ -2574,19 +2582,19 @@ function restorePaneFromAnalysis(a) {
   // sweep then no longer matches the testbench and re-parses to 1310:1310 (ALE-65).
   if (rc && rc.sweep && rc.sweep.length) {
     axes = rc.sweep.map((ax) => ({ instance: ax.instance, param: ax.param,
-      values: (ax.values || []).map(fmtNum).join(", ") }));
+      values: (ax.values || []).map(analysisNumber).join(", ") }));
     colorMode = (rc.overlay || {}).color_mode || "shaded";
   } else if (a.mode === "dcsweep" && a.instance) {
     axes = [{ instance: a.instance, param: a.param,
-      values: a.values ? a.values.map(fmtNum).join(", ")
-        : `${fmtNum(a.start)}:${fmtNum(a.stop)}:${a.points || 101}` }];
+      values: a.values ? a.values.map(analysisNumber).join(", ")
+        : `${analysisNumber(a.start)}:${analysisNumber(a.stop)}:${a.points || 101}` }];
     if (a.step_instance && (a.step_values || []).length)
       axes.push({ instance: a.step_instance, param: a.step_param,
-        values: (a.step_values || []).map(fmtNum).join(", ") });
+        values: (a.step_values || []).map(analysisNumber).join(", ") });
     colorMode = (a.overlay || {}).color_mode || "shaded";
   } else if (a.mode === "ac" && a.sweep_instance) {
     axes = [{ instance: a.sweep_instance, param: a.sweep_param,
-      values: (a.sweep_values || []).map(fmtNum).join(", ") }];
+      values: (a.sweep_values || []).map(analysisNumber).join(", ") }];
     // a testbench may ship the sweep pre-configured but off (sweep_enabled: false),
     // so it sits ready in the pane for the user to enable with one click
     enabled = a.sweep_enabled !== false;
@@ -2715,6 +2723,9 @@ function collectAnalysisBase() {
       },
     };
   }
+  if (m === "long") {
+    return { mode: "long", symbols: parseSI($("an-lp-symbols").value) || 1e6 };
+  }
   if (m === "noise") {
     return {
       mode: "noise",
@@ -2743,7 +2754,8 @@ function collectAnalysisBase() {
   if (solver) a.solver = solver;
   const dtmax = parseSI($("an-dtmax").value);
   if (!isNaN(dtmax) && dtmax > 0) a.dtmax = dtmax;
-  // FFE/DFE tap counts come from Rx FFE / Rx DFE blocks on the schematic (read server-side).
+  // tap counts and quantization come from Rx ADC / Rx FFE / Rx DFE blocks on the
+  // schematic (read server-side)
   const lp = $("link-probe").value;
   if (lp) a.link = { probe: lp };
   // coherent link: auto-wire the report from a probed coherent_rx (I/Q rails)
@@ -2773,6 +2785,12 @@ function coherentConfig() {
   return null;
 }
 
+// Editable values must survive a save/restore without changing the solver input.
+function analysisNumber(v) {
+  const text = fmtNum(v);
+  return parseSI(text) === v ? text : String(v);
+}
+
 function applyAnalysis(a) {
   if (!a) return;
   $("expr-text").value = a.expressions || "";
@@ -2781,39 +2799,41 @@ function applyAnalysis(a) {
   $("sel-analysis").value = a.mode === "dcsweep" ? "dc" : (a.mode || "transient");
   $("sel-analysis").dispatchEvent(new Event("change"));
   if (a.mode === "transient") {
-    if (a.t_stop) $("an-tstop").value = fmtSI(a.t_stop);
+    if (a.t_stop) $("an-tstop").value = analysisNumber(a.t_stop);
     if (a.points) $("an-points").value = a.points;
     $("an-solver").value = a.solver || "";
-    $("an-dtmax").value = a.dtmax ? fmtSI(a.dtmax) : "";
+    $("an-dtmax").value = a.dtmax ? analysisNumber(a.dtmax) : "";
     updateProbeSelectors();
     $("link-probe").value = a.link?.probe || "";
     $("an-nz-seeds").value = a.noise?.seeds || "";
-    $("an-nz-bw").value = a.noise?.bw ? fmtSI(a.noise.bw) : "50G";
+    $("an-nz-bw").value = a.noise?.bw ? analysisNumber(a.noise.bw) : "50G";
+  } else if (a.mode === "long") {
+    $("an-lp-symbols").value = analysisNumber(a.symbols || 1e6);
   } else if (a.mode === "optimize") {
-    if (a.t_stop) $("an-op-tstop").value = fmtSI(a.t_stop);
+    if (a.t_stop) $("an-op-tstop").value = analysisNumber(a.t_stop);
     if (a.points) $("an-op-points").value = a.points;
     const o = a.optimize || {};
     $("an-op-obj").value = o.objective || "";
     $("an-op-iters").value = o.iters || 30;
     $("an-op-agg").value = o.aggregate || "worst";
     $("an-op-params").value = (o.params || []).map((p) =>
-      `${p.inst}.${p.param}=${fmtSI(p.min)}:${fmtSI(p.max)}`).join(", ");
+      `${p.inst}.${p.param}=${analysisNumber(p.min)}:${analysisNumber(p.max)}`).join(", ");
   } else if (a.mode === "noise") {
-    if (a.f_start) $("an-nq-fstart").value = fmtSI(a.f_start);
-    if (a.f_stop) $("an-nq-fstop").value = fmtSI(a.f_stop);
+    if (a.f_start) $("an-nq-fstart").value = analysisNumber(a.f_start);
+    if (a.f_stop) $("an-nq-fstop").value = analysisNumber(a.f_stop);
     if (a.points) $("an-nq-points").value = a.points;
     updateProbeSelectors();
     if (a.probe) $("an-nq-probe").value = a.probe;
   } else if (a.mode === "pulse") {
-    if (a.t_stop) $("an-pl-tstop").value = fmtSI(a.t_stop);
+    if (a.t_stop) $("an-pl-tstop").value = analysisNumber(a.t_stop);
     if (a.points) $("an-pl-points").value = a.points;
     updateProbeSelectors();
     if (a.probe) $("an-pl-probe").value = a.probe;
     $("an-pl-ffe").value = a.ffe_taps ?? 5;
     $("an-pl-dfe").value = a.dfe_taps ?? 1;
   } else if (a.mode === "ac") {
-    if (a.f_start) $("an-ac-fstart").value = fmtSI(a.f_start);
-    if (a.f_stop) $("an-ac-fstop").value = fmtSI(a.f_stop);
+    if (a.f_start) $("an-ac-fstart").value = analysisNumber(a.f_start);
+    if (a.f_stop) $("an-ac-fstop").value = analysisNumber(a.f_stop);
     if (a.points) $("an-ac-points").value = a.points;
     if (a.z0) $("an-ac-z0").value = a.z0;
   }
@@ -2897,18 +2917,8 @@ function stopSim() {
   runAbort.abort();
 }
 
-// runKind ("all" | "from" | "only") picks how much of a flow to run; a click
-// event or no argument runs the whole flow (or the single analysis)
-async function runSim(runKind) {
-  if (runAbort) return;
-  const btn = $("btn-run"), stopBtn = $("btn-stop"), status = $("run-status");
-  const flowOn = !!tabs[activeTab]?.flowOn;
-  let analysis;
-  if (flowOn) {
-    analysis = flowRunAnalysis(typeof runKind === "string" ? runKind : "all");
-    if (!analysis) return;           // the flow editor flagged a config error
-  } else analysis = collectAnalysis();
-  const payload = {
+function runPayload(analysis) {
+  return {
     schematic: {
       // PRBS sources pull their unit interval from the global baud rate: inject
       // UI = 1/baud here so the backend waveform builder, eye and BER post-proc
@@ -2932,6 +2942,21 @@ async function runSim(runKind) {
     },
     analysis,
   };
+}
+
+// runKind ("all" | "from" | "only") picks how much of a flow to run; a click
+// event or no argument runs the whole flow (or the single analysis)
+async function runSim(runKind) {
+  if (runAbort) return;
+  const btn = $("btn-run"), stopBtn = $("btn-stop"), status = $("run-status");
+  const flowOn = !!tabs[activeTab]?.flowOn;
+  let analysis;
+  if (flowOn) {
+    analysis = flowRunAnalysis(typeof runKind === "string" ? runKind : "all");
+    if (!analysis) return;           // the flow editor flagged a config error
+  } else analysis = collectAnalysis();
+  const payload = runPayload(analysis);
+  const experiment = captureExperiment(payload);
   // The tab this run belongs to: if the user switches tabs while the solve is
   // in flight, the result is filed on this record instead of being displayed.
   const runTab = tabs[activeTab];
@@ -2994,6 +3019,9 @@ async function runSim(runKind) {
   btn.hidden = false;
   stopBtn.hidden = true;
   const dt = ((performance.now() - t0) / 1000).toFixed(1);
+  if (res.ok && !aborted && !res.cancelled) {
+    queueMicrotask(() => saveExperiment(runTab, experiment, res, +dt));
+  }
   // Run stopped by the user (fetch aborted, or the backend returned a
   // cooperatively-cancelled result): show a neutral "stopped" state, not a
   // red failure, and leave the previous results untouched.
@@ -3021,6 +3049,8 @@ async function runSim(runKind) {
     return;
   }
   lastResult = res;
+  // tutorials grade their challenges against each finished run (learn.js)
+  document.dispatchEvent(new CustomEvent("pf:result", { detail: res }));
   showLog(res);
   if (!res.ok) {
     status.textContent = `Failed after ${dt} s`;
@@ -3213,7 +3243,7 @@ function renderPlots(res) {
     return;
   }
 
-  const isTime = res.kind === "transient";
+  const isTime = res.kind === "transient" || res.kind === "long";
   const xs = isTime ? res.x.map((t) => t * 1e9) : res.x;
   const xLabel = isTime ? "time [ns]" : (res.xlabel || "x");
   const xLogOk = xs.length && xs.every((v) => v > 0);
@@ -3326,8 +3356,9 @@ function renderPlots(res) {
 }
 
 function renderOpTable(res) {
-  const rows = res.rows.filter((r) => !probeHidden(r.name)).map((r) => `
-    <tr><td><span class="swatch" style="background:${probeColor(r.name)}"></span>${escapeHtml(r.name)}</td>
+  const rows = res.rows.filter((r) => !probeHidden(r.name)).map((r) => [
+    probeColor(r.name), escapeStrings(r)]).map(([color, r]) => `
+    <tr><td><span class="swatch" style="background:${color}"></span>${r.name}</td>
         <td class="num">${(+r.value).toPrecision(6)} ${prettyUnit(r.unit)}</td>
         <td class="dim">${r.domain}</td><td class="dim">${r.extra || ""}</td></tr>`).join("");
   $("tab-op").innerHTML = rows ? `<table>
@@ -3345,6 +3376,13 @@ function showLog(res) {
 }
 
 const escapeHtml = uiEsc;
+// A copy of a result with every string escaped, for the reports built as HTML:
+// a shared experiment's results are someone else's data.
+const escapeStrings = (o) => typeof o === "string" ? escapeHtml(o)
+  : Array.isArray(o) ? o.map(escapeStrings)
+  : o && typeof o === "object"
+    ? Object.fromEntries(Object.entries(o).map(([k, v]) => [escapeHtml(k), escapeStrings(v)]))
+  : o;
 
 // open the results panel (on a tab)
 function showResults(tab) {
@@ -3387,6 +3425,8 @@ function eyeDefaults() {
 }
 
 function eyeTraceOptions() {
+  if (lastResult?.ok && lastResult.kind === "long")
+    return Object.keys(lastResult.eyes).filter((n) => !probeHidden(n.split(" @ ")[0]));
   if (!(lastResult?.ok && lastResult.kind === "transient")) return [];
   // multi-seed noise families ("vout#0"..) fold together under their probe
   return [...new Set(visibleTraces(lastResult.traces)
@@ -3479,6 +3519,7 @@ async function measureEye() {
     fam = fam.filter((q) => (q.name || "").endsWith(` @ ${sw.value}`));
   if (!fam.length) { out.innerHTML = `<span class="tq-err">no trace ${escapeHtml(sel)}</span>`; return; }
   const tr = fam[0], t = lastResult.x;
+  const measuredRun = !pfStale() && tabs[activeTab].experiment;
   const nlv = $("eye-mod").value === "auto" ? eyeDefaults().mod
     : parseInt($("eye-mod").value);
   const cfg = stateyeCfg(nlv);
@@ -3495,7 +3536,7 @@ async function measureEye() {
     try {
       const st = await (await fetch("/api/eyemeasure/progress")).json();
       if (st.active && st.text && btn.disabled)
-        out.innerHTML = `<span class="tq-dim">${st.text} &nbsp;(${
+        out.innerHTML = `<span class="tq-dim">${escapeHtml(st.text)} &nbsp;(${
           ((performance.now() - t0) / 1000).toFixed(0)} s)</span>`;
     } catch {}
   }, 700);
@@ -3509,13 +3550,17 @@ async function measureEye() {
   }
   clearInterval(poll);
   btn.disabled = false;
-  if (!r.ok) { out.innerHTML = `<span class="tq-err">${r.error}</span>`; return; }
+  if (!r.ok) { out.innerHTML = `<span class="tq-err">${escapeHtml(r.error)}</span>`; return; }
+  if (measuredRun) {
+    const {t: times, values, ...settings} = payload;
+    recordEyeMeasurement(measuredRun, tr.name, settings, r);
+  }
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   const q = (x) => (x === null || x === undefined) ? "—" : fmtQty(x, tr.unit || "");
   const f = (x, d = 2) => (x === null || x === undefined) ? "—" : x.toFixed(d);
   const notes = (r.log || []).map((l) => `<div class="${
-    l.startsWith("outside the 802.3dj") ? "tq-err" : "tq-dim"}">${l}</div>`).join("");
-  const oma = `OMA<sub>${r.family}</sub>`;
+    l.startsWith("outside the 802.3dj") ? "tq-err" : "tq-dim"}">${escapeHtml(l)}</div>`).join("");
+  const oma = `OMA<sub>${escapeHtml(r.family)}</sub>`;
   const kv = (rows) => `<table class="kv">${rows.filter(Boolean).map(([k, v]) =>
     `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>`;
   if (r.format === "NRZ") {
@@ -3578,6 +3623,29 @@ function renderEye() {
   sel.innerHTML = names.map((n) => `<option>${escapeHtml(n)}</option>`).join("");
   if (names.includes(prev)) sel.value = prev;
 
+  // a long-pattern run arrives folded: its UI and levels are the pattern's
+  const long = lastResult.kind === "long";
+  $("eye-ui").disabled = $("eye-mod").disabled = $("eye-tdecq").hidden = long;
+  if (long) {
+    // with several probes the next one sits beside the chosen one, on one scale
+    swWrap.hidden = true;
+    const pair = names.length > 1
+      ? [sel.value, names[(names.indexOf(sel.value) + 1) % names.length]] : [sel.value];
+    const eyes = pair.map((n) => lastResult.eyes[n]);
+    const range = [Math.min(...eyes.map((e) => e.lo)), Math.max(...eyes.map((e) => e.hi))];
+    $("eye-pair").classList.toggle("paired", pair.length > 1);
+    $("eye-panel-eq").hidden = $("eye-cap-sim").hidden = pair.length < 2;
+    const views = [["eye-cap-sim", canvas, $("eye-metrics")],
+                   ["eye-cap-eq", $("eye-canvas-eq"), $("eye-metrics-eq")]].slice(0, pair.length);
+    views.forEach(([cap], i) => { $(cap).textContent = pair[i]; });   // captions first: they take height
+    // right to left: the right eye's figures take height from both
+    for (let i = views.length - 1; i >= 0; i--)
+      drawLongEye(views[i][1], eyes[i], lastResult.x, range, pair[i], views[i][2]);
+    return;
+  }
+  $("eye-cap-sim").textContent = "Simulated, as probed";
+  $("eye-metrics").title = $("eye-metrics-eq").title = "";
+
   const fam = visibleTraces(lastResult.traces)
     .filter((q) => (q.probe || q.name) === sel.value);
   if (!fam.length) return;
@@ -3596,7 +3664,7 @@ function renderEye() {
   if (isSweep) {
     const prevSw = swSel.value;
     swSel.innerHTML = '<option value="__all__">overlay all</option>'
-      + labels.map((l) => `<option value="${l}">${l}</option>`).join("");
+      + labels.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
     swSel.value = (prevSw === "__all__" || labels.includes(prevSw))
       ? prevSw : "__all__";
   }
@@ -3620,6 +3688,73 @@ function renderEye() {
             [{ ...shown[0], name: `${sel.value} (stateye)`, values: sc.values }],
             sc.t, false, $("eye-metrics-eq"));
   }
+}
+
+// Draw a long-pattern eye (see longrun.fold): the histogram of every symbol, on a
+// log colour scale so a one-in-a-million trace still shows, over the power range
+// [lo, hi]. The skip box drops whole slices of the record.
+function drawLongEye(canvas, eye, x, [lo, hi], name, metricsEl) {
+  const { columns, rows, samples, slices, unit } = eye;
+  const tEnd = x[x.length - 1];
+  const first = Math.min(slices - 1, Math.max(0, Math.round(eyeSkipSeconds(x) / tEnd * slices)));
+  const counts = new Float64Array(columns * rows);
+  let peak = 1;
+  for (let s = first; s < slices; s++)
+    for (let i = 0; i < counts.length; i++)
+      peak = Math.max(peak, counts[i] += eye.hist[s][i]);
+
+  // pool each level over the kept slices, sample by sample
+  const n = eye.min[0][0].length;
+  const at = Array.from({ length: samples }, (_, m) => {
+    const lv = Array.from({ length: n }, (_, k) => {
+      let mn = Infinity, mx = -Infinity, sum = 0, cnt = 0;
+      for (let s = first; s < slices; s++) {
+        if (eye.mean[s][m][k] === null) continue;
+        mn = Math.min(mn, eye.min[s][m][k]);
+        mx = Math.max(mx, eye.max[s][m][k]);
+        sum += eye.mean[s][m][k]; cnt++;
+      }
+      return { mn, mx, mean: sum / cnt };
+    }).sort((a, b) => a.mean - b.mean);
+    const gaps = lv.slice(1).map((l, k) => l.mn - lv[k].mx);
+    return { lv, gaps, open: Math.min(...gaps) };
+  });
+  const best = at.reduce((b, a, m) => a.open > at[b].open ? m : b, 0);
+  const open = at.filter((a) => a.open > 0).length / samples;
+
+  const kept = Math.floor(eye.symbols / slices) * (slices - first);
+  const db = eye.tdec_db?.[first];
+  const heights = at[best].gaps.map((v) => escapeHtml(fmtQty(Math.max(0, v), unit)));
+  metricsEl.title = "TDEC: BER 1e-12 through the BT4 reference receiver at baud/2, over the symbols shown";
+  metricsEl.innerHTML =
+    (eye.tdec_db ? statHtml("TDEC", db == null ? "undefined" : `${db.toFixed(2)} dB`,
+      db == null ? "a level crosses the average power" : `OMA ${escapeHtml(fmtQty(eye.oma[first], unit))}`) : "")
+    + statHtml("Worst eye height", heights.join(" / "), escapeHtml(name))
+    + statHtml("Eye width", `${(open * 100).toFixed(0)}% UI`,
+      `${kept.toLocaleString("en-US")} symbols${first ? ` from ${fmtQty(first / slices * tEnd, "s")}` : ""}`);
+
+  const { ctx, W, H } = crispCanvas(canvas);
+  const g = { plotX: 52, plotY: 6, plotW: W - 62, plotH: H - 40 };
+  const img = document.createElement("canvas");
+  img.width = 2 * columns; img.height = rows;
+  const ictx = img.getContext("2d"), data = ictx.createImageData(2 * columns, rows);
+  ictx.fillStyle = cssVar(unit === "V" ? "--electrical" : "--optical");   // let the canvas parse the colour
+  const rgb = [1, 3, 5].map((k) => parseInt(ictx.fillStyle.slice(k, k + 2), 16));
+  // centre the best sample: column c ends at (c + 1) / columns of a UI
+  const shift = columns / 2 - Math.round((best + 1) / samples * columns);
+  for (let c = 0; c < columns; c++) for (let r = 0; r < rows; r++) {
+    const v = counts[c * rows + r];
+    if (!v) continue;
+    const a = 255 * (0.12 + 0.88 * Math.log(1 + v) / Math.log(1 + peak));
+    for (const rep of [0, columns]) {
+      const col = (c + shift + columns) % columns + rep;
+      data.data.set([...rgb, a], 4 * ((rows - 1 - r) * img.width + col));
+    }
+  }
+  ictx.putImageData(data, 0, 0);
+  const y = (v) => g.plotY + g.plotH * (hi - v) / (hi - lo);
+  ctx.drawImage(img, g.plotX, y(eye.hi), g.plotW, y(eye.lo) - y(eye.hi));
+  drawEyeAxes(ctx, g, lo, hi, unit);
 }
 
 // Fold `shown` records (sharing time axis `t`) at the Eye tab's UI and draw a
@@ -3680,7 +3815,7 @@ function drawEye(canvas, shown, t, perSweep, metricsEl) {
   // drawing (and the metrics) on the eye's most open phase
   const phase0 = eyeDecisionPhase(records, n, osr, nlv);
   const shift = (osr / 2 - phase0 + osr) % osr;
-  const ink = cssVar("--ink"), ink3 = cssVar("--ink-3"), rule = cssVar("--line-strong");
+  const ink3 = cssVar("--ink-3"), rule = cssVar("--line-strong");
   // Persistence, as on a sampling scope: count how often the trace crosses
   // each pixel of one UI and light it accordingly. Swept eyes keep their own
   // plot colour; otherwise the hue is the domain's.
@@ -3767,9 +3902,16 @@ function drawEye(canvas, shown, t, perSweep, metricsEl) {
     ctx.moveTo(plotX, py(l)); ctx.lineTo(plotX + plotW, py(l)); ctx.stroke();
   }
   ctx.setLineDash([]);
-  ctx.strokeStyle = rule;
-  ctx.strokeRect(plotX + 0.5, plotY + 0.5, plotW - 1, plotH - 1);
+  drawEyeAxes(ctx, { plotX, plotY, plotW, plotH }, lo, hi, unit);
+}
 
+// Frame, ticks and labels around an eye's plot area.
+function drawEyeAxes(ctx, { plotX, plotY, plotW, plotH }, lo, hi, unit) {
+  const ink3 = cssVar("--ink-3");
+  const y = (v) => plotY + plotH - ((v - lo) / (hi - lo)) * plotH;
+  ctx.strokeStyle = cssVar("--line-strong");
+  ctx.lineWidth = 1;
+  ctx.strokeRect(plotX + 0.5, plotY + 0.5, plotW - 1, plotH - 1);
   // amplitude ticks on round values, time ticks every half UI
   ctx.font = PLOT_FONT;
   ctx.fillStyle = ink3;
@@ -3781,15 +3923,15 @@ function drawEye(canvas, shown, t, perSweep, metricsEl) {
   const num = top >= 0.1 && top < 1e4 ? plainNum : tickNum(unit);
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
     const val = Math.abs(v) < step / 1e6 ? 0 : v;
-    ctx.fillRect(plotX - 4, py(val), 4, 1);
-    ctx.fillText(num(val), plotX - 8, py(val));
+    ctx.fillRect(plotX - 4, y(val), 4, 1);
+    ctx.fillText(num(val), plotX - 8, y(val));
   }
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  for (let i = 0; i <= 4; i++) ctx.fillText((i / 2).toFixed(1), px(i / 2 * osr), plotY + plotH + 5);
+  for (let i = 0; i <= 4; i++) ctx.fillText((i / 2).toFixed(1), plotX + plotW * i / 4, plotY + plotH + 5);
   ctx.fillText("time [UI]", plotX + plotW / 2, plotY + plotH + 19);
   ctx.textAlign = "left";
-  ctx.fillStyle = ink;
+  ctx.fillStyle = cssVar("--ink");
   if (unit) ctx.fillText(prettyUnit(unit), plotX + 7, plotY + 6);
 }
 
@@ -3901,7 +4043,7 @@ function renderCoherent(holder, coh) {
     <div class="link-grid">
       <div class="stats">${statHtml("EVM", `${coh.evm_pct.toFixed(2)}%`, `${coh.evm_db.toFixed(1)} dB rms`)}
         ${statHtml("SNR", `${coh.snr_db.toFixed(1)} dB`)}${berStat(c)}
-        ${statHtml("BER from EVM", sciHtml(coh.ber_evm))}</div>
+        ${statHtml("BER estimate, EVM fit", sciHtml(coh.ber_evm))}</div>
       <table class="kv">
         <tr><th>Modulation</th><td>${coh.name}, ${coh.pattern}, UI ${fmtQty(coh.ui, "s")}</td></tr>
         <tr><th>EVM per cluster</th><td>${clTxt}</td></tr>
@@ -3926,7 +4068,7 @@ function sciHtml(x) {
 }
 // counted bit errors; with none seen, the bound the record length supports
 function berStat(c) {
-  return statHtml("BER", c.bit_errors === 0 ? `&lt; ${sciHtml(1 / Math.max(c.bits, 1))}` : sciHtml(c.ber),
+  return statHtml("BER", c.bit_errors === 0 ? "No errors" : sciHtml(c.ber),
     `${c.bit_errors} errors in ${c.bits} bits`);
 }
 
@@ -3937,7 +4079,9 @@ function renderLink() {
   linkPlots.forEach((p) => p.destroy());
   linkPlots = [];
   holder.innerHTML = "";
-  const opt = lastResult?.optim;
+  const { optim: opt, coherent: coh, ami, link: rep, pulse: pul } = escapeStrings({
+    optim: lastResult?.optim, coherent: lastResult?.coherent, ami: lastResult?.ami,
+    link: lastResult?.link, pulse: lastResult?.pulse });
   if (opt) {
     const rows = opt.best.map((b, i) =>
       `<tr><th>${b.inst}.${b.param}</th><td>${fmtSI(b.value)}</td>
@@ -3963,7 +4107,7 @@ function renderLink() {
     holder.appendChild(div);
     div.querySelector("#btn-opt-apply").addEventListener("click", () => {
       commit(() => {
-        for (const b of opt.best) {
+        for (const b of lastResult.optim.best) {
           const inst = state.instances[b.inst];
           if (inst) { inst.settings = inst.settings || {}; inst.settings[b.param] = b.value; }
         }
@@ -3973,11 +4117,9 @@ function renderLink() {
     });
     // fall through: also show link/pulse cards from the final run, if any
   }
-  const coh = lastResult?.coherent;
   if (coh) { renderCoherent(holder, coh); return; }
-  if (lastResult?.ami) renderAmi(holder, lastResult.ami);
-  const rep = lastResult?.link, pul = lastResult?.pulse;
-  if ((opt || lastResult?.ami) && !rep && !pul) return;
+  if (ami) renderAmi(holder, ami);
+  if ((opt || ami) && !rep && !pul) return;
   if (!rep && !pul) {
     holder.innerHTML = `<div class="empty">No link report for this run. Set &ldquo;BER at probe&rdquo; under
       Measure (the circuit needs a PRBS source), then run a transient. Rx&nbsp;FFE and Rx&nbsp;DFE blocks
@@ -3995,7 +4137,7 @@ function renderLink() {
     holder.insertAdjacentHTML("beforeend", `
       <div class="link-grid">
         <div class="stats">${berStat(c)}
-          ${q.ok ? statHtml("BER from Q fit", sciHtml(q.ber_est))
+          ${q.ok ? statHtml("BER estimate, Q fit", sciHtml(q.ber_est))
             + statHtml(q.q.length > 1 ? "Q, worst eye" : "Q", Math.min(...q.q).toFixed(2),
                        q.q.length > 1 ? q.q.map((x) => x.toFixed(2)).join(" / ") : "") : ""}
           ${rep.tdecq ? statHtml("TDECQ", `${rep.tdecq.tdecq_db.toFixed(2)} dB`, rep.tdecq.tdecq_raw_db == null
@@ -4016,6 +4158,11 @@ ${rep.tdecq.family === "outer" ? "" : `<tr><th>OMA</th><td>Crossing point
               (rep.tdecq.dfe_b || []).length ? ` + DFE b ${fmtTaps(rep.tdecq.dfe_b)}` : ""}
             <span class="link-hint">(${rep.tdecq.standard ? `${rep.tdecq.standard}; ` : ""}C<sub>eq</sub> ${rep.tdecq.ceq.toFixed(3)};
             BT4 ref Rx at baud/2, SER ${rep.tdecq.ser}, S ${fmtSI(rep.tdecq.s_noise_mw * 1e-3)}W)</span></td></tr>` : ""}
+          ${rep.adc ? `
+          <tr><th>RX ADC</th><td>${rep.adc.n_bits} bits, ${fmtSI(rep.adc.vfs)}V p-p,
+            ${fmtSI(rep.adc.lsb)}V/LSB, ${(rep.adc.clipped * 100).toFixed(2)}% clipped in second half</td></tr>` : ""}
+          ${Number.isFinite(rep.snr_db) ? `
+          <tr><th>Slicer SNR</th><td>${rep.snr_db.toFixed(2)} dB</td></tr>` : ""}
           <tr><th>RX FFE taps</th><td>${fmtTaps(rep.ffe_taps)}${eqMode}</td></tr>
           <tr><th>RX DFE taps</th><td>${fmtTaps(rep.dfe_taps)}</td></tr>
         </table>
@@ -4032,7 +4179,7 @@ ${rep.tdecq.family === "outer" ? "" : `<tr><th>OMA</th><td>Crossing point
         ],
         series: [
           { label: "phase" },
-          { label: "bathtub", stroke: cssVar("--ink"), width: 1.6,
+          { label: rep.adc ? "bathtub (pre-ADC)" : "bathtub", stroke: cssVar("--ink"), width: 1.6,
             value: (u, v) => v == null ? "" : v.toFixed(2) },
         ],
         cursor: { drag: { x: true, y: false } },
@@ -4194,21 +4341,21 @@ function renderAmi(holder, ami) {
     const b = fin[k];
     const moved = a !== undefined && b !== undefined
       && Math.abs(b - a) > 1e-4 * Math.max(Math.abs(a), Math.abs(b), 1e-12);
-    return `<tr class="${moved ? "moved" : ""}"><td>${escapeHtml(k)}</td><td>${fmtV(a)}</td>
+    return `<tr class="${moved ? "moved" : ""}"><td>${k}</td><td>${fmtV(a)}</td>
       <td>${fmtV(b)}</td></tr>`;
   }).join("");
   const div = document.createElement("div");
   div.className = "link-grid";
   div.innerHTML = `<div class="stats">${berStat(c)}
-      ${statHtml("Statistical BER", sciHtml(ami.stat.ber), `${sciHtml(ami.stat.ber_lti)} as pure LTI`)}
-      ${statHtml("BER from Q fit", sciHtml(ami.td.qfit_ber))}</div>
+      ${statHtml("Statistical BER estimate", sciHtml(ami.stat.ber), `${sciHtml(ami.stat.ber_lti)} as pure LTI`)}
+      ${statHtml("BER estimate, Q fit", sciHtml(ami.td.qfit_ber))}</div>
     <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
     <table class="kv">
-      <tr><th>IBIS-AMI Rx</th><td><b>${escapeHtml(ami.model)}</b> (${ami.where}) on
+      <tr><th>IBIS-AMI Rx</th><td><b>${ami.model}</b> (${ami.where}) on
         ${ami.probe}, ${ami.modulation}, UI ${fmtSI(ami.ui)}s</td></tr>
       <tr><th>Counted BER</th><td>GetWave with its recovered clock,
         after ${ami.td.skip} ignored UI</td></tr>
-      <tr><th>statistical BER</th><td>${fmtE(ami.stat.ber)}
+      <tr><th>Statistical BER estimate</th><td>${fmtE(ami.stat.ber)}
         <span class="link-hint">(Init on the channel estimated from the probe;
         noise ${fmtSI(ami.noise_at_slicer)}V incl. ${fmtSI(ami.distortion_at_slicer)}V
         of nonlinear distortion at the slicer${(ami.level_offsets || []).length
@@ -4220,7 +4367,7 @@ function renderAmi(holder, ami) {
       <tr><th>linear fit</th><td>${(100 * ami.linear_residual).toFixed(1)} % residual
         <span class="link-hint">(how far the link is from the LTI channel
         Init assumes)</span></td></tr>
-      <tr><th>Init</th><td class="link-hint">${escapeHtml(ami.init_message)}</td></tr>
+      <tr><th>Init</th><td class="link-hint">${ami.init_message ?? ""}</td></tr>
     </table>
     <table class="ami-adapt">
       <tr><th colspan="3">Rx adaptation <span class="link-hint">(Init's design
@@ -4373,8 +4520,10 @@ function saveJSON() {
 $("file-load").addEventListener("change", async () => {
   const f = $("file-load").files[0];
   if (!f) return;
+  $("file-load").value = "";
   try {
     const doc = JSON.parse(await f.text());
+    if (doc.format === "photonflux-1") return previewExperiment(doc);
     // don't clobber work in progress: open in a fresh tab unless this one is empty
     if (!docEmpty(state)) newTab();
     loadDocument(doc);
@@ -4389,10 +4538,10 @@ function clearSchematic() {
   selection = null;
   commit(() => { state = { instances: {}, wires: [], probes: [], notes: [],
     globals: { baud: DEFAULT_BAUD } }; resolveSheet(); });
-  const t = tabs[activeTab], title = t.title;
-  t.title = ""; renderTabStrip();
+  const t = tabs[activeTab], title = t.title, experiment = t.experiment;
+  t.title = ""; t.experiment = null; renderTabStrip(); updateExperimentBar();
   renderInspector();
-  toastUndo("Cleared the schematic", () => { t.title = title; renderTabStrip(); renderInspector(); autosave(); });
+  toastUndo("Cleared the schematic", () => { t.title = title; t.experiment = experiment; updateExperimentBar(); renderTabStrip(); renderInspector(); autosave(); });
 }
 
 $("btn-undo").addEventListener("click", undo);
@@ -4494,18 +4643,23 @@ async function loadExamples() {
   try { EXAMPLES = await (await fetch("/api/examples")).json(); } catch {}
 }
 
-async function loadExample(id) {
-  try {
-    const doc = await (await fetch("/api/examples/" + id)).json();
-    // don't clobber work in progress: open in a fresh tab unless this one is empty
-    if (!docEmpty(state)) newTab();
-    loadDocument(doc);
-    tabs[activeTab].title = doc.title || "";
-    renderTabStrip();
-    renderInspector();
-    autosave();
-  } catch (e) { setHint(`Could not open the example: ${e}`, true); }
+// Open a reference testbench (webapp/examples/<id>.json) in a fresh tab, or in
+// this one while it is empty, so work in progress is never clobbered. Returns
+// the loaded document.
+async function openExample(id) {
+  const resp = await fetch("/api/examples/" + encodeURIComponent(id));
+  if (!resp.ok) throw new Error(`no example ${id}`);
+  const doc = await resp.json();
+  if (!docEmpty(state)) newTab();
+  loadDocument(doc);
+  tabs[activeTab].title = doc.title || "";
+  renderTabStrip();
+  renderInspector();
+  autosave();
+  return doc;
 }
+const loadExample = (id) => openExample(id)
+  .catch((e) => setHint(`Could not open the example: ${e.message}`, true));
 
 // ---------------------------------------------------------------------------
 // boot
@@ -4533,7 +4687,11 @@ function genericSymbol(type, entry) {
 
 function ensureSymbols() {
   for (const [type, entry] of Object.entries(CAT)) {
-    if (!S[type]) S[type] = genericSymbol(type, entry);
+    if (entry.pdk) {
+      S[type] = entry.kind === "pfet" ? S.sky130_pfet : S.sky130_nfet;
+      ID_PREFIX[type] = entry.kind === "pfet" ? "XP" : "XN";
+      HEADLINE_PARAM[type] = entry.params[0].name;
+    } else if (!S[type]) S[type] = genericSymbol(type, entry);
   }
 }
 
@@ -4659,7 +4817,6 @@ async function boot() {
   CAT = await (await fetch("/api/components")).json();
   ensureSymbols();
   buildPalette();
-  await loadExamples();
   $("sel-analysis").dispatchEvent(new Event("change"));
 
   let loaded = false;
@@ -4720,5 +4877,9 @@ async function boot() {
   }
   renderInspector();
   startMirror();
+  initExperiments();
+  window.initLab?.();
+  window.initInstrument?.();
+  window.initRobust?.();
 }
 boot();

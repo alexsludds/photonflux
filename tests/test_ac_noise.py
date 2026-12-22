@@ -67,3 +67,22 @@ def test_sky130_nfet_ft_example_solves(sim, sky130_available):
     assert ft, res["log"]
     # a 1 um x 150 nm SKY130 nfet at Vgs = 1.2 V: tens of GHz
     assert all(5.0 < f < 300.0 for f in ft)
+
+
+def test_dc_branches_report_signed_power_without_terminal_probes(sim):
+    sch = {"instances": {
+        "V1": {"type": "vdc", "settings": {"V": 2.0}},
+        "R1": {"type": "resistor", "settings": {"R": 1000}},
+        "R2": {"type": "resistor", "settings": {"R": 1000}},
+        "G": {"type": "ground", "settings": {}}},
+        "wires": [["V1,p1", "R1,p1"], ["R1,p2", "R2,p1"],
+                  ["R2,p2", "G,p1"], ["V1,p2", "G,p1"]],
+        "probes": [{"name": "supply", "at": "V1,p1"}]}
+    res = sim.run({"schematic": sch, "analysis": {"mode": "dc"}})
+    assert res["ok"], res.get("error")
+    branches = res["branches"]
+    assert branches["V1"]["current_a"] == pytest.approx(-1e-3, rel=1e-5)
+    assert branches["V1"]["power_w"] == pytest.approx(-2e-3, rel=1e-5)
+    for name in ("R1", "R2"):
+        assert branches[name]["voltage_v"] == pytest.approx(1, rel=1e-5)
+        assert branches[name]["power_w"] == pytest.approx(1e-3, rel=1e-5)

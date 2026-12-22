@@ -427,3 +427,30 @@ def test_dc_sweep_warm_start_matches_a_cold_start():
     for name, cold in traces[False].items():
         np.testing.assert_allclose(traces[True][name], cold,
                                    rtol=1e-9, atol=1e-12)
+
+
+def test_tia_receiver_measurements():
+    """Exercise the saved flow's noise-to-ADC mapping across trials without a PDK."""
+    doc = _example("57_sky130_tia_rx")
+    sch, spec = doc["schematic"], doc["flow"]
+    ac, noise, eye = spec["steps"][:3]
+    variables = dict(spec["vars"])
+    response = {"x": [3e8, 1e10], "traces": [
+        {"probe": "out_rx", "values": [57, 57 - 10 * math.log10(2)]}]}
+    measured = flow._outputs(ac, response, sch, variables, spec)
+    assert measured == pytest.approx({"zt_db": 57, "peak_db": 0, "bw_ghz": 10})
+    for rms in (1e-3, 2e-3):
+        result = {"scalars": [{"name": "vn_rms", "value": rms}]}
+        variables.update(flow._outputs(noise, result, sch, variables, spec))
+        trial = flow._prepare(sch, spec, {}, eye["set"], variables)
+        assert trial["instances"]["ADC1"]["settings"]["noise_rms"] == rms
+    result = {"link": {"snr_db": 12, "qfit": {"ok": True, "q": [4], "ber_est": 0}}}
+    assert flow._outputs(eye, result, sch, variables, spec) == {
+        "snr_db": 12, "log_ber": -300}
+
+
+def test_apply_broadcast_multiplicity():
+    sch = _example("57_sky130_tia_rx")["schematic"]
+    simulate._patch_point(sch, "*", "m", 3.5)
+    updated = {k for k, v in sch["instances"].items() if v["settings"].get("m") == 3.5}
+    assert {"MN1", "MP1"} <= updated == set(flow._expand(sch, "*", "m"))

@@ -84,7 +84,7 @@ function labStage(lab) {
     </div>`;
   document.body.append(box);
   const q = s => box.querySelector(s), knob = name => q(`[data-knob="${name}"]`);
-  let s = null, done = new Set(), reply = "", frame = 0;
+  let s = null, done = new Set(), reply = null, frame = 0;
 
   function go(values) {
     s.values = { ...s.values, ...values };
@@ -110,7 +110,7 @@ function labStage(lab) {
     }
     q(".rl-spec").innerHTML = (c.spec?.(s) || []).map(([ok, what, got]) =>
       `<li class="${ok ? "ok" : ""}"><span>${ok ? "✓" : "✗"} ${what}</span><b>${got}</b></li>`).join("");
-    q(".rl-say").textContent = labText(message || reply);
+    q(".rl-say").textContent = labText(message || reply?.(s) || "");
     q(".rl-say").classList.toggle("met", met);
     q(".rl-next").hidden = s.last || !done.has(s.chapter);
     q(".rl-edit").hidden = !s.last;
@@ -119,7 +119,7 @@ function labStage(lab) {
   function enter(i) {
     const c = chapters[i];
     Object.assign(s, { chapter: i, last: i === last, tried: new Set(), answered: false });
-    reply = "";
+    reply = null;
     q("h3").textContent = c.name;
     q(".rl-text").textContent = labText(c.text);
     q(".rl-ask").textContent = c.ask;
@@ -131,7 +131,7 @@ function labStage(lab) {
       b.onclick = () => {
         b.classList.add(right ? "right" : "wrong");
         s.answered ||= !!right;
-        reply = answer(s);
+        reply = answer;                    // read again after every change, so it always fits the run on screen
         update();
       };
       return b;

@@ -163,8 +163,8 @@ volts).
   trace (examples 50–54, [IBIS-AMI](#ibis-ami-serdes-models--examplesibis_ami)).
 - **[Learn and Library](webapp/README.md#learn-library-and-writing-lessons)** provide
   interactive lessons, a lesson editor, and searchable reference testbenches.
-  Open **Library → Guided experiments** to drive a ring at 53 GBd with SKY130
-  or reopen a PAM4 electrical eye with equalization. [Compare runs, inspect
+  Open **Library → Guided experiments** to drive a ring at 53 GBd with SKY130,
+  reopen a PAM4 electrical eye with equalization, or keep a ring locked to its laser. [Compare runs, inspect
   the schematic and study yield](webapp/README.md#experiments).
 - **Example circuits**, grouped: photonic links, lasers/modulators (SOA
   Fabry-Perot laser, Vernier tunable ring laser, TPA/FCA-limited high-Q ring,

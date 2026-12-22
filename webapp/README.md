@@ -179,6 +179,18 @@ decisions.
 solves the circuit live and shows the Link report. After changing example 13
 or its models, run `python scripts/capture_eq_lab.py`.
 
+**Keeping a ring on its laser** has six steps. Watch heat pull example 58's self-heating
+ring off its laser, find the resonance with a heater sweep, then build the controller
+that holds it: one that holds the average light, one that dithers the heater to
+maximize OMA, and one that combines them. The last step adds a cold start, drift, a
+dimming laser and a neighbouring ring. Nothing is saved: bits are 100,000 times
+faster than the loop, so `lock-lab.js` averages the optics over PRBS7 at each
+distance from the laser and steps only the temperatures and the controller, in a few
+milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
+`longrun.py`. The heater, monitor noise, neighbour and controller timing are
+assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
+where the run ended, without the controller, and runs 1M symbols.
+
 ### Compare and export
 
 * **Pin baseline** after a run. Edit and rerun, then choose **Compare** for
@@ -228,6 +240,7 @@ node --test tests/*.test.cjs
 python scripts/check_experiments.py --server http://localhost:8642
 python scripts/check_ring_lab.py --server http://localhost:8642
 python scripts/check_eq_lab.py --server http://localhost:8642
+python scripts/check_lock_lab.py --server http://localhost:8642
 python scripts/check_learn.py --server http://localhost:8642
 ```
 

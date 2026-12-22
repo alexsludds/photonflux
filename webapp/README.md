@@ -174,19 +174,21 @@ needs the SKY130 PDK, and a transistor size the machine has not seen before can
 take minutes to compile. After changing example 45 or its device models,
 refresh the saved runs with `python scripts/capture_ring_lab.py`.
 
-**Designing a ring transmitter** has eight steps on example 46's 53 GBd PAM4 ring. Find the
-laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit error rate, and
-see that they differ. The detuning sweep marks the best point of each, and of extinction ratio,
-OMA and OMA − TDECQ, among detunings with 3.5 dB of extinction ratio. Then choose bus coupling,
-ring radius, drop coupling and laser power. Next, rescue a transmitter whose slow driver closes its
-eye: choose the pre- and post-cursor taps of its FFE (the lab finds the values), see that tuning
-them for TDECQ alone gives away too much OMA, balance the two, and leave the rest of the
-intersymbol interference to the receive FFE. Then switch on level correction, which holds RLM at 1, and finish with one design that meets every target. Buttons
-there load the best design for RLM, TDECQ, OMA − TDECQ or bit error rate alone. `mrm-lab.js` solves the ring's field equation for a 256-symbol
-pattern in a few milliseconds. `tests/test_mrm_lab.py` holds the light to the circuit solver
-and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions, listed in
-`MR_MORE`. **Open this design in the editor** solves the transmitter live and shows its eye.
-It sets parameters that any schematic can use: `kappa2_drop` on the ring modulator, and
+**Designing a ring transmitter** has nine steps on example 46's 53 GBd PAM4 ring, with a slower
+driver of 27 GHz. The first shows the testbench: the signal's path, and where each score is read.
+Then find the laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit
+error rate, and see that they differ. The detuning sweep marks the best point of each, and of
+extinction ratio, OMA and OMA − TDECQ, among detunings with 3.5 dB of extinction ratio. Then choose
+bus coupling, ring radius, drop coupling and laser power. Next, rescue a transmitter whose 11 GHz
+driver closes its eye: choose the pre- and post-cursor taps of its FFE (the lab finds the values),
+see that tuning them for TDECQ alone gives away too much OMA, balance the two, and leave the rest
+of the intersymbol interference to the receive FFE. Then switch on level correction, which holds
+RLM at 1, and finish with one design that meets every target. Buttons there load the best design
+for RLM, TDECQ, OMA − TDECQ or bit error rate alone. `mrm-lab.js` solves the ring's field equation
+for a 256-symbol pattern in a few milliseconds. `tests/test_mrm_lab.py` holds the light to the
+circuit solver and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions,
+listed in `MR_MORE`. **Open this design in the editor** solves the transmitter live and shows its
+eye. It sets parameters that any schematic can use: `kappa2_drop` on the ring modulator, and
 `level1_shift` and `level2_shift` on the pattern source.
 
 **Reopening a PAM4 electrical eye with equalization** has six steps. See why a lossy trace

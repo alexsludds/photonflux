@@ -20,7 +20,7 @@ import simulate  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
 
-BASE = {"kb": 0.1, "kd": 0, "radius": 7.5, "lock": -33, "even": False}
+BASE = {"kb": 0.1, "kd": 0, "radius": 7.5, "lock": -33, "even": False, "ghz": 135}
 
 
 def taps(pre, *relative):
@@ -33,7 +33,7 @@ DESIGNS = {
     "everything on": {"kb": 0.08, "kd": 0.01, "radius": 6, "lock": -60, "even": True,
                       "tx": taps(2, 0.02, -0.06, 1, -0.12, 0.03)},
     "a broad ring": {**BASE, "kb": 0.2, "lock": -90},
-    "a slow driver": {**BASE, "kb": 0.05, "lock": -15, "ohms": 350, "tx": taps(1, -0.1, 1, -0.08)},
+    "a slow driver": {**BASE, "kb": 0.05, "lock": -15, "ghz": 19.3, "tx": taps(1, -0.1, 1, -0.08)},
 }
 SKIP = 16                                 # symbols left out while the circuit settles
 
@@ -84,16 +84,6 @@ def test_light_matches_the_circuit_solver(name):
     assert error.max() < 0.006 * np.ptp(mine), name
 
 
-def outer_oma(light, bits, osr=32):
-    """OMA_outer as 802.3 defines it: the middle two symbols of runs of seven 3s and six 0s."""
-    def level(symbol, run):
-        hits = [k for k in range(1, len(bits) - run) if (bits[k:k + run] == symbol).all()
-                and bits[k - 1] != symbol != bits[k + run]]
-        assert hits
-        return np.mean([light[int((k + run / 2 - 1) * osr):int((k + run / 2 + 1) * osr)] for k in hits])
-    return level(3, 7) - level(0, 6)
-
-
 def test_scores_match_stateye():
     """OMA and TDECQ on a PRBS-13Q against stateye with the 802.3cd equalizer,
     its taps searched for the lowest TDECQ as Clause 121 has it."""
@@ -108,13 +98,13 @@ def test_scores_match_stateye():
             "(() => { const s = mrScope(design, Uint8Array.from(bits));"
             "return [[...s.light], s.oma, s.tdecq, mrScope(design).tdecq, s.eq.main]; })()",
             design=design, bits=bits.tolist())
-        run_oma = outer_oma(light, bits)
-        m = tdec.measure_pam4(np.array(light), 1 / 53.125e9 / 32, 53.125e9, symbols=bits,
-                              ffe_method="optimal", ffe_pre=main, ffe_max_evals=80,
-                              # stateye finds the runs by eye, and misjudges them where it is closed
-                              oma_reference=dict.fromkeys(("outer", "xp"), run_oma))
+        scope = (np.array(light), 1 / 53.125e9 / 32, 53.125e9)
+        # TDECQ is referenced to the OMA at the equalizer's input
+        before = tdec.measure_pam4(*scope, symbols=bits, ffe_taps=0, strict=False)
+        m = tdec.measure_pam4(*scope, symbols=bits,
+                              ffe_method="optimal", ffe_pre=main, ffe_max_evals=80)
         assert m["ffe_taps"][main] >= 0.8 - 1e-9 and not m["eq_violations"], name
-        assert oma == pytest.approx(run_oma, rel=0.005), name
+        assert oma == pytest.approx(before["oma_outer"], rel=0.005), name
         assert tdecq == pytest.approx(m["tdecq_outer"], abs=0.1), name
         assert short == pytest.approx(tdecq, abs=0.1), name         # the lab's own 256 symbols
 

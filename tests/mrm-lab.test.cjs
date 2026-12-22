@@ -21,7 +21,7 @@ function play(i, tries, answered = false) {
     s.now = ctx.mrRun(s.values);
     s.tried.add(s.now);
     out = c.goal(s);
-    if (t !== tries.at(-1)) assert.ok(!out[0], `${c.name} finished early, at ${JSON.stringify(t)}`);
+    if (tries.length && t !== tries.at(-1)) assert.ok(!out[0], `${c.name} finished early, at ${JSON.stringify(t)}`);
   }
   if (process.env.SAY) console.log(text(out[1]));
   assert.ok(!/NaN|undefined|Infinity/.test(out[1]), out[1]);
@@ -35,7 +35,10 @@ test("the ring and driver are example 46's", () => {
   assert.equal(ring.n_g, RING1.settings.n_g);
   near(vm.runInThisContext(`mrLoss(${RING1.settings.radius_um})`), RING1.settings.loss_db_m, 100);
   assert.equal(drive.volts, PRBS1.settings.v1);
-  assert.equal(RD1.settings.R, 50);
+  // the lab's driver is slower, and the editor gets the resistance that makes it so
+  const ohms = ghz => vm.runInThisContext(`mrDesign(mrRun({ ...MR_OFF, ghz: ${ghz} })).ohms`);
+  near(ohms(135), RD1.settings.R, .2);
+  near(ohms(27), 250, 1);
 });
 
 test("light is conserved, and a drop port widens the notch", () => {
@@ -47,27 +50,30 @@ test("light is conserved, and a drop port widens the notch", () => {
 });
 
 test("every chapter starts unfinished and can be finished", () => {
-  assert.ok(play(0, [{ lock: -20 }, { lock: -30 }, { lock: -160 }, { lock: -60 }]));
-  assert.ok(play(1, [{ kb: .08 }, { lock: -40 }]));
-  assert.ok(play(2, [{ radius: 7 }, { kd: .003 }]));
-  assert.ok(play(3, [{ mw: 2 }, { mw: 1.75 }], true));
-  assert.ok(!play(3, [{ mw: 1.75 }]));
-  assert.ok(play(4, [{ txpre: 1 }, { txpost: 1 }, { keep: true }]));
-  assert.ok(play(5, [{ rxpre: 1 }, { rxpost: 3 }, { keep: false }]));
-  assert.ok(play(6, [{ even: true }, { lock: -25 }]));
-  assert.ok(play(7, [{ radius: 7 }, { kd: .003 }, { even: true }, { mw: 1.75 }]));
+  assert.ok(!play(0, []) && play(0, [], true));
+  assert.ok(play(1, [{ lock: -20 }, { lock: -25 }, { lock: -160 }, { lock: -60 }]));
+  assert.ok(play(2, [{ kb: .08 }, { lock: -35 }]));
+  assert.ok(play(3, [{ radius: 7 }, { kd: .003 }]));
+  assert.ok(play(4, [{ mw: 2.5 }, { mw: 2.25 }], true));
+  assert.ok(!play(4, [{ mw: 2.25 }]));
+  assert.ok(play(5, [{ txpre: 1 }, { txpost: 1 }, { keep: true }]));
+  assert.ok(play(5, [{ txpost: 1 }, { keep: true }]));
+  assert.ok(!play(5, [{ txpre: 1 }, { keep: true }]));
+  assert.ok(play(6, [{ rxpre: 1 }, { rxpost: 3 }, { keep: false }]));
+  assert.ok(play(7, [{ even: true }, { lock: -30 }]));
+  assert.ok(play(8, [{ radius: 7 }, { kd: .003 }, { even: true }, { mw: 2.25 }]));
 });
 
 test("each score has its own best laser position", () => {
-  const at = f => LOCKS.reduce((a, lock) => f(ctx.mrRun({ ...chapters[0].start, lock })) < f(ctx.mrRun({ ...chapters[0].start, lock: a })) ? lock : a);
-  assert.deepEqual([at(r => -r.rlm), at(r => r.ber), at(r => r.tdecq)], [-20, -30, -160]);
-  assert.equal(best(chapters[0].start, r => r.tdecq).lock, -60);        // the last with enough extinction ratio
+  const at = f => LOCKS.reduce((a, lock) => f(ctx.mrRun({ ...chapters[1].start, lock })) < f(ctx.mrRun({ ...chapters[1].start, lock: a })) ? lock : a);
+  assert.deepEqual([at(r => -r.rlm), at(r => r.ber), at(r => r.tdecq)], [-20, -25, -160]);
+  assert.equal(best(chapters[1].start, r => r.tdecq).lock, -60);        // the last with enough extinction ratio
 });
 
 test("TDECQ's equalizer keeps its main tap, so a dim, spiky eye scores badly", () => {
   // the optimum of an independent SciPy search over taps and instant, 0.05 dB or better
   for (const [lock, want] of [[-40, -.25], [-100, .3], [-160, 1.07]]) {
-    const s = ctx.mrScope({ ...FIT, kb: .15, even: true, lock, tx: mrTx(0, [1, -.3]) }), { w } = s.eq;
+    const s = ctx.mrScope({ ...FIT, kb: .15, ghz: 135, even: true, lock, tx: mrTx(0, [1, -.3]) }), { w } = s.eq;
     near(s.tdecq, want, .06);
     near(w.reduce((a, x) => a + x, 0), 1, 1e-9);
     assert.ok(Math.max(...w.slice(0, 3)) >= .8 - 1e-9 && Math.max(...w) === Math.max(...w.slice(0, 3)));
@@ -75,7 +81,7 @@ test("TDECQ's equalizer keeps its main tap, so a dim, spiky eye scores badly", (
 });
 
 test("transmit taps score best at the transmitter, and the receiver has no say in them", () => {
-  const start = chapters[4].start, r = o => ctx.mrRun({ ...start, ...o });
+  const start = chapters[5].start, r = o => ctx.mrRun({ ...start, ...o });
   for (const keep of [false, true]) for (const tx of [{ txpre: 1 }, { txpost: 1 }, { txpre: 1, txpost: 1 }, { txpre: 2, txpost: 2 }]) {
     const x = r({ ...tx, keep }), score = y => (keep ? 10 * Math.log10(y.oma) : 0) - y.tdecq, bare = r({});
     near(x.tx.taps.reduce((a, c) => a + Math.abs(c), 0), 1, 1e-9);      // the driver's peak is fixed
@@ -92,11 +98,11 @@ test("transmit taps score best at the transmitter, and the receiver has no say i
 });
 
 test("a poor transmitter needs balanced taps to pass, and the receiver does best with those", () => {
-  const at = o => ctx.mrRun({ ...chapters[5].start, rxpre: 1, rxpost: 3, ...o });
+  const at = o => ctx.mrRun({ ...chapters[6].start, rxpre: 1, rxpost: 3, ...o });
   const bare = at({ txpre: 0, txpost: 0 }), even = at({}), greedy = at({ keep: false });
-  assert.ok(bare.tdecq > 4 && even.tdecq < 3.4 && greedy.tdecq < 1);                   // 3.4 dB is 802.3cd's limit
+  assert.ok(bare.tdecq > 5.5 && even.tdecq < 3.4 && greedy.tdecq < 2);                   // 3.4 dB is 802.3cd's limit
   assert.ok(even.net > greedy.net + .2 && even.net > bare.net + .5 && greedy.oma < even.oma - 1.5);
-  assert.ok(even.ber < 1e-4 && bare.ber > 2 * even.ber && greedy.ber > 3 * even.ber);
+  assert.ok(even.ber < LIMITS.ber && bare.ber > 2 * even.ber && greedy.ber > 2 * even.ber && greedy.ber > LIMITS.ber);
   // along the way from no taps to too many, the bit error rate and OMA − TDECQ peak together
   const path = ctx.mrPath(even).map(fixed => ctx.mrRun({ ...even, fixed })), spent = r => 1 - r.tx.taps[r.tx.pre];
   const top = f => path.reduce((a, b) => f(b) > f(a) ? b : a);
@@ -106,7 +112,7 @@ test("a poor transmitter needs balanced taps to pass, and the receiver does best
 
 test("the receive FFE's main tap is its largest, where the counts put it", () => {
   for (const rxpre of [0, 1, 2, 3]) for (const rxpost of [0, 2, 4, 8]) {
-    const { rx } = ctx.mrRun({ ...chapters[4].start, rxpre, rxpost });
+    const { rx } = ctx.mrRun({ ...chapters[5].start, rxpre, rxpost });
     assert.equal(rx.taps.length, rxpre + 1 + rxpost);
     assert.equal(rx.taps.indexOf(Math.max(...rx.taps)), rxpre);
   }
@@ -114,16 +120,16 @@ test("the receive FFE's main tap is its largest, where the counts put it", () =>
 
 test("OMA minus TDECQ peaks close to the lowest bit error rate, and extinction ratio does not", () => {
   for (const kb of [.06, .08, .1]) {
-    const at = f => best({ ...chapters[0].start, kb }, f).lock;
+    const at = f => best({ ...chapters[1].start, kb }, f).lock;
     assert.ok(Math.abs(at(r => -r.net) - at(r => r.ber)) <= 10 && at(r => -r.er) > at(r => r.ber) + 20);
   }
 });
 
 test("what the chapters say about the levels, the taps and the power", () => {
-  const r = o => ctx.mrRun({ ...chapters[6].start, ...o });
+  const r = o => ctx.mrRun({ ...chapters[7].start, ...o });
   for (const lock of [-10, -40, -100]) for (const txpost of [0, 1]) near(r({ lock, txpost, rxpre: 0, rxpost: 0, even: true }).rlm, 1, 1e-6);
-  assert.ok(r({ even: true }).ber > r({}).ber && r({ even: true, lock: -25 }).ber < r({}).ber);
-  const t = o => ctx.mrRun({ ...chapters[4].start, ...o });
+  assert.ok(r({ even: true }).ber > r({}).ber && r({ even: true, lock: -30 }).ber < r({}).ber);
+  const t = o => ctx.mrRun({ ...chapters[5].start, ...o });
   assert.equal(t({ mw: 1 }).tdecq, t({ mw: 3 }).tdecq);
 });
 

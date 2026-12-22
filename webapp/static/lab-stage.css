@@ -120,6 +120,7 @@
 #lock-lab .k-cool::before { background:var(--electrical); } #lock-lab .k-heat::before { background:var(--err); }
 
 /* ring transmitter lab */
+#mrm-lab h2 { flex:1; } #mrm-lab nav { order:1; flex-basis:100%; }      /* nine steps take a row of their own */
 #mrm-lab .rl-eyes { grid-template-columns:1fr 1fr; }
 #mrm-lab :is(.rl-spec b, td) { white-space:nowrap; }
 #mrm-lab .rl-stats { grid-template-columns:repeat(6,1fr); }
@@ -138,6 +139,14 @@
 .mr-picks :is(td, thead th:not(:first-child)) { text-align:right; font-variant-numeric:tabular-nums; }
 .mr-picks tbody th { padding:3px 6px 3px 0; } .mr-picks button { width:100%; padding:4px 8px; text-align:left; font-size:12px; }
 .mr-picks .on td { color:var(--ink); font-weight:600; } .mr-picks .on button { border-color:var(--ok); color:var(--ok); }
+#mrm-lab .mr-bench { grid-row:1 / -1; display:flex; flex-direction:column; min-height:0; } .mr-bench > div { flex:1; min-height:0; overflow:auto; } .mr-bench svg { display:block; width:100%; height:100%; }
+.mr-bench text { fill:var(--ink-2); font-size:13px; } .mr-bench :is(.mb-name, .mb-title) { fill:var(--ink); font-size:15px; font-weight:600; } .mr-bench .mb-title { font-size:16px; } .mr-bench .mb-tag { fill:var(--ink); font-size:12px; font-weight:600; }
+.mb-panel { fill:var(--panel); stroke:var(--line); } .mb-box { fill:var(--canvas); stroke:var(--line-strong); } .mb-set { stroke:var(--ink-2); stroke-width:2; } .mb-score { fill:none; stroke:var(--ok); stroke-width:1.5; } .mb-scope { fill:var(--scope); }
+.mb-wire { fill:none; stroke-width:2.5; } .mb-volt { stroke:var(--electrical); } .mb-light { stroke:var(--optical); } .mb-loop { stroke:var(--ink-3); stroke-width:1.5; stroke-dasharray:5 4; }
+.mb-tip { stroke:none; } .mb-tip.mb-volt { fill:var(--electrical); } .mb-tip.mb-light { fill:var(--optical); } .mb-tip.mb-loop { fill:var(--ink-3); } .mb-node { fill:var(--optical); }
+.mb-eye { fill:none; stroke-width:.8; opacity:.75; } .mb-eye.mb-volt { stroke:#62c3f0; } .mb-eye.mb-light { stroke:#ffb224; }
+#mrm-lab .k-volt::before { background:var(--electrical); } #mrm-lab .k-light::before { background:var(--optical); } #mrm-lab .k-loop::before { background:linear-gradient(90deg, var(--ink-3) 40%, transparent 40% 60%, var(--ink-3) 60%); }
+#mrm-lab .k-set::before { height:9px; border:2px solid var(--ink-2); border-radius:3px; background:none; }
 #mrm-lab .mr-guide { stroke:var(--optical); stroke-width:1; opacity:.45; }
 .mr-dot { fill:var(--optical); } .mr-now { fill:var(--ink); }
 #mrm-lab path.mr-best { stroke:var(--ok); stroke-width:1.5; stroke-dasharray:3 3; }
@@ -179,5 +188,5 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
   .rl-stats, #mrm-lab .rl-stats { grid-template-columns:1fr 1fr; }
   .rl-eyes, #eq-lab .rl-eyes, #lock-lab .rl-eyes, #mrm-lab .rl-eyes, #mlsd-lab .rl-eyes, .rl-plots, #lock-lab .rl-plots, #mrm-lab .rl-plots, #lock-lab .ll-sweeping .rl-plots { grid-template-columns:minmax(0,1fr); }
   .rl-eyes figure > div { flex:none; height:210px; }
-  .mr-scores { overflow-x:auto; } #mrm-lab .mr-scores svg { width:660px; }
+  .mr-bench svg { width:780px; height:auto; } .mr-scores { overflow-x:auto; } #mrm-lab .mr-scores svg { width:660px; }
 }

@@ -55,7 +55,7 @@ test("each equalizer costs what its chapter says", () => {
   const plain = run({}).noise;
   assert.ok(run({ post: -.35 }).noise > plain && run({ peaking: 10 }).noise > run({ post: -.35 }).noise);
   assert.ok(run({ dfe: 4 }).noise < plain * 1.01);
-  assert.ok(run({ peaking: 14 }).smear > run({ peaking: 12 }).smear);       // over-equalized
+  assert.ok(run({ peaking: 14 }).isi > run({ peaking: 12 }).isi);       // over-equalized
   assert.ok(ctx.eqSymbol(d, run({ peaking: 14 })).shape(1) < -.03);
 });
 

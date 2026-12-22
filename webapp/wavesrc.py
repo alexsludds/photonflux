@@ -10,8 +10,8 @@ PRBS conventions:
     seed != 0. Same sequences as photonflux.signals.prbs, started at a
     different phase.
   * PAM4 is Gray-coded: bit pairs 00,01,11,10 -> symbol levels 0,1,2,3.
-  * TX FFE is a symbol-spaced 3-tap FIR [pre, main, post]; ``ffe_pre`` and
-    ``ffe_post`` are the side taps relative to the main cursor, linear and
+  * TX FFE is a symbol-spaced FIR [pre2, pre, main, post, post2]; ``ffe_pre``,
+    ``ffe_post``, ``ffe_pre2`` and ``ffe_post2`` are the side taps relative to the main cursor, linear and
     signed (c(-1)/c(0), c(+1)/c(0); negative = de-emphasis, 0 = tap off).
   * Jitter offsets per UI boundary: RJ (Gaussian, sigma in UI), PJ
     (sinusoidal, amplitude in UI), DCD (alternating +-d/2).
@@ -198,19 +198,19 @@ def _ffe_tap(settings: dict, name: str) -> float:
 
 
 def _tx_ffe(settings: dict, levels: np.ndarray) -> np.ndarray:
-    """Symbol-spaced [pre, main, post] FIR, taps relative to the main cursor."""
-    pre = _ffe_tap(settings, "ffe_pre")
-    post = _ffe_tap(settings, "ffe_post")
-    if pre == 0.0 and post == 0.0:
+    """Symbol-spaced [pre2, pre, main, post, post2] FIR, taps relative to the main cursor."""
+    pre2, pre, post, post2 = (_ffe_tap(settings, "ffe_" + k)
+                              for k in ("pre2", "pre", "post", "post2"))
+    if not any((pre2, pre, post, post2)):
         return levels
     # peak-constrained normalisation: transitions reach full swing, runs of
     # identical symbols sit de-emphasised — the standard TX FFE behaviour
-    taps = np.array([pre, 1.0, post])
+    taps = np.array([pre2, pre, 1.0, post, post2])
     taps = taps / np.abs(taps).sum()
     mid = 0.5 * (levels.min() + levels.max())
     x = levels - mid           # pre-emphasise around the ladder midpoint
-    # y[k] = pre*x[k+1] + main*x[k] + post*x[k-1]
-    y = np.convolve(x, taps, mode="full")[1:1 + len(x)]
+    # y[k] = pre2*x[k+2] + pre*x[k+1] + main*x[k] + post*x[k-1] + post2*x[k-2]
+    y = np.convolve(x, taps, mode="full")[2:2 + len(x)]
     return y + mid
 
 

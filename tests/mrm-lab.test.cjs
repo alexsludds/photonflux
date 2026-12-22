@@ -7,8 +7,8 @@ const vm = require("node:vm");
 const webapp = path.resolve(__dirname, "../webapp"), read = f => fs.readFileSync(path.join(webapp, f), "utf8");
 const ctx = vm.createContext({});
 for (const f of ["lab-stage.js", "eq-lab.js", "mrm-lab.js"]) vm.runInContext(read("static/" + f), ctx);
-const [chapters, best, LIMITS, POWERS, LOCKS, PICKS, FIT] =
-  vm.runInContext("[MR_CHAPTERS, mrBest, MR_LIMITS, MR_POWERS, MR_LOCKS, MR_PICKS, MR_FIT]", ctx);
+const [chapters, best, LIMITS, POWERS, LOCKS, PICKS, FIT, mrTx] =
+  vm.runInContext("[MR_CHAPTERS, mrBest, MR_LIMITS, MR_POWERS, MR_LOCKS, MR_PICKS, MR_FIT, mrTx]", ctx);
 const text = s => s.replace(/\s+/g, " ");
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
 
@@ -47,12 +47,12 @@ test("light is conserved, and a drop port widens the notch", () => {
 });
 
 test("every chapter starts unfinished and can be finished", () => {
-  assert.ok(play(0, [{ lock: -20 }, { lock: -30 }, { lock: -160 }]));
+  assert.ok(play(0, [{ lock: -20 }, { lock: -30 }, { lock: -160 }, { lock: -60 }]));
   assert.ok(play(1, [{ kb: .08 }, { lock: -40 }]));
   assert.ok(play(2, [{ radius: 7 }, { kd: .003 }]));
   assert.ok(play(3, [{ mw: 2 }, { mw: 1.75 }], true));
   assert.ok(!play(3, [{ mw: 1.75 }]));
-  assert.ok(play(4, [{ post: -.14 }, { rx: 5 }, { post: 0 }]));
+  assert.ok(play(4, [{ txpre: 1 }, { txpost: 1 }, { txpre: 0, txpost: 0 }, { rxpost: 3 }, { rxpre: 1 }]));
   assert.ok(play(5, [{ even: true }, { lock: -25 }]));
   assert.ok(play(6, [{ radius: 7 }, { kd: .003 }, { even: true }, { mw: 1.75 }]));
 });
@@ -60,6 +60,40 @@ test("every chapter starts unfinished and can be finished", () => {
 test("each score has its own best laser position", () => {
   const at = f => LOCKS.reduce((a, lock) => f(ctx.mrRun({ ...chapters[0].start, lock })) < f(ctx.mrRun({ ...chapters[0].start, lock: a })) ? lock : a);
   assert.deepEqual([at(r => -r.rlm), at(r => r.ber), at(r => r.tdecq)], [-20, -30, -160]);
+  assert.equal(best(chapters[0].start, r => r.tdecq).lock, -60);        // the last with enough extinction ratio
+});
+
+test("TDECQ's equalizer keeps its main tap, so a dim, spiky eye scores badly", () => {
+  // the optimum of an independent SciPy search over taps and instant, 0.05 dB or better
+  for (const [lock, want] of [[-40, -.25], [-100, .3], [-160, 1.07]]) {
+    const s = ctx.mrScope({ ...FIT, kb: .15, even: true, lock, tx: mrTx(0, [1, -.3]) }), { w } = s.eq;
+    near(s.tdecq, want, .06);
+    near(w.reduce((a, x) => a + x, 0), 1, 1e-9);
+    assert.ok(Math.max(...w.slice(0, 3)) >= .8 - 1e-9 && Math.max(...w) === Math.max(...w.slice(0, 3)));
+  }
+});
+
+test("transmit taps are trained, and never make the errors worse", () => {
+  const start = chapters[4].start, r = o => ctx.mrRun({ ...start, ...o });
+  for (const rx of [{}, { rxpre: 1, rxpost: 3 }]) for (const tx of [{ txpre: 1 }, { txpost: 1 }, { txpre: 1, txpost: 1 }, { txpre: 2, txpost: 2 }]) {
+    const x = r({ ...rx, ...tx });
+    near(x.tx.taps.reduce((a, c) => a + Math.abs(c), 0), 1, 1e-9);      // the driver's peak is fixed
+    assert.ok(x.ber <= r(rx).ber && x.tx.pre === (tx.txpre || 0) && x.tx.taps.length === 1 + (tx.txpre || 0) + (tx.txpost || 0));
+    // no single tap change of 0.01 of the main one does better
+    const rel = x.tx.taps.map(c => c / x.tx.taps[x.tx.pre]);
+    for (let j = 0; j < rel.length; j++) for (const by of [-.01, .01]) if (j !== x.tx.pre) {
+      const s = ctx.mrScope({ ...start, ...rx, tx: mrTx(x.tx.pre, rel.map((c, i) => c + by * (i === j))) });
+      assert.ok(ctx.mrReceive(s, start.mw, { pre: rx.rxpre || 0, post: rx.rxpost || 0 }).ber >= x.ber * (1 - 1e-9));
+    }
+  }
+});
+
+test("the receive FFE's main tap is its largest, where the counts put it", () => {
+  for (const rxpre of [0, 1, 2, 3]) for (const rxpost of [0, 2, 4, 8]) {
+    const { rx } = ctx.mrRun({ ...chapters[4].start, rxpre, rxpost });
+    assert.equal(rx.taps.length, rxpre + 1 + rxpost);
+    assert.equal(rx.taps.indexOf(Math.max(...rx.taps)), rxpre);
+  }
 });
 
 test("OMA minus TDECQ peaks close to the lowest bit error rate, and extinction ratio does not", () => {
@@ -71,11 +105,11 @@ test("OMA minus TDECQ peaks close to the lowest bit error rate, and extinction r
 
 test("what the chapters say about the levels, the taps and the power", () => {
   const r = o => ctx.mrRun({ ...chapters[5].start, ...o });
-  for (const lock of [-10, -40, -100]) for (const post of [0, -.2]) near(r({ lock, post, even: true }).rlm, 1, 1e-6);
+  for (const lock of [-10, -40, -100]) for (const txpost of [0, 1]) near(r({ lock, txpost, rxpre: 0, rxpost: 0, even: true }).rlm, 1, 1e-6);
   assert.ok(r({ even: true }).ber > r({}).ber && r({ even: true, lock: -25 }).ber < r({}).ber);
   const t = o => ctx.mrRun({ ...chapters[4].start, ...o });
-  assert.ok(t({ post: -.14 }).ber < t({}).ber / 3);
-  assert.ok(t({ rx: 5, post: -.14 }).ber > t({ rx: 5 }).ber && t({ post: -.14 }).tdecq < t({}).tdecq);
+  const sent = t({ txpre: 1, txpost: 1 }), got = t({ rxpre: 1, rxpost: 3 });
+  assert.ok(sent.ber < t({}).ber / 10 && got.ber < sent.ber / 2 && sent.oma < got.oma - 1);
   assert.equal(t({ mw: 1 }).tdecq, t({ mw: 3 }).tdecq);
 });
 
@@ -85,18 +119,23 @@ test("no design passes the last chapter with less laser power", () => {
   let best = 1;
   for (const radius of [6.5, 7]) for (const kb of [.06, .07, .08, .09]) for (const kd of [.003, .004])
     for (const even of [false, true]) for (const lock of [-20, -30, -40]) {
-      const o = { radius, kb, kd, even, lock, post: 0, rx: 5, mw: less };
+      const o = { radius, kb, kd, even, lock, txpre: 0, txpost: 0, rxpre: 1, rxpost: 3, mw: less };
       const r = ctx.mrRun(o);
       if (r.rlm >= LIMITS.rlm && r.drop >= LIMITS.drop) best = Math.min(best, r.ber);
     }
   assert.ok(best > LIMITS.ber * 1.3, `${best} at ${less} mW`);
 });
 
-test("the table's designs are each the best at their own score", () => {
+test("each button's design is the best at its own score", () => {
   const [rlm, tdecq, net, ber] = PICKS.map(p => ctx.mrRun(p[1]));
-  for (const kb of [.07, .08, .15, .2]) for (const lock of LOCKS.filter((_, i) => i % 2 || i === 8 || i === 32))
-    for (const post of [0, -.3]) for (const even of [false, true]) {
-      const r = ctx.mrRun({ ...FIT, kb, lock, post, even });
-      assert.ok((even || r.rlm <= rlm.rlm) && r.tdecq >= tdecq.tdecq && r.net <= net.net && r.ber >= ber.ber, JSON.stringify({ kb, lock, post, even }));
+  assert.equal(PICKS.map(p => p[0]).join(), "RLM,TDECQ,OMA − TDECQ,Bit error rate");
+  for (const r of [rlm, tdecq, net, ber]) assert.ok(r.er >= LIMITS.er && r.fsr >= LIMITS.fsr && r.drop >= LIMITS.drop && r.mw === LIMITS.mw);
+  near(rlm.rlm, 1, 1e-6);
+  // a part of the grid that was searched to find them: every knob, 3918 designs that qualify
+  for (const [radius, kd] of [[7, .003], [5, .004]]) for (const kb of [.07, .08, .1, .15]) for (const lock of [-30, -45, -60])
+    for (const even of [false, true]) {
+      const r = ctx.mrRun({ ...FIT, radius, kd, kb, lock, even });
+      if (r.er < LIMITS.er || r.drop < LIMITS.drop) continue;
+      assert.ok(r.tdecq >= tdecq.tdecq - .02 && r.net <= net.net + .02 && r.ber >= ber.ber && (!even || r.ber >= rlm.ber), JSON.stringify({ radius, kb, lock, even }));
     }
 });

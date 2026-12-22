@@ -1790,6 +1790,10 @@ CATALOG: dict[str, dict] = {
                rebuild=True),
             _p("ffe_post", 0.0, "", "TX FFE post-cursor (c+1/c0)",
                rebuild=True),
+            _p("ffe_pre2", 0.0, "", "TX FFE 2nd pre-cursor (c-2/c0)",
+               rebuild=True),
+            _p("ffe_post2", 0.0, "", "TX FFE 2nd post-cursor (c+2/c0)",
+               rebuild=True),
             _p("rlm_vpi", 0.0, "V", "RLM V-pi (0 = off)", rebuild=True),
             _p("level1_shift", 0.0, "", "PAM4 level 1 shift (of the swing)", rebuild=True),
             _p("level2_shift", 0.0, "", "PAM4 level 2 shift (of the swing)", rebuild=True),
@@ -2124,7 +2128,8 @@ CATALOG["ami_tx"] = {
            choices=["pf_tx"]),
         _p("ami_params", "", "", "Overrides (text)", rebuild=True, kind="line"),
     ] + [dict(p) for p in CATALOG["prbs"]["params"]
-         if p["name"] not in ("ffe_pre", "ffe_post", "rlm_vpi", "level1_shift", "level2_shift")],
+         if p["name"] not in ("ffe_pre", "ffe_post", "ffe_pre2", "ffe_post2",
+                              "rlm_vpi", "level1_shift", "level2_shift")],
     "wave": "prbs",
     "ami": "tx",
 }

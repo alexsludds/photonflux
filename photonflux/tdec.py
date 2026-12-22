@@ -81,8 +81,8 @@ def tdecq_reference(baud: float) -> dict:
       PMD), 15-tap FFE with up to 3 pre-cursors plus one DFE tap, inside the
       Table 180-16 coefficient limits.
     * 100G/lane: 802.3cd/cu/df (Clause 121 method) -- SER 4.8e-4 (Qt
-      3.414), 5-tap FFE with one pre-cursor, no DFE, and no coefficient
-      limits beyond the taps summing to 1.
+      3.414), 5-tap FFE with one pre-cursor, no DFE, the taps summing to 1
+      and the main tap the largest and at least 0.8.
 
     The reference receiver is a 4th-order Bessel-Thomson at baud/2 in both.
     The 113.4375 GBd clauses with an inner FEC (182/183) may set a different
@@ -92,7 +92,7 @@ def tdecq_reference(baud: float) -> dict:
         return {"standard": "802.3dj", "ser": 4.56e-4, "ffe_taps": 15,
                 "ffe_pre": 3, "dfe_taps": 1, "limits": "802.3dj"}
     return {"standard": "802.3cd", "ser": 4.8e-4, "ffe_taps": 5,
-            "ffe_pre": 1, "dfe_taps": 0, "limits": None}
+            "ffe_pre": 1, "dfe_taps": 0, "limits": "802.3cd"}
 
 
 def _unset(v) -> bool:
@@ -475,7 +475,8 @@ def measure_pam4(
     OMA it removes.
 
     ``ffe_limits="auto"`` (the default) applies the lane rate's limits --
-    802.3dj's at 200G/lane, none at 100G/lane, where 802.3cd sets none.
+    802.3dj's at 200G/lane, 802.3cd's at 100G/lane (main tap the largest
+    and at least 0.8).
     ``ffe_limits="802.3dj"`` applies the P802.3dj D3.2 Table 180-16 limits
     (main tap 0.9 - b(1)..2.5, per-tap ratios, |w(1)/w(0) - b(1) -
     w(-1)/w(0)| <= 0.25, 0 <= b <= 0.33): the TDECQ-optimal search stays
@@ -551,7 +552,7 @@ def measure_pam4(
         projected = False
         if ffe_limits and ffe_method in ("mmse", "lms") and \
                 req.tap_limit_violations(taps, info["n_pre"],
-                                             info.get("dfe_b", [])):
+                                             info.get("dfe_b", []), ffe_limits):
             # MSE-optimal taps can leave the legal reference equalizer
             # (e.g. a pre/post imbalance once the DFE takes the post-cursor):
             # pull them back inside. The DFE was balanced against the
@@ -559,11 +560,11 @@ def measure_pam4(
             # limits, project again
             for _ in range(3):
                 taps = req.project_to_limits(taps, info["n_pre"],
-                                                 info.get("dfe_b", []))
+                                                 info.get("dfe_b", []), ffe_limits)
                 info = {**req.refit_dfe(p, sps, taps, info),
                         "ceq": req.noise_enhancement(taps)}
                 if not req.tap_limit_violations(
-                        taps, info["n_pre"], info.get("dfe_b", [])):
+                        taps, info["n_pre"], info.get("dfe_b", []), ffe_limits):
                     break
             info.pop("rms_error_after", None)
             projected = True
@@ -573,7 +574,7 @@ def measure_pam4(
               "ceq": info["ceq"], "ffe_method": ffe_method,
               "dfe_b": [float(x) for x in info.get("dfe_b", [])],
               "eq_violations": [w for w, _ in req.tap_limit_violations(
-                  taps, info["n_pre"], info.get("dfe_b", []))]
+                  taps, info["n_pre"], info.get("dfe_b", []), ffe_limits)]
               if ffe_limits else []}
         # (the optimal search starts from MMSE; its rms figures would be the
         # start's, not the result's)

@@ -26,7 +26,7 @@ test("the coloured noise has the autocorrelation it was asked for", () => {
 });
 
 test("counted errors match theory where there is a formula", () => {
-  // white noise and no smear: 1.5 Q(.5 / sigma) wrong symbols, one of two bits each
+  // white noise and no ISI: 1.5 Q(.5 / sigma) wrong symbols, one of two bits each
   const sigma = .16, z = { ...ctx.mlSamples({ f: [0, 1], at0: 1, v: [sigma / 3] }) };
   near(z.off, 0, 1e-12);
   const { ber } = ctx.mlCount(ctx.mlFeedback(z, []));
@@ -76,7 +76,7 @@ test("every chapter starts unfinished and can be finished", () => {
   assert.ok(play(5, [{ loss: 20, gbd: 14 }, { gbd: 13 }]));
 });
 
-test("no smear setting lets the DFE pass, and its slips are what stops it", () => {
+test("no post-cursor lets the DFE pass, and error propagation is what stops it", () => {
   for (let k = 0; k <= 10; k++) {
     const r = ctx.mlRun({ ...chapters[3].start, keep: k / 10 });
     assert.ok(r.ber > 1.3 * FEC);
@@ -112,4 +112,34 @@ test("the picture shows a run of DFE errors that the MLSD avoids", () => {
   assert.ok(m.dfe.filter((x, i) => x !== m.sent[i]).length > 1);
   assert.ok(m.miss.mlsd < m.miss.dfe);
   assert.ok(some.length === 4000 && bad.length > 50 && bad.length <= 300);
+});
+
+test("the lesson's formulas predict the counted errors", () => {
+  const theory = o => { const r = ctx.mlRun({ ...chapters[3].start, ...o }); return [r, ctx.mlTheory(r)]; };
+  for (const gbd of [12.5, 13, 14]) { const [r, t] = theory({ gbd, keep: 0, detector: "ffe" }); near(t.one / r.ber, 1, .2); }
+  for (const keep of [.6, .8, 1]) {
+    const [r, t] = theory({ keep, detector: "dfe" });
+    near(t.burst, r.run, .2);
+    near(t.dfe / r.ber, 1, .15);
+    near(t.one / r.told, 1, .1);
+  }
+  for (const keep of [.4, .6, .8, 1]) { const [r, t] = theory({ keep, detector: "mlsd" }); near(t.mlsd / r.ber, 1, .25); }
+  // the distance formula in the text
+  const [{ g: [a] }, { events }] = theory({ keep: .4 });
+  for (const { n, d2 } of events) near(d2, 1 + a * a + (n - 1) * (1 - a) ** 2, 1e-9);
+  near(.75 * ctx.eqTail(vm.runInContext("mlNeed()", ctx)), FEC, 1e-8);
+});
+
+test("every formula typesets", () => {
+  const katex = require("../webapp/static/vendor/katex/katex.min.js");
+  let count = 0;
+  for (const c of chapters) for (const more of c.knobs[0] === "keep" ? [{}, { keep: 1 }] : [{}]) {
+    const values = { ...c.start, ...more }, html = c.math({ values, now: ctx.mlRun(values) });
+    assert.ok(!/NaN|undefined|Infinity/.test(html), html);
+    for (const [, block, inline] of html.matchAll(/\$\$([\s\S]+?)\$\$|\$([^$]+?)\$/g)) {
+      katex.renderToString(block || inline, { displayMode: !!block, throwOnError: true });
+      count++;
+    }
+  }
+  assert.ok(count > 60);
 });

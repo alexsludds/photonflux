@@ -177,9 +177,11 @@ refresh the saved runs with `python scripts/capture_ring_lab.py`.
 **Designing a ring transmitter** has seven steps on example 46's 53 GBd PAM4 ring. Find the
 laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit error rate, and
 see that they differ. The detuning sweep marks the best point of each, and of extinction ratio,
-OMA and OMA − TDECQ. Then choose bus coupling, ring radius, drop coupling and laser power, try
-a transmit FFE with and without a receive FFE, switch on level correction, which holds RLM at 1, and finish with one
-design that meets every target. `mrm-lab.js` solves the ring's field equation for a 256-symbol
+OMA and OMA − TDECQ, among detunings with 3.5 dB of extinction ratio. Then choose bus coupling,
+ring radius, drop coupling and laser power, share the equalizing between a transmit and a receive
+FFE by choosing their pre- and post-cursor taps (the lab finds the values), switch on level
+correction, which holds RLM at 1, and finish with one design that meets every target. Buttons
+there load the best design for RLM, TDECQ, OMA − TDECQ or bit error rate alone. `mrm-lab.js` solves the ring's field equation for a 256-symbol
 pattern in a few milliseconds. `tests/test_mrm_lab.py` holds the light to the circuit solver
 and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions, listed in
 `MR_MORE`. **Open this design in the editor** solves the transmitter live and shows its eye.
@@ -200,7 +202,7 @@ solves the circuit live and shows the Link report. After changing example 13
 or its models, run `python scripts/capture_eq_lab.py`.
 
 **Beyond the DFE with MLSD** is its sequel, in six steps. Speed the same link up
-until the FFE's noise breaks it, leave some smear for a DFE, watch one wrong decision cause the
+until the FFE's noise breaks it, leave a post-cursor for a DFE, watch one wrong decision cause the
 next, then recover the link with maximum-likelihood sequence detection (MLSD) and see what its
 memory costs. The lab decides 400,000 random symbols per setting and counts the errors. It uses
 the saved responses in `eq-lab.json`, which also give the response at other symbol rates.
@@ -404,7 +406,7 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
 
 * **PRBS / pattern source**: PRBS7/9/11/15/23/31 (same LFSR taps as the
   companion time-domain serdes codebase), NRZ or Gray-coded PAM4, raised-
-  cosine edges, 3-tap TX FFE (`ffe_pre`/`ffe_post`: side taps relative
+  cosine edges, 5-tap TX FFE (`ffe_pre2`/`ffe_pre`/`ffe_post`/`ffe_post2`: side taps relative
   to the main cursor, linear and signed), RLM predistortion
   for a quadrature-biased MZM (set `rlm_vpi`), edge jitter (RJ Gaussian
   rms, SJ sinusoidal peak at `sj_freq`, DJ dual-Dirac peak-to-peak, DCD),
@@ -432,8 +434,9 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   Nelder-Mead on TDECQ itself -- the Clause 121 definition, slow, with live
   "evaluation i/n" progress -- or manual taps), the P802.3dj D3.2 Table
   180-16 reference-equalizer limits (w(0) >= 0.9 - b(1), the pre/post
-  difference including the DFE tap, 0 <= b <= 0.33; on by default at
-  200G/lane -- 802.3cd sets none at 100G/lane -- the search stays inside
+  difference including the DFE tap, 0 <= b <= 0.33; on by default; at
+  100G/lane they are 802.3cd's, whose main tap must be the largest and at
+  least 0.8 -- the search stays inside
   them, MMSE/LMS taps are projected into them), training
   on the PRBS source's pattern or decision-directed,
   target SER/BER, scope noise S, and the histogram grid. FFE taps,

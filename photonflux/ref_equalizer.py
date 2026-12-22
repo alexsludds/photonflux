@@ -51,6 +51,22 @@ DJ_LIMITS = {
     "dfe": (0.0, 0.33),            # b(j)
 }
 
+# IEEE 802.3bs/cd/cu/df (100G/lane and below): the taps sum to 1 and "tap 1, tap
+# 2, or tap 3, has the largest magnitude tap coefficient, which is constrained to
+# be at least 0.8" (quoted in ghiasi_3dj_01_2411). Without that floor the FFE
+# can turn into a low-pass that averages the noise away (C_eq well below 1).
+CD_LIMITS = {
+    "main": (0.8, np.inf), "ratio": {}, "ratio_far": (-1.0, 1.0),
+    "pre_post": np.inf, "max_pre": 2,
+    "dfe": (-np.inf, np.inf),      # those clauses have no DFE to limit
+}
+LIMITS = {"802.3dj": DJ_LIMITS, "802.3cd": CD_LIMITS}
+
+
+def _main_floor(limits, b1):
+    """Least main tap: only 802.3dj lets the DFE take some of its share."""
+    return LIMITS[limits]["main"][0] - (b1 if limits == "802.3dj" else 0.0)
+
 
 def _ratio(w, n_pre, i):
     """w(i)/w(0), zero for a tap the FFE does not have."""
@@ -58,8 +74,11 @@ def _ratio(w, n_pre, i):
     return w[j] / w[n_pre] if 0 <= j < w.size and w[n_pre] != 0 else 0.0
 
 
-def tap_limit_violations(taps, n_pre: int, dfe_b=()) -> list:
-    """802.3dj reference-equalizer limit violations, as ``(what, excess)``.
+def tap_limit_violations(taps, n_pre: int, dfe_b=(),
+                         limits: str = "802.3dj") -> list:
+    """Reference-equalizer limit violations, as ``(what, excess)``.
+
+    ``limits`` names the standard, a key of :data:`LIMITS`.
 
     ``taps`` are the FFE taps (normalized here to sum to 1), pre-cursors
     first; ``dfe_b`` the DFE coefficients in the standard's normalization.
@@ -67,7 +86,7 @@ def tap_limit_violations(taps, n_pre: int, dfe_b=()) -> list:
     """
     w = np.asarray(taps, dtype=float)
     w = w / w.sum()
-    L = DJ_LIMITS
+    L = LIMITS[limits]
     b1 = float(dfe_b[0]) if len(dfe_b) else 0.0
     out = []
 
@@ -80,7 +99,7 @@ def tap_limit_violations(taps, n_pre: int, dfe_b=()) -> list:
     if n_pre > L["max_pre"]:
         out.append((f"{n_pre} pre-cursor taps > {L['max_pre']}", 1.0))
     w0 = w[n_pre]
-    check("main tap w(0)", w0, L["main"][0] - b1, L["main"][1])
+    check("main tap w(0)", w0, _main_floor(limits, b1), L["main"][1])
     for j, wj in enumerate(w):
         i = j - n_pre
         if i == 0 or w0 == 0:
@@ -96,8 +115,8 @@ def tap_limit_violations(taps, n_pre: int, dfe_b=()) -> list:
     return out
 
 
-def project_to_limits(taps, n_pre: int, dfe_b=()):
-    """A legal 802.3dj FFE close to ``taps``, for the DFE ``dfe_b``.
+def project_to_limits(taps, n_pre: int, dfe_b=(), limits: str = "802.3dj"):
+    """A legal FFE close to ``taps``, for the DFE ``dfe_b``.
 
     Clamps every ratio r(i) = w(i)/w(0) into range and r(1) into the
     pre/post window r(-1) + b(1) +- 0.25; the sum-to-1 rule then fixes the
@@ -110,12 +129,12 @@ def project_to_limits(taps, n_pre: int, dfe_b=()):
     """
     w = np.asarray(taps, dtype=float)
     w = w / w.sum()
-    L = DJ_LIMITS
+    L = LIMITS[limits]
     b1 = float(np.clip(dfe_b[0], *L["dfe"])) if len(dfe_b) else 0.0
     idx = [j for j in range(w.size) if j != n_pre]
     r = np.zeros(w.size)
     r[idx] = w[idx] / w[n_pre]
-    lo_m, hi_m = L["main"][0] - b1, L["main"][1]
+    lo_m, hi_m = _main_floor(limits, b1), L["main"][1]
     # allowed sum-of-ratios range, a hair inside so rounding stays legal
     t_max, t_min = (1 / lo_m - 1) - 1e-9, (1 / hi_m - 1) + 1e-9
     for _ in range(50):
@@ -620,7 +639,7 @@ _CLOSED, _ILLEGAL = 1e3, 1e4
 
 def describe_score(v: float) -> str:
     """A search score, as :func:`ffe_tdecq_optimal` reports it, in words."""
-    return ("outside 802.3dj limits" if v >= _ILLEGAL
+    return ("outside the standard's limits" if v >= _ILLEGAL
             else "eye closed" if v >= _CLOSED else f"{v:.3f} dB")
 
 
@@ -640,7 +659,7 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
 
     ``limits="802.3dj"`` (default) confines the search to the legal
     reference equalizer of P802.3dj D3.2 Table 180-16 (see
-    :data:`DJ_LIMITS`): the start is projected into range and any candidate
+    :data:`DJ_LIMITS`), ``"802.3cd"`` to :data:`CD_LIMITS`: the start is projected into range and any candidate
     outside it scores worse than every legal one. Unconstrained
     (``limits=None``) the search finds low-pass "equalizers" with a main tap
     below 0.9 and C_eq < 1 whose noise credit outweighs the ISI they add --
@@ -671,8 +690,8 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
     c0 = c0 / c0.sum()
     g0 = np.asarray(info0["dfe_taps"], dtype=float)
     span = info0["span"]
-    if limits and tap_limit_violations(c0, n_pre, g0 / span):
-        c0 = project_to_limits(c0, n_pre, g0 / span)
+    if limits and tap_limit_violations(c0, n_pre, g0 / span, limits):
+        c0 = project_to_limits(c0, n_pre, g0 / span, limits)
         g0 = np.asarray(refit_dfe(wvf, sps, c0, info0)["dfe_taps"], float)
     free = [j for j in range(n_taps) if j != n_pre]
     nf = len(free)
@@ -688,8 +707,8 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
     def tdecq(z):
         c, g = taps_of(z)
         evals["n"] += 1
-        excess = (sum(e for _, e in tap_limit_violations(c, n_pre, g / span))
-                  if limits else 0.0)
+        excess = (sum(e for _, e in tap_limit_violations(
+            c, n_pre, g / span, limits)) if limits else 0.0)
         if excess > 0:
             v = _ILLEGAL * (1.0 + excess)
         else:
@@ -727,4 +746,4 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
                "dfe_b": [float(v / span) for v in g],
                "oma_reference": oma_reference,
                "violations": [w for w, _ in tap_limit_violations(
-                   c, n_pre, np.asarray(g) / span)]}
+                   c, n_pre, np.asarray(g) / span, limits or "802.3dj")]}

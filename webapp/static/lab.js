@@ -30,7 +30,7 @@ const labCases = {
       Object.assign(i.RING1.settings, { radius_um: s.radius, kappa2: s.kb, kappa2_drop: s.kd, loss_db_m: s.loss_db_m });
       i.RING1.settings.lambda_nm = i.LAS1.settings.wavelength_nm = i.RING1.settings.lambda_res_nm + s.detune_pm / 1000;
       i.LAS1.settings.power = s.mw / 1000;
-      Object.assign(i.PRBS1.settings, { ffe_post: s.post, level1_shift: s.shifts[0], level2_shift: s.shifts[1], rj_ui: 0, sj_ui: 0, dj_ui: 0 });
+      Object.assign(i.PRBS1.settings, { ffe_pre2: s.ffe[0], ffe_pre: s.ffe[1], ffe_post: s.ffe[2], ffe_post2: s.ffe[3], level1_shift: s.shifts[0], level2_shift: s.shifts[1], rj_ui: 0, sj_ui: 0, dj_ui: 0 });
     },
     async show() { await runSim(); return ["eye", "popt"]; },
   },

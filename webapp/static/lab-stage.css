@@ -24,6 +24,10 @@
 .rl-side p { margin:0 0 14px; line-height:1.5; }
 .rl-text, .rl-side details { color:var(--ink-2); }
 .rl-ask { font-weight:600; }
+.rl-math { margin:0 0 14px; padding:12px 14px; border:1px solid var(--line); border-radius:6px; background:var(--canvas); font-size:13px; }
+.rl-side .rl-math p { margin:0; color:var(--ink-2); }
+.rl-math .katex-display { margin:8px 0 12px; padding:2px 0; overflow-x:auto; overflow-y:hidden; }
+.rl-math .katex { font-size:1.08em; }
 .rl-answers { display:grid; gap:8px; margin-bottom:14px; }
 .lab-stage .rl-answers button { text-align:left; }
 .lab-stage .rl-answers .right { border-color:var(--ok); }
@@ -123,6 +127,17 @@
 #mrm-lab .rl-plots { grid-template-columns:2fr 3fr; }
 #mrm-lab .rl-plots svg { max-height:300px; }
 .mr-curve { stroke:var(--electrical); } .mr-try { fill:var(--electrical); }
+.mr-low { fill:var(--ink-3); opacity:.16; } #mrm-lab .k-low::before { height:9px; background:var(--ink-3); opacity:.4; }
+.mr-taps { margin:0 0 14px; } .mr-taps svg { display:block; width:100%; }
+.mr-taps text { fill:var(--ink-2); font-size:9.5px; font-variant-numeric:tabular-nums; } .mr-taps .mr-name { fill:var(--ink); font-size:12px; font-weight:600; }
+.mr-name tspan { fill:var(--ink-2); font-weight:400; }
+.mr-taps path { fill:none; stroke-width:1.5; } .mr-taps .mr-tap { stroke-width:9; }
+.mr-taps path.mr-pre { stroke:var(--eq-tx); } .mr-taps path.mr-main { stroke:var(--ink-2); } .mr-taps path.mr-post { stroke:var(--eq-ffe); }
+.mr-taps text:is(.mr-pre, .mr-post, .mr-main) { font-size:11px; font-weight:600; } .mr-taps text.mr-pre { fill:var(--eq-tx); } .mr-taps text.mr-post { fill:var(--eq-ffe); }
+.mr-picks :is(td, tbody th) { vertical-align:middle; }
+.mr-picks :is(td, thead th:not(:first-child)) { text-align:right; font-variant-numeric:tabular-nums; }
+.mr-picks tbody th { padding:3px 6px 3px 0; } .mr-picks button { width:100%; padding:4px 8px; text-align:left; font-size:12px; }
+.mr-picks .on td { color:var(--ink); font-weight:600; } .mr-picks .on button { border-color:var(--ok); color:var(--ok); }
 #mrm-lab .mr-guide { stroke:var(--optical); stroke-width:1; opacity:.45; }
 .mr-dot { fill:var(--optical); } .mr-now { fill:var(--ink); }
 #mrm-lab path.mr-best { stroke:var(--ok); stroke-width:1.5; stroke-dasharray:3 3; }

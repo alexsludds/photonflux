@@ -274,7 +274,7 @@ def test_tdecq_reference_follows_the_lane_rate():
     assert (dj["ser"], dj["ffe_taps"], dj["ffe_pre"], dj["dfe_taps"],
             dj["limits"]) == (4.56e-4, 15, 3, 1, "802.3dj")
     assert (cd["ser"], cd["ffe_taps"], cd["ffe_pre"], cd["dfe_taps"],
-            cd["limits"]) == (4.8e-4, 5, 1, 0, None)
+            cd["limits"]) == (4.8e-4, 5, 1, 0, "802.3cd")
 
 
 def test_measure_pam4_defaults_at_200g_lane():

@@ -150,9 +150,9 @@ function eqReceive(d, s, y = eqWave(d, s)) {
   const mean = labMean(out);
   return {
     at, w: w.slice(0, nf), b: w.slice(nf), levels, cuts, top, bottom,
-    // the Link report's slicer SNR: spread of the levels over smear plus noise [dB]
+    // the Link report's slicer SNR: spread of the levels over ISI plus noise [dB]
     snr: 10 * Math.log10(labMean(sent.map(l => (levels[l] - mean) ** 2)) / (isi + noise)),
-    smear: Math.sqrt(isi) / step, noise: sigma / step,
+    isi: Math.sqrt(isi) / step, noise: sigma / step,
     ber: Math.min(.5, errors / N / 2),   // Gray coding: a slip to the next level costs one of two bits
     open: Math.min(...[0, 1, 2].map(e => bottom[e + 1] - top[e])) / step,
   };
@@ -186,12 +186,12 @@ const EQ_CHAPTERS = [
       A circuit-board trace passes slow changes and swallows fast ones, and a longer trace swallows more.`,
     ask: "Lengthen the trace until the eyes close. What is closing them?",
     answers: [
-      ["Random noise", s => `Noise is only ${eqShare(s.now.noise)} of the level spacing here. The smear from other
-        symbols is ${eqShare(s.now.smear)}. A perfectly quiet receiver would still watch the eyes close.`],
-      ["The signal is too weak", () => `An amplifier would make it bigger, but it would enlarge the smear by the
+      ["Random noise", s => `Noise is only ${eqShare(s.now.noise)} of the level spacing here. The intersymbol interference (ISI) from other
+        symbols is ${eqShare(s.now.isi)}. A perfectly quiet receiver would still watch the eyes close.`],
+      ["The signal is too weak", () => `An amplifier would make it bigger, but it would enlarge the intersymbol interference by the
         same factor. The eyes would stay just as closed.`],
       ["Symbols run into each other", s => `Yes. Look at the single symbol, bottom left. It is still fading when the
-        next ones arrive, so each sample holds a little of its neighbours. Engineers call this inter-symbol interference.`, true],
+        next ones arrive, so each sample holds a little of its neighbours. This is intersymbol interference (ISI).`, true],
     ],
     goal: s => [s.answered && s.now.open <= 0, s.answered && s.now.open > 0
       ? "Yes, they run into each other. Now lengthen the trace until it closes the eyes." : ""],
@@ -199,13 +199,13 @@ const EQ_CHAPTERS = [
   {
     name: "Transmit FFE", start: { ...EQ_OFF }, knobs: ["post"],
     text: `A feed-forward equalizer (FFE) at the transmitter adds a scaled copy of the previous symbol. A negative
-      tap subtracts it, so a change is sent at full strength and a repeat is held back. The trace then smears
-      a signal that was bent the other way.`,
+      tap subtracts it, so a change is sent at full strength and a repeat is held back. This predistortion
+      cancels part of the intersymbol interference (ISI) that the trace adds.`,
     ask: EQ_ASK,
     goal({ now: r }) {
       return r.snr >= EQ_PASS ? [true, `${eqDb(r)}. The cost is on the left: the driver's peak voltage is fixed, so
         holding back repeats squeezes the levels together. Noise is now ${eqNoiseNote({ now: r })}.`]
-        : [false, r.post === 0 ? "" : `${eqDb(r)}. The smear is down to ${eqShare(r.smear)} of the level spacing.`];
+        : [false, r.post === 0 ? "" : `${eqDb(r)}. The ISI is down to ${eqShare(r.isi)} of the level spacing.`];
     },
   },
   {
@@ -215,23 +215,23 @@ const EQ_CHAPTERS = [
     ask: EQ_ASK,
     goal({ now: r }) {
       if (r.peaking >= 14) return [r.snr >= EQ_PASS, `Too much. The first neighbours have gone negative, so changes now
-        overshoot. The smear is growing again, and the noise never stopped.`];
+        overshoot. The ISI is growing again, and the noise never stopped.`];
       return r.snr >= EQ_PASS ? [true, `${eqDb(r)}. A filter cannot tell signal from noise, so it lifted both.
         Noise is now ${eqNoiseNote({ now: r })}.`]
-        : [false, r.peaking === 0 ? "" : `${eqDb(r)}. The smear is down to ${eqShare(r.smear)} of the level spacing.`];
+        : [false, r.peaking === 0 ? "" : `${eqDb(r)}. The ISI is down to ${eqShare(r.isi)} of the level spacing.`];
     },
   },
   {
     name: "Receive FFE", start: { ...EQ_OFF }, knobs: ["ffe"],
     text: `After sampling, the receiver can mix each sample with its neighbours, before and after. It is the
-      transmit FFE's idea with one big advantage: the receiver sees the smear, so it can set its own taps.
+      transmit FFE's idea with one big advantage: the receiver sees the ISI, so it can set its own taps.
       Here they are solved for the least error.`,
     ask: EQ_ASK,
     goal({ now: r }) {
       return r.snr < EQ_PASS ? [false, ""] : [true, r.ffe === 2 ? `Two taps are enough: ${eqDb(r)}. The second
         subtracts a share of the sample before. It is a filter too, so noise is now ${eqNoiseNote({ now: r })}. Try more taps.`
-        : `${eqDb(r)} with ${r.ffe} taps. Smear is ${eqShare(r.smear)} and noise ${eqShare(r.noise)}. Each extra tap
-          reaches one symbol further, where less smear is left to remove. Two taps already pass.`];
+        : `${eqDb(r)} with ${r.ffe} taps. ISI is ${eqShare(r.isi)} and noise ${eqShare(r.noise)}. Each extra tap
+          reaches one symbol further, where less ISI is left to remove. Two taps already pass.`];
     },
   },
   {
@@ -261,11 +261,11 @@ const EQ_CHAPTERS = [
           symbols. The DFE removes the tail without lifting noise, so the FFE can work less hard. The transmit FFE and CTLE lift the same high
           frequencies as the receive FFE, so stacking them mostly stacks noise.`]
         : [false, `Passes with ${eqTaps(r)} taps. Fewer will do if the FFE and DFE share the work.`];
-      if (r.ffe === 1) return [false, `${eqShare(r.smear)} smear is left. These need help from the receiver's taps.`];
-      if (r.peaking || r.post) return [false, `Smear is ${eqShare(r.smear)}, but noise is ${eqShare(r.noise)}.
+      if (r.ffe === 1) return [false, `The ISI is still ${eqShare(r.isi)}. It needs help from the receiver's taps.`];
+      if (r.peaking || r.post) return [false, `ISI is ${eqShare(r.isi)}, but noise is ${eqShare(r.noise)}.
         The transmit FFE, CTLE and receive FFE all lift the same high frequencies. Which can you do without?`];
-      return [false, r.dfe === 0 ? `Noise is ${eqShare(r.noise)}. What removes smear without lifting noise?`
-        : `${eqDb(r)}. Smear is ${eqShare(r.smear)} and noise ${eqShare(r.noise)}.`];
+      return [false, r.dfe === 0 ? `Noise is ${eqShare(r.noise)}. What removes ISI without lifting noise?`
+        : `${eqDb(r)}. ISI is ${eqShare(r.isi)} and noise ${eqShare(r.noise)}.`];
     },
   },
 ];
@@ -435,8 +435,8 @@ function initEqLab(openInEditor) {
     labDrawEye(q(".eq-decided canvas"), eqDecided(d, r), r.at % d.osr, [-.78, .78], blue, marks, .07);
     const stat = (name, value, note) => `<div><dt>${name}</dt><dd>${value}</dd><dd class="was">${note}</dd></div>`;
     q(".rl-stats").innerHTML =
-      stat("SNR", eqDb(r), "levels against smear plus noise") +
-      stat("Smear", eqShare(r.smear), "of the level spacing, rms") +
+      stat("SNR", eqDb(r), "levels against ISI plus noise") +
+      stat("ISI", eqShare(r.isi), "of the level spacing, rms") +
       stat("Noise", eqShare(r.noise), "of the level spacing, rms") +
       stat("Bit error rate", eqBer(r.ber), "estimated");
     const list = v => v.map(x => (x < 0 ? "−" : "") + Math.abs(x).toFixed(2)).join("  ");
@@ -468,8 +468,8 @@ function initEqLab(openInEditor) {
       id: "eq-lab", title: "Reopening a PAM4 electrical eye with equalization", chapters: EQ_CHAPTERS, knobs, draw, run: eqRun,
       about: `This is example 13's link: 10 GBd PAM4 at 1 V peak to peak through a trace with skin-effect loss and no reflections.
         The link is linear, so its eyes are built by adding up the photonflux solver's response to a single symbol. Full
-        transients agree within 0.1%. SNR compares the spread of the levels with smear plus noise,
-        as the Link report does. The bit error rate is estimated from ${d.N} symbols of smear plus Gaussian noise. That noise is
+        transients agree within 0.1%. SNR compares the spread of the levels with ISI plus noise,
+        as the Link report does. The bit error rate is estimated from ${d.N} symbols of ISI plus Gaussian noise. That noise is
         ${(Math.sqrt(d.noise(1)[0]) * 1e3).toFixed(1)} mV rms, set high on purpose to stand in for crosstalk too. There is no jitter.
         All of the noise enters ahead of the CTLE and the sampler is ideal and perfectly timed. Real samplers add noise of their own, which is
         a good reason to keep some CTLE. The DFE is assumed to have made the right past decisions.`,

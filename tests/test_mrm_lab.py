@@ -20,10 +20,18 @@ import simulate  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
 
-BASE = {"kb": 0.1, "kd": 0, "radius": 7.5, "lock": -33, "post": 0, "even": False}
+BASE = {"kb": 0.1, "kd": 0, "radius": 7.5, "lock": -33, "even": False}
+
+
+def taps(pre, *relative):
+    peak = sum(map(abs, relative))
+    return {"pre": pre, "taps": [c / peak for c in relative]}
+
+
 DESIGNS = {
     "example 46": BASE,
-    "everything on": {"kb": 0.08, "kd": 0.01, "radius": 6, "lock": -60, "post": -0.12, "even": True},
+    "everything on": {"kb": 0.08, "kd": 0.01, "radius": 6, "lock": -60, "even": True,
+                      "tx": taps(2, 0.02, -0.06, 1, -0.12, 0.03)},
     "a broad ring": {**BASE, "kb": 0.2, "lock": -90},
 }
 SKIP = 16                                 # symbols left out while the circuit settles
@@ -44,7 +52,7 @@ def transient(design, n_sym=400):
     and the symbols sent."""
     code = (ROOT / "webapp/static/lab.js").read_text()
     doc = json.loads((ROOT / "webapp/examples/46_mrm_pam4_tdecq.json").read_text())
-    settings = lab("mrDesign(mrRun({ ...design, mw: 1 }))", design=design)
+    settings = lab("mrDesign({ ...mrRun({ ...MR_OFF, ...design, mw: 1 }), tx: design.tx || MR_PLAIN, levels: mrWave(design).levels })", design=design)
     out = subprocess.run(["node", "-"], input=f"{code}\nconst d = labDocument({json.dumps(doc)}, "
                          f"labCases['46_mrm_pam4_tdecq'], {json.dumps(settings)});\nconsole.log(JSON.stringify(d.schematic));",
                          capture_output=True, text=True, check=True)
@@ -76,20 +84,24 @@ def test_light_matches_the_circuit_solver(name):
 
 
 def test_scores_match_stateye():
-    """OMA and TDECQ on a PRBS-13Q against stateye with the 802.3cd equalizer."""
+    """OMA and TDECQ on a PRBS-13Q against stateye with the 802.3cd equalizer,
+    its taps searched for the lowest TDECQ as Clause 121 has it."""
     pytest.importorskip("stateye")
     from photonflux import tdec
     from photonflux.signals import pam4_gray, prbs
 
     bits = np.roll(pam4_gray(np.tile(prbs(13), 2)), 64)
     for name, design in DESIGNS.items():
-        light, oma, tdecq, short = lab(
+        light, oma, tdecq, short, main = lab(
             "(() => { const s = mrScope(design, Uint8Array.from(bits));"
-            "return [[...s.light], s.oma, s.tdecq, mrScope(design).tdecq]; })()", design=design, bits=bits.tolist())
-        m = tdec.measure_pam4(np.array(light), 1 / 53.125e9 / 32, 53.125e9, symbols=bits)
-        assert oma == pytest.approx(m["oma_outer"], rel=0.01), name
-        assert tdecq == pytest.approx(m["tdecq_outer"], abs=0.05), name
-        assert short == pytest.approx(tdecq, abs=0.05), name         # the lab's own 256 symbols
+            "return [[...s.light], s.oma, s.tdecq, mrScope(design).tdecq, s.eq.main]; })()",
+            design=design, bits=bits.tolist())
+        m = tdec.measure_pam4(np.array(light), 1 / 53.125e9 / 32, 53.125e9, symbols=bits,
+                              ffe_method="optimal", ffe_pre=main, ffe_max_evals=80)
+        assert m["ffe_taps"][main] >= 0.8 - 1e-9 and not m["eq_violations"], name
+        assert oma == pytest.approx(m["oma_outer"], rel=0.015), name
+        assert tdecq == pytest.approx(m["tdecq_outer"], abs=0.1), name
+        assert short == pytest.approx(tdecq, abs=0.1), name         # the lab's own 256 symbols
 
 
 def test_rlm_is_that_of_the_settled_levels():

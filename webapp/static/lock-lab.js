@@ -278,7 +278,8 @@ const LL_CHAPTERS = [
       when they age. The controller settles again, but at a smaller eye.`,
     ask: "Why does the eye not come back?",
     answers: [
-      ["The gain is too low", () => `Try it. More gain gets it to the same wrong place sooner.`],
+      ["The gain is too low", ({ now: r }) => r.end < .5 ? "No. This much gain has thrown the ring off the laser. Turn it down and look again."
+        : "Try it. More gain gets it to the same wrong place sooner, until it is enough to lose the ring."],
       ["It is holding the wrong level", () => `Yes. Less light is now the right answer, but the controller still wants the old amount. It
         slides the ring away from the laser until enough light gets past. A stored target cannot tell a dimmer laser from a drifting ring.`, true],
       ["The heater ran out of range", ({ now: r }) => r.end < .5 ? "Not until the gain got this high and threw the ring off. Turn it down and look again."
@@ -311,9 +312,9 @@ const LL_CHAPTERS = [
       const hint = llHint(r);
       if (hint) return [false, `Try ${hint}.`];
       if (r.end < .5) return [false, "It lost the ring. Use far less gain."];
-      return [false, { level: "Settings next to this one do no better. This controller recovers quickly, but settles in the wrong place once the laser dims.",
-        dither: "Settings next to this one do no better. This controller finds the right place, but too slowly for the shocks.",
-        both: "Settings next to this one do no better. Try a different part of the range." }[r.options.mode]];
+      return [false, { level: "Settings next to this one do little or no better. This controller recovers quickly, but settles in the wrong place once the laser dims.",
+        dither: "Settings next to this one do little or no better. This controller finds the right place, but too slowly for the shocks.",
+        both: "Settings next to this one do little or no better. Try a different part of the range." }[r.options.mode]];
     },
   },
 ];

@@ -423,9 +423,14 @@ function showLibrary() {
 function initLibrary() {
   $("library-search").addEventListener("input", renderLibrary);
   $("library-search").addEventListener("keydown", (e) => {
+    const box = e.target;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (box.value) { box.value = ""; renderLibrary(); } else box.blur();
+    }
     if (e.key !== "Enter") return;
     e.preventDefault();
-    e.target.blur();        // so the canvas shortcuts work on what opens
+    box.blur();        // so the canvas shortcuts work on what opens
     $("library-items").querySelector(".lib-card, .lab-card")?.click();
   });
   $("library-items").addEventListener("click", (e) => {

@@ -4531,7 +4531,6 @@ $("file-load").addEventListener("change", async () => {
     renderTabStrip();
     autosave();
   } catch (e) { setHint(`Could not open ${f.name}: ${e}`, true); }
-  $("file-load").value = "";
 });
 
 function clearSchematic() {
@@ -4772,11 +4771,20 @@ function normalizeSchematic(s) {
     const [from, to] = Array.isArray(e) ? e : [e.from, e.to];
     return { from: cleanName(from), to: cleanName(to) };
   });
-  const probes = (ps) => (ps || []).map((p) => ({ ...p, name: cleanName(p.name), at: cleanName(p.at) }));
+  // files and links are untrusted, and these values end up in markup
+  const num = (v) => (v == null || v === "" || !Number.isFinite(+v) ? undefined : +v);
+  const probes = (ps) => (ps || []).map((p) => {
+    const q = { ...p, name: cleanName(p.name), at: cleanName(p.at) };
+    for (const k of ["specStart", "specStop"]) if (k in q && (q[k] = num(q[k])) === undefined) delete q[k];
+    return q;
+  });
+  const notes = (ns) => (ns || []).map((n) => ({ ...n, x: num(n.x) ?? 0, y: num(n.y) ?? 0 }));
   const instances = (insts) => migrateInstances(Object.fromEntries(Object.entries(insts || {}).map(([id, i]) => {
     const inst = { ...i, type: cleanName(i.type) };
     if (inst.type === "port" && inst.settings?.name)
       inst.settings = { ...inst.settings, name: cleanName(inst.settings.name) };
+    if (inst.settings?.domain && inst.settings.domain !== "electrical")
+      inst.settings = { ...inst.settings, domain: "optical" };
     return [cleanName(id), inst];
   })));
   // subcircuit definitions ride inside the document so save/load, undo and the
@@ -4795,7 +4803,7 @@ function normalizeSchematic(s) {
         instances: instances(ds.instances),
         wires: wires(ds.wires),
         probes: probes(ds.probes),
-        notes: ds.notes || [],
+        notes: notes(ds.notes),
         globals: ds.globals || {},
       },
     };
@@ -4804,7 +4812,7 @@ function normalizeSchematic(s) {
     instances: instances(s && s.instances),
     wires: wires(s && s.wires),
     probes: probes(s && s.probes),
-    notes: (s && s.notes) || [],
+    notes: notes(s && s.notes),
     subcircuits: subs,
     globals: (s && s.globals) || {},
   };

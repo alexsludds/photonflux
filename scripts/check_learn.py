@@ -36,8 +36,11 @@ def check(server):
         expect(page.locator("#rail")).to_be_hidden()
         expect(page.locator("#run-actions")).to_be_hidden()
         page.click("#learn .ls-present")
-        page.click("#learn .ls-prev")
+        # paging with the keys leaves the selected part where it is
+        x = page.evaluate("selectInsts(['LAS']); sheet.instances.LAS.x")
+        page.keyboard.press("ArrowLeft")
         expect(slide).to_have_text("What is a ring resonator?")
+        assert page.evaluate("sheet.instances.LAS.x") == x
         page.click("#learn .ls-edit")
         expect(page.locator("#learn .lx-title")).to_have_value("What is a ring resonator?")
         page.click("#learn .ls-edit")

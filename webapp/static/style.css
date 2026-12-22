@@ -215,7 +215,7 @@ input.stab-rename { width: 150px; height: 22px; padding: 0 4px; font: inherit; }
 #center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #sidepanel { width: 300px; flex: none; display: flex; flex-direction: column; background: var(--panel);
   border-right: 1px solid var(--line); min-height: 0; }
-body.lesson-wide #sidepanel:has(#learn) { width: 400px; }
+body.lesson-wide #sidepanel { width: 400px; }
 .sp-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #rightcol { width: 304px; flex: none; display: flex; flex-direction: column; background: var(--panel);
   border-left: 1px solid var(--line); min-height: 0; }
@@ -252,7 +252,7 @@ body.results-max #canvas-wrap { display: none; }
 #grid-bg { width: 100%; height: 100%; }
 .grid-dot { fill: var(--grid-dot); }
 #canvas-tools { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex;
-  align-items: center; gap: 1px; padding: 3px; background: var(--raised); border-radius: 9px; box-shadow: var(--shadow); }
+  width: max-content; max-width: calc(100% - 16px); flex-wrap: wrap; align-items: center; gap: 1px; padding: 3px; background: var(--raised); border-radius: 9px; box-shadow: var(--shadow); }
 #canvas-tools > i { width: 1px; height: 16px; background: var(--line-strong); margin: 0 4px; }
 #zoom-label { min-width: 46px; height: 28px; border-radius: var(--r); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 #zoom-label:hover { background: var(--hover); color: var(--ink); }
@@ -650,8 +650,7 @@ pre.modal-body { margin: 0; font: 12px/1.6 var(--mono); tab-size: 4; padding-top
 
 /* ---- narrow windows ----------------------------------------------------- */
 @media (max-width: 1180px) {
-  #btn-command span, #btn-command kbd { display: none; }
-  #palette { width: 200px; } #rightcol { width: 280px; }
+  #rightcol { width: 280px; }
   .fl-res { grid-template-columns: 1fr; } .fl-right { border-left: 0; border-top: 1px solid var(--line); }
 }
 @media (max-width: 900px) {

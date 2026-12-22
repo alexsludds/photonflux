@@ -127,7 +127,7 @@
 
 /* ---- presentation: slides beside the live circuit ----------------------- */
 body.present :is(#rail, #rightcol, #tabs, #btn-newtab, #btn-command, #pane-toggles, #run-actions, #canvas-tools) { display: none; }
-body.present #sidepanel:has(#learn) { width: min(46vw, 760px); display: flex; }
+body.present #sidepanel { width: min(46vw, 760px); display: flex; }
 body.present .ls-scroll { padding: 8px 36px 28px; }
 body.present .ls-dots { padding: 4px 36px 14px; }
 body.present .ls-title { font-size: 34px; margin-bottom: 18px; }
@@ -191,7 +191,7 @@ input.le-title:not([type=checkbox]) { font: 600 15px var(--sans); height: 32px; 
 .le-x:hover:not(:disabled) { background: var(--hover); color: var(--err); }
 .le-link { color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; align-self: flex-start; }
 .le-cb { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
-.le-btns, .le-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.btns, .le-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .le-chipv { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 4px; background: var(--field); font: 11px var(--mono); }
 .le-chipv button { color: var(--ink-3); padding: 0 3px; } .le-chipv button:hover { color: var(--err); }
 .le-card { padding: 10px; border-radius: 8px; background: var(--canvas); display: flex; flex-direction: column; gap: 7px; }

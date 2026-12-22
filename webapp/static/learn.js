@@ -1,4 +1,4 @@
-// The left panel's Parts / Learn switch and the interactive lessons
+// The left panel's Parts / Library / Learn tabs and the interactive lessons
 // (webapp/static/tutorials/*.json).
 //
 // A lesson is a slide deck tied to a live testbench. Opening one loads its
@@ -878,19 +878,20 @@ function md(src) {
 // ---------------------------------------------------------------------------
 // keys: ← / → (and PageUp / PageDown, for presentation clickers) page slides
 // ---------------------------------------------------------------------------
-// capture phase on window, ahead of app.js: Escape here must not also stop a run
+// capture phase on window, ahead of app.js: Escape here must not also stop
+// a run, nor an arrow nudge the selected part
 window.addEventListener("keydown", (ev) => {
-  if (!lesson || lesson.saving || !learnShown() || document.querySelector("dialog[open]")) return;
+  if (!lesson || lesson.saving || !learnShown() || modalOpen()) return;
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" && document.activeElement.type !== "range") return;
   if (tag === "SELECT" || tag === "TEXTAREA") return;
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
   if (ev.key === "ArrowRight" || ev.key === "PageDown") {
     if (tag === "INPUT") return;                      // a focused slider owns arrows
-    ev.preventDefault(); goSlide(lesson.slide + 1);
+    ev.preventDefault(); ev.stopImmediatePropagation(); goSlide(lesson.slide + 1);
   } else if (ev.key === "ArrowLeft" || ev.key === "PageUp") {
     if (tag === "INPUT") return;
-    ev.preventDefault(); goSlide(lesson.slide - 1);
+    ev.preventDefault(); ev.stopImmediatePropagation(); goSlide(lesson.slide - 1);
   } else if (ev.key === "Escape" && document.body.classList.contains("present")) {
     ev.stopImmediatePropagation();
     togglePresent();

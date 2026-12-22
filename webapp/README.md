@@ -178,7 +178,7 @@ refresh the saved runs with `python scripts/capture_ring_lab.py`.
 laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit error rate, and
 see that they differ. The detuning sweep marks the best point of each, and of extinction ratio,
 OMA and OMA − TDECQ. Then choose bus coupling, ring radius, drop coupling and laser power, try
-a transmit FFE with and without a receive FFE, correct the level spacing, and finish with one
+a transmit FFE with and without a receive FFE, switch on level correction, which holds RLM at 1, and finish with one
 design that meets every target. `mrm-lab.js` solves the ring's field equation for a 256-symbol
 pattern in a few milliseconds. `tests/test_mrm_lab.py` holds the light to the circuit solver
 and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions, listed in

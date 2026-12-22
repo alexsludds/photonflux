@@ -64,15 +64,15 @@ def check(server, shots=None):
         shot("4-done")
         following.click()
 
-        slide("memory", "2 symbols")
-        expect(say).to_contain_text("for nothing")
         slide("memory", "3 symbols")
+        expect(say).to_contain_text("almost nothing")
+        slide("memory", "2 symbols")
         done()
         shot("5-done")
         following.click()
 
         slide("loss", "20 dB")
-        slide("gbd", "14 GBd")                    # passes 12 and 12.5 GBd on the way
+        slide("gbd", "14 GBd")                    # passes 12.5 and 13 GBd on the way
         done()
         shot("6-done")
         page.emulate_media(color_scheme="light")

@@ -30,6 +30,7 @@
 .lab-stage .rl-answers .wrong { opacity:.55; }
 .rl-knob { display:block; margin:0 0 18px; }
 .rl-knob span { display:flex; justify-content:space-between; margin-bottom:6px; }
+.rl-knob span:has([role=switch]) { align-items:center; margin:0; cursor:pointer; }
 .rl-knob output { font-weight:600; font-variant-numeric:tabular-nums; }
 .rl-spec { list-style:none; margin:0 0 14px; padding:0; }
 .rl-spec li { display:flex; justify-content:space-between; gap:8px; padding:6px 0; color:var(--err); }
@@ -149,6 +150,7 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 #mlsd-lab .g-plain::before { background:linear-gradient(90deg, var(--eq-ffe) 40%, transparent 40% 60%, var(--eq-ffe) 60%); }
 #mlsd-lab .k-bad::before { width:7px; height:7px; background:var(--err); } #mlsd-lab .k-lines::before { background:var(--ink); }
 #mlsd-lab .k-sent::before { height:7px; background:var(--ok); opacity:.5; } #mlsd-lab .k-ffe::before { background:var(--electrical); }
+#mlsd-lab .k-limit::before { background:linear-gradient(90deg, var(--ok) 40%, transparent 40% 60%, var(--ok) 60%); }
 #mlsd-lab .k-dfe::before { background:var(--optical); } #mlsd-lab .k-mlsd::before { background:var(--fig-1); }
 
 @media (max-width: 900px) {

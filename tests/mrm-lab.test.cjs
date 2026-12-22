@@ -53,8 +53,8 @@ test("every chapter starts unfinished and can be finished", () => {
   assert.ok(play(3, [{ mw: 2 }, { mw: 1.75 }], true));
   assert.ok(!play(3, [{ mw: 1.75 }]));
   assert.ok(play(4, [{ post: -.14 }, { rx: 5 }, { post: 0 }]));
-  assert.ok(play(5, [{ even: 1 }, { lock: -25 }, { even: 1.25 }]));
-  assert.ok(play(6, [{ radius: 7 }, { kd: .003 }, { even: .75 }, { mw: 1.75 }]));
+  assert.ok(play(5, [{ even: true }, { lock: -25 }]));
+  assert.ok(play(6, [{ radius: 7 }, { kd: .003 }, { even: true }, { mw: 1.75 }]));
 });
 
 test("each score has its own best laser position", () => {
@@ -71,9 +71,8 @@ test("OMA minus TDECQ peaks close to the lowest bit error rate, and extinction r
 
 test("what the chapters say about the levels, the taps and the power", () => {
   const r = o => ctx.mrRun({ ...chapters[5].start, ...o });
-  for (const lock of [-10, -40, -100]) near(r({ lock, even: 1 }).rlm, 1, .01);
-  assert.ok(r({ even: 1 }).ber > r({}).ber && r({ even: 1, lock: -25 }).ber < r({}).ber);
-  assert.ok(r({ even: 1.25, lock: -25 }).ber < r({ even: 1, lock: -25 }).ber);
+  for (const lock of [-10, -40, -100]) for (const post of [0, -.2]) near(r({ lock, post, even: true }).rlm, 1, 1e-6);
+  assert.ok(r({ even: true }).ber > r({}).ber && r({ even: true, lock: -25 }).ber < r({}).ber);
   const t = o => ctx.mrRun({ ...chapters[4].start, ...o });
   assert.ok(t({ post: -.14 }).ber < t({}).ber / 3);
   assert.ok(t({ rx: 5, post: -.14 }).ber > t({ rx: 5 }).ber && t({ post: -.14 }).tdecq < t({}).tdecq);
@@ -85,7 +84,7 @@ test("no design passes the last chapter with less laser power", () => {
   // the settings around the optimum; a wider grid was searched when the goal was set
   let best = 1;
   for (const radius of [6.5, 7]) for (const kb of [.06, .07, .08, .09]) for (const kd of [.003, .004])
-    for (const even of [.75, 1, 1.25, 1.5]) for (const lock of [-20, -30, -40]) {
+    for (const even of [false, true]) for (const lock of [-20, -30, -40]) {
       const o = { radius, kb, kd, even, lock, post: 0, rx: 5, mw: less };
       const r = ctx.mrRun(o);
       if (r.rlm >= LIMITS.rlm && r.drop >= LIMITS.drop) best = Math.min(best, r.ber);
@@ -95,8 +94,9 @@ test("no design passes the last chapter with less laser power", () => {
 
 test("the table's designs are each the best at their own score", () => {
   const [rlm, tdecq, net, ber] = PICKS.map(p => ctx.mrRun(p[1]));
-  for (const kb of [.06, .08, .1, .2]) for (const lock of LOCKS.filter((_, i) => i % 2 || i === 32)) {
-    const r = o => ctx.mrRun({ ...FIT, kb, lock, ...o });
-    assert.ok(r({}).rlm <= rlm.rlm && r({ post: -.3 }).tdecq >= tdecq.tdecq && r({}).net <= net.net && r({ post: -.14 }).net <= net.net && r({ even: 1.25 }).ber >= ber.ber);
-  }
+  for (const kb of [.07, .08, .15, .2]) for (const lock of LOCKS.filter((_, i) => i % 2 || i === 8 || i === 32))
+    for (const post of [0, -.3]) for (const even of [false, true]) {
+      const r = ctx.mrRun({ ...FIT, kb, lock, post, even });
+      assert.ok((even || r.rlm <= rlm.rlm) && r.tdecq >= tdecq.tdecq && r.net <= net.net && r.ber >= ber.ber, JSON.stringify({ kb, lock, post, even }));
+    }
 });

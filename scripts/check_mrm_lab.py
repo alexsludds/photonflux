@@ -72,7 +72,7 @@ def check(server, shots=None):
         shot("5-done")
         following.click()
 
-        slide("even", "125%")
+        box.get_by_role("switch", name="Level correction").check()
         slide("lock", "−25 pm")
         done()
         shot("6-done")
@@ -80,7 +80,7 @@ def check(server, shots=None):
 
         slide("radius", "7 µm")
         slide("kd", "0.3%")
-        slide("even", "75%")
+        box.get_by_role("switch", name="Level correction").check()
         slide("mw", "1.75 mW")
         done()
         shot("7-done")
@@ -93,7 +93,7 @@ def check(server, shots=None):
         page.set_viewport_size({"width": 1440, "height": 900})
 
         # the editor's solver puts the settled outer levels where the lab does
-        want = page.evaluate("""() => { const s = mrScope({ ...MR_CHAPTERS[6].start, radius: 7, kd: .003, even: .75, mw: 1.75 });
+        want = page.evaluate("""() => { const s = mrScope({ ...MR_CHAPTERS[6].start, radius: 7, kd: .003, even: true, mw: 1.75 });
             return [Math.min(...s.light) * 1.75, Math.max(...s.light) * 1.75]; }""")
         box.locator(".rl-edit").click()
         expect(box).to_be_hidden()

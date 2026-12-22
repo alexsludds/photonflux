@@ -78,7 +78,7 @@ const labCases = {
     },
     async show() {
       const shown = await labCases["13_ctle_copper_channel"].show();
-      setHint("The editor has no MLSD block, so this is the FFE and DFE receiver.");
+      setHint("The editor has no MLSD block, so this shows the FFE, with the DFE if the design needs more.");
       return shown;
     },
   },

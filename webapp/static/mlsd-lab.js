@@ -8,7 +8,7 @@
 // Needs lab-stage.js and eq-lab.js.
 
 const ML_N = 400000;                     // symbols decided for every design
-const ML_FFE = 9, ML_PRE = 4;            // receive FFE taps, and how many look ahead
+const ML_FFE = 17, ML_PRE = 3;           // receive FFE taps, and how many look ahead
 
 function mlRandom(seed) {                // mulberry32
   return () => {
@@ -179,8 +179,8 @@ function mlCount(out) {
 
 // ---------------- designs ----------------
 const ML_FEC = 2.4e-4;                   // bit error rate that KP4 error correction can clean up
-const ML_FAST = 13.5, ML_FASTER = 14.5;  // symbol rates of the middle chapters [GBd]
-const ML_REACH = { ffe: 12, dfe: 12.5, mlsd: 14 };     // fastest passing rate on the 20 dB trace (tests/mlsd-lab.test.cjs)
+const ML_FAST = 14, ML_FASTER = 15.5;    // symbol rates of the middle chapters [GBd]
+const ML_REACH = { ffe: 12.5, dfe: 13.5, mlsd: 15 };     // fastest passing rate on the 20 dB trace (tests/mlsd-lab.test.cjs)
 const ML_NAMES = { ffe: "FFE alone", dfe: "FFE + DFE", mlsd: "FFE + MLSD" };
 const mlRuns = new Map();
 
@@ -240,14 +240,14 @@ const ML_START = { loss: 20, gbd: ML_FAST, keep: 0, memory: 1, detector: "dfe" }
 const ML_CHAPTERS = [
   {
     name: "Go faster", start: { ...ML_START, gbd: 10, detector: "ffe" }, knobs: ["gbd"],
-    text: `The hard trace from the equalization lab: 20 dB of loss at 5 GHz. A 9-tap receive FFE now removes nearly all of the smear,
+    text: `The hard trace from the equalization lab: 20 dB of loss at 5 GHz. A ${ML_FFE}-tap receive FFE now removes nearly all of the smear,
       and a plain slicer decides. Error correction can clean up a bit error rate of ${eqBer(ML_FEC)}, but no more.`,
     ask: "Raise the symbol rate until the link breaks. What breaks it?",
     answers: [
       ["Smear that the FFE missed", ({ now: r }) => `There is some, ${eqShare(r.smear)} of the level spacing. Noise is ${eqShare(r.noise)}.`],
       ["The receiver picks up more noise", () => "The receiver's front end did not change, so the noise it adds to each sample is the same at every rate."],
       ["The FFE turns up the noise", ({ now: r }) => `Yes. The trace dims the fastest changes, so the FFE turns them back up, and the noise with them. It is now
-        ${eqShare(r.noise)} of the level spacing, against ${eqShare(mlRun({ ...r, gbd: 10 }).noise)} at 10 GBd. More taps would not help.`, true],
+        ${eqShare(r.noise)} of the level spacing, against ${eqShare(mlRun({ ...r, gbd: 10 }).noise)} at 10 GBd. More taps would not bring it down.`, true],
     ],
     goal: s => [s.answered && s.now.ber > ML_FEC, s.answered && s.now.ber <= ML_FEC ? "Yes, the FFE turns up the noise. Now raise the rate until error correction cannot cope." : ""],
   },
@@ -255,13 +255,13 @@ const ML_CHAPTERS = [
     name: "Leave some smear", start: { ...ML_START }, knobs: ["keep"],
     text: `Removing smear is what costs noise, so remove less. The FFE can leave a chosen share of each symbol on the next one, and a
       one-tap DFE subtracts it once that symbol is decided. That adds no noise.`,
-    ask: "Halve the bit error rate.",
+    ask: "Cut the bit error rate to a quarter.",
     goal({ now: r }) {
       const none = mlRun(ML_START);
-      if (r.ber <= none.ber / 2) return [true, `${mlBer(r)}, from ${mlBer(none)}. Noise fell from ${eqShare(none.noise)} to ${eqShare(r.noise)} of the level spacing, because the
+      if (r.ber <= none.ber / 4) return [true, `${mlBer(r)}, from ${mlBer(none)}. Noise fell from ${eqShare(none.noise)} to ${eqShare(r.noise)} of the level spacing, because the
         FFE lifts high frequencies less. But error correction needs ${eqBer(ML_FEC)}, and this is about as good as a DFE gets here.`];
       return [false, !r.keep ? "" : r.keep < .5 ? `${mlBer(r)}. Noise is down to ${eqShare(r.noise)}.`
-        : `${mlBer(r)}. Noise is ${eqShare(r.noise)}, still lower than with no smear, yet the errors are back.`];
+        : `${mlBer(r)}. Noise is ${eqShare(r.noise)}, still lower than with no smear, but the errors are rising again.`];
     },
   },
   {
@@ -286,19 +286,20 @@ const ML_CHAPTERS = [
       const dfe = mlRun({ ...r, detector: "dfe" });
       if (r.ber <= ML_FEC) return [true, `${mlBer(r)}, against ${mlBer(dfe)} for the DFE, from exactly the same samples. MLSD does not commit to a symbol until later ones have
         confirmed it, so a slip rarely spreads. It need not try every sequence: for each of the 4 possible last symbols it keeps only the best path so far.`];
-      return [false, r.keep < .3 ? `${mlBer(r)}. With little smear there is little extra to learn from. Leave more.` : `${mlBer(r)}. Too much smear, and different sequences start to look alike. Leave less.`];
+      return [false, `${mlBer(r)}. With little smear there is little extra to learn from. Leave more.`];
     },
   },
   {
     name: "How much memory?", start: { ...ML_START, gbd: ML_FASTER, keep: null, detector: "mlsd" }, knobs: ["memory"],
     text: `Now ${ML_FASTER} GBd. The FFE sets the smear itself from here on, for the least error. With more memory, MLSD can follow smear over more symbols,
       and the FFE has less to remove. But every remembered symbol multiplies the work by four.`,
-    ask: "Pass again, and look at what each step costs.",
+    ask: "Pass again with the least work.",
     goal({ now: r }) {
-      const [one, two] = [1, 2].map(memory => mlRun({ ...r, memory }));
-      if (r.ber <= ML_FEC) return [true, `${mlBer(r)}, for ${mlWork(r)} comparisons per symbol instead of ${mlWork(one)}. Two symbols of memory bought nothing: ${mlBer(two)}, against ${mlBer(one)} with one.
-        Smear two symbols later is hardly worth leaving. The slow tail is, but you only reach it with the third.`];
-      return [false, r.memory === 1 ? "" : `${mlBer(r)}, against ${mlBer(one)} with one symbol. That is four times the work for nothing.`];
+      const [one, two, three] = [1, 2, 3].map(memory => mlRun({ ...r, memory }));
+      if (r.memory === 1) return [false, ""];
+      if (r.memory === 3) return [false, `${mlBer(three)}, against ${mlBer(two)} with two symbols. That is four times the work for almost nothing.`];
+      return [true, `${mlBer(two)}, against ${mlBer(one)} with one symbol, for ${mlWork(two)} comparisons per symbol instead of ${mlWork(one)}. The FFE can now leave ${labPct(two.g[1])} on the
+        second symbol too, so noise drops from ${eqShare(one.noise)} to ${eqShare(two.noise)}. A third symbol would take ${mlWork(three)} and only reach ${mlBer(three)}, because little of the smear lands there.`];
     },
   },
   {
@@ -389,7 +390,7 @@ function mlDrawErrors(svg, runs, now, name, { label, values, show }) {
     ${[[1e-1, "10⁻¹"], [1e-2, "10⁻²"], [1e-3, "10⁻³"], [1e-4, "10⁻⁴"], [1e-5, "10⁻⁵"], [1e-6, "less"]].map(([b, s]) => `<text x="68" y="${Y(b) + 4}" text-anchor="end">${s}</text>`).join("")}
     ${marks.map(v => `<text x="${X(v)}" y="195" text-anchor="middle">${show(v).replace(" GBd", "")}</text>`).join("")}
     <text x="277" y="212" text-anchor="middle">${label}</text>
-    <path class="ml-limit" d="M74 ${Y(ML_FEC)}H480"/><text x="478" y="${Y(ML_FEC) + 15}" text-anchor="end">error correction copes from here down</text>
+    <path class="ml-limit" d="M74 ${Y(ML_FEC)}H480"/>
     ${runs.map(r => `<circle class="ml-${r.detector}${r === now ? " now" : ""}" cx="${X(r[name])}" cy="${Y(r.ber)}" r="${r === now ? 6 : 4}"/>`).join("")}`;
 }
 
@@ -447,7 +448,7 @@ function initMlsdLab(openInEditor) {
         <div class="rl-plots">
           <figure class="ml-gains"><figcaption>Gain (dB) <i class="g-trace">trace</i> <i class="g-plain">FFE, no smear left</i> <i class="g-now">FFE now</i></figcaption>
             <svg viewBox="0 0 490 218" role="img" aria-label="Gain of the trace and of the receive FFE against frequency"></svg></figure>
-          <figure class="ml-errors"><figcaption>Bit error rate, tried so far <i class="k-ffe">FFE alone</i> <i class="k-dfe">DFE</i> <i class="k-mlsd">MLSD</i></figcaption>
+          <figure class="ml-errors"><figcaption>Bit error rate, tried so far <i class="k-ffe">FFE alone</i> <i class="k-dfe">DFE</i> <i class="k-mlsd">MLSD</i> <i class="k-limit">most that error correction can fix</i></figcaption>
             <svg viewBox="0 0 490 218" role="img" aria-label="Bit error rate of the settings tried so far"></svg></figure>
         </div>`,
       edit: ({ now }) => openInEditor(mlDesign(d, now)),

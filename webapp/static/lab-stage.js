@@ -52,7 +52,7 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13) {
 
 // lab = {
 //   id, title, about              dialog id, heading, "What this includes" text
-//   knobs: { name: { label, values, show(v) } }
+//   knobs: { name: { label, values, show(v) } }      values [false, true] make a switch, which needs no show
 //   chapters: [{ name, start: {knob: value}, knobs: [names], text, ask,
 //                answers: [[label, reply(state), right]], goal(state) -> [met, message],
 //                spec(state) -> [[ok, what, got]] }]
@@ -63,7 +63,7 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13) {
 // }
 // state = { now, values, chapter, last, met, answered, base, tried, found, revealed }
 function labStage(lab) {
-  const { chapters, knobs } = lab, last = chapters.length - 1;
+  const { chapters, knobs } = lab, last = chapters.length - 1, isSwitch = k => k.values[0] === false;
   const box = document.createElement("dialog");
   box.id = lab.id;
   box.className = "lab-stage";
@@ -74,8 +74,9 @@ function labStage(lab) {
     <div class="rl-body">
       <section class="rl-side">
         <h3></h3><p class="rl-text"></p><p class="rl-ask"></p><div class="rl-answers"></div>
-        ${Object.entries(knobs).map(([name, k]) => `<label class="rl-knob" data-knob="${name}"><span>${k.label}<output></output></span>
-          <input type="range" min="0" max="${k.values.length - 1}"></label>`).join("")}
+        ${Object.entries(knobs).map(([name, k]) => `<label class="rl-knob" data-knob="${name}">${isSwitch(k)
+          ? `<span>${k.label}<input type="checkbox" role="switch"></span>`
+          : `<span>${k.label}<output></output></span><input type="range" min="0" max="${k.values.length - 1}">`}</label>`).join("")}
         <ul class="rl-spec"></ul><p class="rl-say" role="status"></p>${lab.extra || ""}
         <div class="rl-go"><button class="rl-next">Next</button><button class="rl-edit">Open this design in the editor</button></div>
         <details><summary>What this includes</summary><p>${lab.about}</p></details>
@@ -84,7 +85,7 @@ function labStage(lab) {
     </div>`;
   document.body.append(box);
   const q = s => box.querySelector(s), knob = name => q(`[data-knob="${name}"]`);
-  let s = null, done = new Set(), reply = null, frame = 0;
+  let s = null, done = new Set(), reply = null, frame = 0, moved = {};
 
   function go(values) {
     s.values = { ...s.values, ...values };
@@ -105,8 +106,10 @@ function labStage(lab) {
       if (i === s.chapter) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
     }
     for (const [name, k] of Object.entries(knobs)) {
+      const input = knob(name).querySelector("input");
+      if (isSwitch(k)) { input.checked = s.values[name]; continue; }
       knob(name).querySelector("output").textContent = k.show(s.values[name]);
-      knob(name).querySelector("input").value = k.values.indexOf(s.values[name]);
+      input.value = k.values.indexOf(s.values[name]);
     }
     q(".rl-spec").innerHTML = (c.spec?.(s) || []).map(([ok, what, got]) =>
       `<li class="${ok ? "ok" : ""}"><span>${ok ? "✓" : "✗"} ${what}</span><b>${got}</b></li>`).join("");
@@ -147,9 +150,10 @@ function labStage(lab) {
   });
   for (const [name, k] of Object.entries(knobs)) {
     knob(name).querySelector("input").oninput = e => {
-      const value = k.values[e.target.value];
+      const value = isSwitch(k) ? e.target.checked : k.values[e.target.value];
+      moved[name] = value;
       cancelAnimationFrame(frame);       // a fast drag only solves its latest position
-      frame = requestAnimationFrame(() => go({ [name]: value }));
+      frame = requestAnimationFrame(() => { const values = moved; moved = {}; go(values); });
     };
   }
   q(".rl-next").onclick = () => enter(s.chapter + 1);

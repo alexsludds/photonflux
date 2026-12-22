@@ -67,19 +67,19 @@ function play(i, tries, answered = false) {
 }
 
 test("every chapter starts unfinished and can be finished", () => {
-  assert.ok(play(0, [{ gbd: 12 }, { gbd: 12.5 }], true));
+  assert.ok(play(0, [{ gbd: 12.5 }, { gbd: 13 }], true));
   assert.ok(!play(0, [{ gbd: 14 }]));
   assert.ok(play(1, [{ keep: .1 }, { keep: .2 }, { keep: .4 }]));
   assert.ok(play(2, [{ keep: .7 }, { keep: 1 }], true));
-  assert.ok(play(3, [{ keep: .3 }, { keep: 1 }, { detector: "mlsd" }, { keep: .5 }]));
-  assert.ok(play(4, [{ memory: 2 }, { memory: 3 }]));
-  assert.ok(play(5, [{ loss: 20, gbd: 14 }, { gbd: 12.5 }]));
+  assert.ok(play(3, [{ keep: .3 }, { keep: 1 }, { detector: "mlsd" }]));
+  assert.ok(play(4, [{ memory: 3 }, { memory: 2 }]));
+  assert.ok(play(5, [{ loss: 20, gbd: 14 }, { gbd: 13 }]));
 });
 
 test("no smear setting lets the DFE pass, and its slips are what stops it", () => {
   for (let k = 0; k <= 10; k++) {
     const r = ctx.mlRun({ ...chapters[3].start, keep: k / 10 });
-    assert.ok(r.ber > 1.5 * FEC);
+    assert.ok(r.ber > 1.3 * FEC);
     assert.ok(r.told <= r.ber);
   }
   const all = ctx.mlRun({ ...chapters[3].start, keep: 1 });
@@ -88,8 +88,22 @@ test("no smear setting lets the DFE pass, and its slips are what stops it", () =
 });
 
 test("the last message has each receiver's fastest rate", () => {
-  for (const [detector, most] of Object.entries(REACH)) for (const gbd of [10, 11, 12, 12.5, 13, 13.5, 14, 14.5, 15])
+  for (const [detector, most] of Object.entries(REACH)) for (const gbd of [10, 11, 12, 12.5, 13, 13.5, 14, 14.5, 15, 15.5])
     assert.equal(ctx.mlRun({ ...chapters[5].start, loss: 20, detector, gbd }).ber <= FEC, gbd <= most, `${detector} at ${gbd}`);
+});
+
+test("a longer FFE changes neither the noise nor the lesson about memory", () => {
+  const at = (ffe, pre, memory) => {
+    const shape = ctx.mlShape(d, { loss: 20, gbd: 15.5, keep: memory, ffe, pre }), main = shape.f[shape.at0];
+    const g = Array.from({ length: memory }, (_, i) => shape.f[shape.at0 + 1 + i] / main);
+    return ctx.mlCount(ctx.mlSequence(ctx.mlSamples(shape), g)).ber;
+  };
+  for (const [ffe, pre] of [[17, 3], [21, 4]]) {
+    const [one, two, three] = [1, 2, 3].map(memory => at(ffe, pre, memory));
+    assert.ok(one > FEC && two < FEC && two < one / 2 && three > two / 1.5);
+  }
+  const noise = ffe => { const s = ctx.mlShape(d, { loss: 20, gbd: 13, keep: [], ffe, pre: 4 }); return s.sigma / s.f[s.at0]; };
+  near(noise(21) / noise(17), 1, .01);
 });
 
 test("the picture shows a run of DFE errors that the MLSD avoids", () => {

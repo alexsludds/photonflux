@@ -20,10 +20,10 @@ import simulate  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
 
-BASE = {"kb": 0.1, "kd": 0, "radius": 7.5, "lock": -33, "post": 0, "even": 0}
+BASE = {"kb": 0.1, "kd": 0, "radius": 7.5, "lock": -33, "post": 0, "even": False}
 DESIGNS = {
     "example 46": BASE,
-    "everything on": {"kb": 0.08, "kd": 0.01, "radius": 6, "lock": -60, "post": -0.12, "even": 1},
+    "everything on": {"kb": 0.08, "kd": 0.01, "radius": 6, "lock": -60, "post": -0.12, "even": True},
     "a broad ring": {**BASE, "kb": 0.2, "lock": -90},
 }
 SKIP = 16                                 # symbols left out while the circuit settles

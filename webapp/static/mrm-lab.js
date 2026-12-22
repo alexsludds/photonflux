@@ -48,9 +48,7 @@ function mrRing({ kb, kd, radius }) {
   const lam = MR_RING.lambda_nm * 1e-9, total = loss + bus + drop, w = pm => 2 * Math.PI * MR_C * pm * 1e-12 / lam ** 2;
   return {
     loss_db_m, loss, bus, drop, total, w,
-    fwhm: total / Math.PI / w(1) * 2 * Math.PI,          // linewidth [pm]
-    ghz: total / Math.PI / 1e9,
-    q: Math.PI * MR_C / lam / total,
+    ghz: total / Math.PI / 1e9,          // linewidth
     fsr_nm: lam ** 2 / (MR_RING.n_g * circ) * 1e9,
     // shares of the bus power at a distance from resonance: passed, dropped and absorbed
     through: pm => (w(pm) ** 2 + (total - 2 * bus) ** 2) / (w(pm) ** 2 + total ** 2),
@@ -59,20 +57,23 @@ function mrRing({ kb, kd, radius }) {
   };
 }
 
-// The four drive levels, as shares of the swing. `even` moves the inner two from
-// equal voltages (0) to equal steps of light (1).
-function mrLevels(ring, { lock, even }) {
-  const span = MR_RING.dl_dv_pm * MR_DRIVE.volts, light = x => ring.through(lock - x * span);
-  const at = target => {                 // light rises with voltage on this side of the ring
-    let a = 0, b = 1;
-    for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (light(m) < target) a = m; else b = m; }
-    return (a + b) / 2;
-  };
-  const lo = light(0), hi = light(1);
-  return [0, 1, 2, 3].map(l => l / 3 + even * (l % 3 ? at(lo + (hi - lo) * l / 3) - l / 3 : 0));
-}
-
 const mrTx = post => [1 / (1 + Math.abs(post)), post / (1 + Math.abs(post))];
+
+// Where a drive level settles in a long run of one symbol. The transmit FFE holds runs back.
+const mrSettled = post => { const [main, tap] = mrTx(post); return l => (main + tap) * (l - .5) + .5; };
+
+// The four drive levels, as shares of the swing. With level correction (`even`), the
+// transmitter watches the light and moves the inner two until its levels are evenly spaced.
+function mrLevels(ring, { lock, post, even }) {
+  if (!even) return [0, 1 / 3, 2 / 3, 1];
+  const span = MR_RING.dl_dv_pm * MR_DRIVE.volts, settled = mrSettled(post), light = l => ring.through(lock - span * settled(l));
+  const lo = light(0), hi = light(1);
+  return [0, 1, 2, 3].map(n => {
+    let a = 0, b = 1;                    // light rises with voltage on this side of the ring
+    for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (light(m) < lo + (hi - lo) * n / 3) a = m; else b = m; }
+    return n % 3 ? (a + b) / 2 : n / 3;
+  });
+}
 
 // One period of light leaving the ring, as a share of the laser power. `lock` is
 // the laser's distance from the resonance at 0 V [pm], negative on the blue side.
@@ -243,11 +244,11 @@ function mrRoom({ out, at }, bits, oma) {
 // What a TDECQ scope reads from the light: it knows nothing of the laser power.
 function mrScope(o, bits = MR_BITS) {
   const wave = mrWave(o, bits), y = mrFilter(wave.light), { ring } = wave, span = MR_RING.dl_dv_pm * MR_DRIVE.volts;
-  // the light that long runs of each symbol settle to; the transmit FFE holds them back
-  const [main, post] = mrTx(o.post), rest = wave.levels.map(l => ring.through(o.lock - span * ((main + post) * (l - .5) + .5)));
+  // the light that long runs of each symbol settle to
+  const settled = mrSettled(o.post), rest = wave.levels.map(l => ring.through(o.lock - span * settled(l)));
   const oma = rest[3] - rest[0], eq = mrFfe(y, bits, (.02 * oma) ** 2, { centre: mrCentre(y) }), room = mrRoom(eq, bits, oma) / eq.ceq;
   const mid = (rest[0] + rest[3]) / 2, es = [(rest[1] - mid) / (rest[0] - mid), (rest[2] - mid) / (rest[3] - mid)];
-  return { ...wave, y, rest, oma, er: 10 * Math.log10(rest[3] / rest[0]), eq, ceq: eq.ceq, average: labMean(wave.light),
+  return { ...wave, y, rest, oma, er: 10 * Math.log10(rest[3] / rest[0]), eq, average: labMean(wave.light),
     rlm: Math.min(3 * es[0], 3 * es[1], 2 - 3 * es[0], 2 - 3 * es[1]),
     tdecq: room ? 10 * Math.log10(oma / 6 / MR_QT / room) : Infinity };
 }
@@ -274,11 +275,11 @@ function mrReceive({ y, average }, mw, taps = MR_TAPS, bits = MR_BITS) {
     errors += miss((a + b) / 2);
     return (a + b) / 2;
   });
-  return { eq, cuts, means, noise, amps, ber: errors / N / 2 };   // Gray coding: one bit error per slip
+  return { eq, cuts, noise, ber: errors / N / 2 };   // Gray coding: one bit error per slip
 }
 
 // ---------------- designs ----------------
-const MR_OFF = { lock: -40, kb: .08, kd: 0, radius: 7.5, mw: 2, post: 0, rx: 5, even: 0 };
+const MR_OFF = { lock: -40, kb: .08, kd: 0, radius: 7.5, mw: 2, post: 0, rx: 5, even: false };
 const MR_LOCKS = Array.from({ length: 33 }, (_, i) => -5 * i);
 const MR_FEC = 2.4e-4;                   // bit error rate that KP4 error correction can clean up
 const MR_LIMITS = { rlm: .95, tdecq: 1.2, ber: MR_FEC, fsr: 9.16, drop: 45, mw: 1.75 };   // the last chapter's
@@ -313,13 +314,13 @@ const mrDbm = x => x === -Infinity ? "none" : mrDb(x) + "m";
 const mrShare = x => +(100 * x).toFixed(2) + "%";
 const mrSystem = r => r.fsr >= MR_LIMITS.fsr;
 const mrPasses = r => r.rlm >= MR_LIMITS.rlm && r.tdecq <= MR_LIMITS.tdecq && r.ber <= MR_LIMITS.ber && r.drop >= MR_LIMITS.drop && mrSystem(r);
-// What each score picks when nothing else matters, for the last chapter.
+// The best design by each score alone, with the last chapter's ring size, drop port and laser.
 const MR_FIT = { ...MR_OFF, radius: 7, kd: .003, mw: MR_LIMITS.mw };
 const MR_PICKS = [
-  ["RLM, uncorrected", { ...MR_FIT, kb: .2, lock: -85 }],
-  ["TDECQ", { ...MR_FIT, kb: .2, lock: -160, post: -.3 }],
+  ["RLM, uncorrected", { ...MR_FIT, kb: .2, lock: -85, post: -.3 }],
+  ["TDECQ", { ...MR_FIT, kb: .15, lock: -160, post: -.3, even: true }],
   ["OMA − TDECQ", { ...MR_FIT, kb: .08, lock: -45 }],
-  ["Bit error rate", { ...MR_FIT, kb: .08, lock: -30, even: 1.25 }],
+  ["Bit error rate", { ...MR_FIT, kb: .07, lock: -40 }],
 ];
 
 const MR_CHAPTERS = [
@@ -386,10 +387,10 @@ const MR_CHAPTERS = [
     name: "Turn up the laser", start: { ...MR_FIT, lock: -40, mw: 1 }, knobs: ["mw"],
     text: `The ring only shapes light, so more laser power means a bigger swing at the receiver, against the same receiver noise. Try it
       and watch all three scores.`,
-    ask: "Which scores does a stronger laser improve? Then find the least power that gives a bit error rate of 2.4×10⁻⁴, what the standard's error correction can clean up.",
+    ask: "Which of RLM, TDECQ and bit error rate does a stronger laser improve? Then find the least power that gives a bit error rate of 2.4×10⁻⁴, what the standard's error correction can clean up.",
     answers: [
       ["All three", () => "Look at RLM and TDECQ again as you move the slider."],
-      ["Only the bit error rate", () => `Yes. RLM and TDECQ compare the light with itself, so they cannot tell a bright link from a dark one.`, true],
+      ["Only the bit error rate", () => `Yes. RLM and TDECQ compare the light with itself, so they cannot tell a bright link from a dark one. OMA can: it grows with the laser.`, true],
       ["TDECQ and the bit error rate", () => "TDECQ is a ratio to the swing. When both double, it stays put."],
     ],
     goal(s) {
@@ -429,21 +430,21 @@ const MR_CHAPTERS = [
   },
   {
     name: "Even levels", start: { ...MR_OFF }, knobs: ["even", "lock"],
-    text: `The ring's curve is not straight, so equal voltage steps make unequal steps of light. The driver can move its two inner levels to
-      compensate. At 100% the settled levels are exactly even and RLM is 1, wherever the laser sits.`,
-    ask: "Get the bit error rate down to 3.3×10⁻⁵ with an RLM of 0.95 or more.",
+    text: `The ring's curve is not straight, so equal voltage steps make unequal steps of light. With level correction on, the SerDes watches
+      the light leaving the ring and moves its two inner voltages until the levels are evenly spaced. RLM is then 1, wherever the laser sits.`,
+    ask: "Get the bit error rate down to 3.7×10⁻⁵ with an RLM of 0.95 or more.",
     spec: ({ now: r }) => [
       [r.rlm >= .95, "RLM of 0.95 or more", mrRlm(r)],
-      [r.ber <= 3.3e-5, "Bit error rate of 3.3×10⁻⁵ or less", eqBer(r.ber)],
+      [r.ber <= 3.7e-5, "Bit error rate of 3.7×10⁻⁵ or less", eqBer(r.ber)],
     ],
     goal({ now: r }) {
-      const stay = mrRun({ ...MR_OFF, even: 1 });
-      if (r.rlm >= .95 && r.ber <= 3.3e-5) return [true, `The correction alone would not have done it: at ${mrPm(MR_OFF.lock)} a perfect RLM means ${eqBer(stay.ber)}, worse
-        than the ${eqBer(mrRun(MR_OFF).ber)} you started with. It pays off by letting the laser move in, where the ring swings harder. And the fewest errors
-        need more than 100%, because RLM looks at settled levels. At full speed the lowest eye is still the smallest.`];
-      if (!r.even) return [false, r.lock === MR_OFF.lock ? "" : "Start with the level correction."];
+      const stay = mrRun({ ...MR_OFF, even: true });
+      if (r.rlm >= .95 && r.ber <= 3.7e-5) return [true, `The correction alone would not have done it: at ${mrPm(MR_OFF.lock)} a perfect RLM means ${eqBer(stay.ber)}, worse
+        than the ${eqBer(mrRun(MR_OFF).ber)} you started with. It pays off by letting the laser move in, where the ring swings harder.
+        The lowest eye is still the smallest: RLM looks at settled levels, and at full speed the ring smears the low ones more.`];
+      if (!r.even) return [false, r.lock === MR_OFF.lock ? "" : "Switch the level correction on."];
       if (r.rlm >= .95 && r.lock <= MR_OFF.lock) return [false, `RLM is fixed, but the errors went the wrong way. The laser was placed for the uneven levels.`];
-      return [false, r.rlm < .95 ? "RLM is still short." : `${eqBer(r.ber)}. ${r.even <= 1 ? "Try a little more than an even ladder." : "Adjust the laser."}`];
+      return [false, r.rlm < .95 ? "RLM is still short." : `${eqBer(r.ber)}. Adjust the laser.`];
     },
   },
   {
@@ -463,7 +464,7 @@ const MR_CHAPTERS = [
         ${r.post ? "your transmit FFE traded some swing for TDECQ" : "you did not need a transmit FFE, because the receiver has one"}.`]
         : [false, `Passes at ${r.mw} mW. Less will do.`];
       if (!mrSystem(r) || r.drop < MR_LIMITS.drop) return [false, "Start with what the system needs: channel spacing and light for the lock."];
-      if (r.rlm < MR_LIMITS.rlm) return [false, "Correct the levels."];
+      if (r.rlm < MR_LIMITS.rlm) return [false, "Switch the level correction on."];
       if (r.tdecq > MR_LIMITS.tdecq) return [false, "TDECQ wants less smear: a little more coupling, a laser further out, or a small transmit tap."];
       return [false, "The bit error rate wants swing: less coupling, a laser closer in, no transmit tap, or more light."];
     },
@@ -541,14 +542,14 @@ function mrDrawScores(svg, now, runs, dotsOnly) {
   svg.innerHTML = mrRows(now.mw).map(([name, get, [lo, hi], ticks], i) => {
     const x0 = i < 3 ? 50 : 410, base = 88 + i % 3 * 88, X = pm => x0 + (pm + 160) / 160 * 290;
     const Y = r => base - Math.min(Math.max((get(r) - lo) / (hi - lo), 0), 1) * 70;
-    const top = (dotsOnly || runs.length === MR_LOCKS.length) && mrBest(now, r => -get(r)), best = runs.includes(top) && top;
+    const top = (dotsOnly || runs.length === MR_LOCKS.length) && mrBest(now, r => -get(r)), held = now.even && name === "RLM", best = !held && runs.includes(top) && top;
     const right = best && best.lock < -50;           // which side of the marker has room for its label
     return `<path class="rl-axis" d="M${x0} ${base - 70}V${base}H${x0 + 290}"/><text x="${x0 + 6}" y="${base - 73}">${name}</text>
       ${ticks.map(([v, t]) => `<text x="${x0 - 6}" y="${base - (v - lo) / (hi - lo) * 70 + 4}" text-anchor="end">${t}</text>`).join("")}
       ${dotsOnly ? runs.map(r => `<circle class="mr-try" cx="${X(r.lock)}" cy="${Y(r)}" r="3"/>`).join("")
         : `<path class="mr-curve" d="${runs.map((r, j) => (j ? "L" : "M") + X(r.lock).toFixed(1) + " " + Y(r).toFixed(1)).join("")}"/>`}
       ${best ? `<path class="mr-best" d="M${X(best.lock)} ${Y(best)}V${base}"/><circle class="mr-best" cx="${X(best.lock)}" cy="${Y(best)}" r="7"/>
-        <text class="mr-best" x="${X(best.lock) + (right ? 10 : -10)}" y="${base - 5}" text-anchor="${right ? "start" : "end"}">best at ${mrPm(best.lock)}</text>` : ""}
+        <text class="mr-best" x="${X(best.lock) + (right ? 10 : -10)}" y="${base - 5}" text-anchor="${right ? "start" : "end"}">best at ${mrPm(best.lock)}</text>` : held ? `<text class="mr-best" x="${x0 + 10}" y="${base - 5}">held at 1 by level correction</text>` : ""}
       <circle class="mr-now" cx="${X(now.lock)}" cy="${Y(now)}" r="4"/>
       ${i % 3 < 2 ? "" : [-160, -120, -80, -40, 0].map(p => `<text x="${X(p)}" y="281" text-anchor="middle">${mrInt(p)}</text>`).join("") +
         `<text x="${x0 + 145}" y="298" text-anchor="middle">Laser detuning (pm)</text>`}`;
@@ -597,7 +598,7 @@ function initMrmLab(openInEditor) {
     mw: { label: "Laser power", values: MR_POWERS, show: v => `${v} mW` },
     post: { label: "Transmit FFE tap", values: steps(16, .02).map(x => -x || 0), show: v => v ? "−" + (-v).toFixed(2) : "off" },
     rx: { label: "Receiver", values: [1, 5], show: v => v > 1 ? "5-tap FFE" : "no equalizer" },
-    even: { label: "Level correction", values: steps(7, .25), show: v => v ? `${100 * v}%` : "off" },
+    even: { label: "Level correction", values: [false, true] },
   };
   return async () => {
     stage ||= labStage({
@@ -605,7 +606,7 @@ function initMrmLab(openInEditor) {
       about: `This is example 46's ring and driver: 53 GBd PAM4 at ${MR_DRIVE.volts} V, a ${MR_RING.dl_dv_pm} pm/V ring and a 50 Ω driver, without jitter. Your browser solves
         the ring's field equation for a 256-symbol pattern that holds every run of four symbols. The light agrees with the circuit solver within 0.6% of its swing. TDECQ follows IEEE
         802.3cd, with its 5-tap reference equalizer, and agrees with the Eye tab within 0.1 dB. It can go below zero when that equalizer averages noise
-        away, and the standard limits how far a transmitter may profit from that. RLM is that of the settled levels. The bit error rate is estimated for a
+        away, and the standard limits how far a transmitter may profit from that. RLM is that of the settled levels, and level correction is assumed to set them exactly. The bit error rate is estimated for a
         receiver behind ${MR_MORE.link_db} dB of loss, with ${MR_MORE.noise_a * 1e12} pA/√Hz of input noise, shot noise, ${(10 * Math.log10(MR_MORE.rin)).toFixed(0)} dB/Hz of laser noise and its own thresholds.
         That link, the bend loss (${Math.round((mrLoss(5) - mrLoss(7.5)) / 100)} dB/cm extra at 5 µm) and the heating are plausible values chosen for this lab, not measurements.
         Heat is worked out from the average light and the lock loop is assumed to cancel it. Two-photon absorption, which limits strong lasers, is left out.

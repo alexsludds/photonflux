@@ -72,15 +72,16 @@ function twElectric(o) {
 const twAhead = taps => Math.floor((taps - 1) / 4);     // taps before the main one
 const TW_N = MR_BITS.length;
 // Drive of one arm: raised-cosine edges between PAM4 levels of +-1, one pattern long.
-const twDrive = (() => {
-  const S = LAB_OSR, v = new Float64Array(TW_N * S), half = TW_MORE.tr / TW_UI / 2;
-  for (let k = 0; k < TW_N; k++) for (let i = 0; i < S; i++) {
-    const [a, b, c] = [-1, 0, 1].map(d => MR_BITS[(k + d + TW_N) % TW_N] / 1.5 - 1), u = i / S;
+function twPattern(bits) {
+  const S = LAB_OSR, n = bits.length, v = new Float64Array(n * S), half = TW_MORE.tr / TW_UI / 2;
+  for (let k = 0; k < n; k++) for (let i = 0; i < S; i++) {
+    const [a, b, c] = [-1, 0, 1].map(d => bits[(k + d + n) % n] / 1.5 - 1), u = i / S;
     const edge = x => .5 - .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x / 2 / half + .5)));
     v[k * S + i] = u < .5 ? a + (b - a) * edge(u) : b + (c - b) * edge(u - 1);
   }
   return v;
-})();
+}
+const twDrive = twPattern(MR_BITS);
 // Light out of the modulator for that pattern [W]: the EO response, then the sine of the interferometer.
 // `span` is the length of one period of the drive [s].
 function twLight(o, drive = twDrive, span = TW_N * TW_UI) {
@@ -179,7 +180,7 @@ const TW_KNOBS = {
   taps: { label: "Reference FFE", values: [1, 5, 9, 15], show: v => v > 1 ? `${v} taps` : "none" },
   look: { label: "Look at", values: [5, 10, 20, 30, 40, 53, 70, 90], show: v => `${v} GHz` },
 };
-const TW_START = { len: 2, z0: 60, nrf: 2.4, rs: 5, rsrc: 50, rterm: 50, bias: 2, volts: 1.5, taps: 15, lumped: false, look: 40 };
+const TW_START = { len: 2, z0: 60, nrf: 2.4, rs: 5, rsrc: 50, rterm: 50, bias: 2, volts: 1.5, taps: 15, lumped: false, lossless: false, look: 40 };
 const TW_SPEC = { net: 1.7, tdecq: 1.8, er: 4.3 };
 const twPasses = r => r.eye.net >= TW_SPEC.net && r.eye.tdecq <= TW_SPEC.tdecq && r.er >= TW_SPEC.er;
 const twGhz = x => x >= 110 ? "over 110 GHz" : `${labFloor(x, 1)} GHz`;
@@ -255,7 +256,7 @@ const TW_CHAPTERS = [
     math({ now: { o, z, index } }) {
       const l = o.z0 * o.nrf / TW_C, c = o.nrf / o.z0 / TW_C, { cj } = twLine(o, 0);
       return String.raw`<p>A bare line of impedance $Z_0$ and index $n_0$ has, per metre,</p>
-        $$\begin{aligned}L'&=\frac{Z_0n_0}{c}=${(l * 1e9).toFixed(0)}\ \text{nH}\\C'&=\frac{n_0}{Z_0c}=${(c * 1e12).toFixed(0)}\ \text{pF}\end{aligned}$$
+        $$\begin{aligned}L'&=\frac{Z_0n_0}{c}=${(l * 1e9).toFixed(0)}\ \text{nH}\\[8pt]C'&=\frac{n_0}{Z_0c}=${(c * 1e12).toFixed(0)}\ \text{pF}\end{aligned}$$
         <p>The junction adds $C_j'=${(cj * 1e12).toFixed(0)}$ pF in parallel. That lowers the impedance and slows the wave:</p>
         $$Z=\sqrt{\frac{L'}{C'+C_j'}}=${z.toFixed(1)}\ \Omega$$
         $$n_\mu=c\sqrt{L'(C'+C_j')}=${index.toFixed(2)}$$
@@ -283,9 +284,9 @@ const TW_CHAPTERS = [
     math({ now: { o, index } }) {
       const dn = Math.abs(index - TW_PN.n_group), f = .443 * TW_C / Math.max(dn, 1e-4) / (o.len * 1e-3) / 1e9, slip = 360 * o.look * 1e9 * dn * o.len * 1e-3 / TW_C;
       return String.raw`<p>Light with group index $n_g=4$ meets the voltage wave at a phase that slips along the way:</p>
-        $$\begin{aligned}\theta(z)&=\frac{2\pi f}{c}\,(n_g-n_\mu)\,z\\\lvert\theta(L)\rvert&=${slip.toFixed(0)}^\circ\ \text{at ${o.look} GHz}\end{aligned}$$
+        $$\begin{aligned}\theta(z)&=\frac{2\pi f}{c}\,(n_g-n_\mu)\,z\\[4pt]\lvert\theta(L)\rvert&=${slip.toFixed(0)}^\circ\ \text{at ${o.look} GHz}\end{aligned}$$
         <p>The phase shifts add up over the length:</p>
-        $$\begin{aligned}\lvert H(f)\rvert&=\left|\frac1L\int_0^L e^{\,j\theta(z)}dz\right|\\&=\left|\operatorname{sinc}\frac{f\,\Delta n\,L}{c}\right|\end{aligned}$$
+        $$\begin{aligned}\lvert H(f)\rvert&=\left|\frac1L\int_0^L e^{\,j\theta(z)}dz\right|\\[4pt]&=\left|\operatorname{sinc}\frac{f\,\Delta n\,L}{c}\right|\end{aligned}$$
         <p>with $\operatorname{sinc}x=\sin(\pi x)/\pi x$, which falls by 3 dB at</p>
         $$f_{3\text{dB}}=\frac{0.443\,c}{\Delta n\,L}=${f < 1000 ? f.toFixed(0) + "\\ \\text{GHz}" : "\\text{over 1 THz}"}$$
         $$\Delta n=\lvert n_g-n_\mu\rvert=${dn.toFixed(2)}$$`;
@@ -340,7 +341,7 @@ const TW_CHAPTERS = [
       name: "Voltage along the electrode", wide: true, legend: [["a", "10 GHz"], ["b", "−3 dB frequency"], ["c", "Nyquist"]],
       draw(svg, { now: r }) {
         const at = labRange(0, 1, 61);
-        labPlot(svg, { wide: true, x: { from: 0, to: r.o.len, name: "Position along the modulator (mm)" }, y: { from: 0, to: 1.1, name: "Amplitude (of DC)" },
+        labPlot(svg, { x: { from: 0, to: r.o.len, name: "Position along the modulator (mm)" }, y: { from: 0, to: 1.1, name: "Amplitude (of DC)" },
           lines: [[10e9, "a"], [r.bw * 1e9, "b"], [TW_NYQ, "c"]].map(([f, k]) => ({ k, wide: k === "b", at: twResponse(r.o, f, at).seen.map((v, i) => [at[i] * r.o.len, labCx.abs(v) / r.dc]) })) });
       },
     }],
@@ -506,7 +507,7 @@ const twDesign = ({ o }) => ({ length_m: o.len * 1e-3, z0_ohm: o.z0, n_rf: o.nrf
 
 function initTwLab(openInEditor) {
   let stage = null;
-  return () => {
+  return async () => {
     stage ||= labBoard({
       id: "tw-lab", title: "Co-designing a traveling-wave modulator", chapters: TW_CHAPTERS, knobs: TW_KNOBS, stats: twStats, run: twRun,
       about: `This is example 59, a push-pull silicon Mach-Zehnder modulator at 106.25 GBd PAM4, solved in your browser from the line's equations. Each arm swings ${TW_START.volts} V

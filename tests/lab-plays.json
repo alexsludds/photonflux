@@ -1,0 +1,8 @@
+{
+  "tw": {
+    "card": "Co-designing a traveling-wave modulator",
+    "names": ["TW_CHAPTERS", "twRun", "TW_KNOBS", "twStats"],
+    "moves": [[{"len": 0.5}, {"len": 0.25}], [{"z0": 75}], [{"nrf": 2.6}], [{"rs": 5, "len": 1.5}], [{"rterm": 35}], [{"len": 2.5}], [{"taps": 15}], [{"bias": 1, "rs": 6}],
+      [{"len": 2, "z0": 80, "nrf": 2.2, "rs": 5, "rterm": 40, "bias": 1}]]
+  }
+}

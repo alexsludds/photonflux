@@ -100,6 +100,23 @@ const labCases = {
     },
     async show() { await runSim(); return ["eye"]; },
   },
+  "59_tw_mzm_pam4_106g": {
+    title: "Co-designing a traveling-wave modulator",
+    help: "Impedance, velocity, loss and termination of a 106 GBd electrode, up to the TDECQ it earns.",
+    icon: "M0 32 H12 Q22 32 26 14 H74 Q78 32 88 32 H100 M12 32 Q22 32 26 50 H74 Q78 32 88 32 M26 22 H74 M26 42 H74 M34 22 V42 M42 22 V42 M50 22 V42 M58 22 V42 M66 22 V42",
+    init: open => initTwLab(open),
+    name: d => `106 GBd modulator, ${+(d.length_m * 1e3).toFixed(2)} mm`,
+    apply({ instances: i }, d) {
+      for (const id of ["PN_A", "PN_B"])
+        Object.assign(i[id].settings, { length_m: d.length_m, z0_ohm: d.z0_ohm, n_rf: d.n_rf, rs_ohm_mm: d.rs_ohm_mm, loss_dB_cm: d.loss_dB_cm });
+      Object.assign(i.PA.settings, { v0: d.bias - d.volts, v1: d.bias + d.volts });
+      Object.assign(i.PB.settings, { v0: d.bias + d.volts, v1: d.bias - d.volts });
+      i.RSA.settings.R = i.RSB.settings.R = d.rsrc;
+      i.RTA.settings.R = i.RTB.settings.R = d.rterm;
+      i.VT.settings.V = d.bias;
+    },
+    async show() { await runSim(); return ["eye", "ptx"]; },
+  },
 };
 
 function labDocument(doc, spec, design) {

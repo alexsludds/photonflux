@@ -136,8 +136,8 @@ let labClips = 0;
 //   marks    [{ x or y, k, text }]                        a dashed line across the plot
 //   bands    [{ x: [a, b] or y: [a, b], k }]              shading
 //   notes    [{ x, y, text, k, anchor }]
-function labPlot(svg, { x, y, lines = [], stems = [], dots = [], marks = [], bands = [], notes = [], wide }) {
-  const W = wide ? 980 : 480, H = 260, box = { l: 56, r: W - 14, t: 16, b: H - 42 }, id = "lk-clip-" + labClips++;
+function labPlot(svg, { x, y, lines = [], stems = [], dots = [], marks = [], bands = [], notes = [] }) {
+  const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), box = { l: 56, r: W - 14, t: 16, b: H - 42 }, id = "lk-clip-" + labClips++;
   const scale = (a, from, to) => {
     const [lo, hi] = a.log ? [Math.log(a.from), Math.log(a.to)] : [a.from, a.to];
     return v => from + ((a.log ? Math.log(Math.max(v, 1e-300)) : v) - lo) / (hi - lo) * (to - from);
@@ -208,11 +208,12 @@ function labCloud(canvas, sets, { span, ideal = [], cuts = [] }) {
 
 // ---------------- the board ----------------
 // A labStage whose plots change with the chapter. On top of labStage's fields:
+//   chapters[].beside     two figures side by side instead of stacked
 //   chapters[].figs   [{ name, legend: [[k, label]], wide, canvas, draw(element, state) }]
 //   stats(state)      [[name, value, note]], up to four
 function labBoard(lab) {
   let shown = null;
-  return labStage({
+  const stage = labStage({
     ...lab,
     stage: '<dl class="rl-stats"></dl><div class="lk-figs"></div>',
     draw(s, q) {
@@ -221,6 +222,7 @@ function labBoard(lab) {
       if (shown !== c) {
         shown = c;
         host.dataset.count = c.figs.length;
+        host.classList.toggle("beside", !!c.beside);   // two figures side by side, not one above the other
         host.replaceChildren(...c.figs.map(f => {
           const fig = document.createElement("figure");
           fig.className = (f.wide ? "wide " : "") + (f.canvas ? "scope" : "");
@@ -234,4 +236,8 @@ function labBoard(lab) {
       c.figs.forEach((f, i) => f.draw(host.children[i].querySelector("svg, canvas"), s));
     },
   });
+  // The equations get a column of their own, in view while a slider moves.
+  stage.q(".rl-body").classList.add("lk-body");
+  stage.q(".rl-stage").before(stage.q(".rl-math"));
+  return stage;
 }

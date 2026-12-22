@@ -102,7 +102,7 @@ function openModal(inner, cls = "", label = "") {
   const back = document.createElement("div");
   const prev = document.activeElement;
   back.className = "modal-backdrop";
-  back.innerHTML = `<div class="modal ${cls}" role="dialog" aria-modal="true"
+  back.innerHTML = `<div class="modal ${cls}" tabindex="-1" role="dialog" aria-modal="true"
     aria-label="${uiEsc(label)}">${inner}</div>`;
   document.body.appendChild(back);
   const m = { el: back.firstElementChild, onclose: null };
@@ -415,7 +415,9 @@ function openGallery() {
   });
   inp.addEventListener("input", fill);
   inp.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") list.querySelector(".gal-card")?.click();
+    if (e.key !== "Enter") return;
+    e.preventDefault();   // or the same key also presses the button that gets the focus back
+    list.querySelector(".gal-card")?.click();
   });
   fill();
   inp.focus();

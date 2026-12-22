@@ -652,7 +652,7 @@ function flowApplyDesign() {
     }
   });
   renderInspector();
-  toast(`Applied ${fr.design.length} values to the schematic`, { action: undo, label: "Undo" });
+  toastUndo(`Applied ${fr.design.length} values to the schematic`);
 }
 
 function flowReport() {

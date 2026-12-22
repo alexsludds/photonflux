@@ -82,7 +82,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => showBanner(
-    `<b>Photonflux demo</b>: pick a circuit from <b>Examples</b> and press <b>Run</b>. ` +
+    `<b>Photonflux demo</b>: press <b>E</b> to browse the examples, pick one and press <b>Run</b>. ` +
     `Every example is pre-simulated, so results appear instantly. To simulate circuits ` +
     `you edit, ${LIVE_LINK} (free with a GitHub account).`));
 })();

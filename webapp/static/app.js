@@ -62,7 +62,7 @@ let clipboard = null;            // {items: {id: instance}, wires} detached copi
 let lastPastePos = null;         // {x,y} of the previous paste, for cascading
 let pointer = null;              // last pointer world coords over the canvas
 let lastResult = null;
-let plots = [];
+let plots = [], linkPlots = [];     // uPlot instances of the Waveforms and Link tabs
 
 const $ = (id) => document.getElementById(id);
 
@@ -239,7 +239,7 @@ function subcircuitEntry(name, def) {
     params: (def.params || []).map((p) => ({
       name: p.name, default: p.default, unit: "", label: p.name,
     })),
-    doc: `Subcircuit **${def.label || name}** — double-click an instance to `
+    doc: `Subcircuit <b>${escapeHtml(def.label || name)}</b>: double-click an instance to `
       + `descend into its definition.`,
   };
 }
@@ -279,6 +279,7 @@ function commit(mutate) {
   mutate();
   autosave();
   render();
+  if (!selection) renderInspector();   // the outline lists parts and probes
 }
 
 function undo() {
@@ -286,6 +287,17 @@ function undo() {
   redoStack.push(JSON.stringify(state));
   state = JSON.parse(undoStack.pop());
   selection = null; resolveSheet(); autosave(); renderInspector(); render();
+}
+// "Did X · Undo": only undoes X, so not once another edit or tab got in between
+function toastUndo(msg, after = () => {}) {
+  const stack = undoStack, before = stack.at(-1);
+  toast(msg, { label: "Undo", action: () => {
+    if (undoStack !== stack || stack.at(-1) !== before) {
+      toast("There are newer changes. Use Undo in that tab to step back through them.");
+      return;
+    }
+    undo(); after();
+  } });
 }
 function redo() {
   if (!redoStack.length) return;
@@ -344,7 +356,6 @@ function activeSubDef() {
 }
 
 const _IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const _esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 // Descend into a subcircuit definition to edit its body. Navigation only — it
 // does not snapshot undo (the definition already lives in `state`, so its edits
@@ -429,9 +440,9 @@ function renderCrumb() {
   const crumb = tabs[activeTab]?.crumb || [];
   bar.hidden = !crumb.length;
   if (!crumb.length) return;
-  const parts = [`<button data-depth="0">${_esc(tabTitle(tabs[activeTab]))}</button>`];
+  const parts = [`<button data-depth="0">${escapeHtml(tabTitle(tabs[activeTab]))}</button>`];
   crumb.forEach((s, i) => {
-    const label = _esc(state.subcircuits?.[s.name]?.label || s.name);
+    const label = escapeHtml(state.subcircuits?.[s.name]?.label || s.name);
     parts.push("<span>/</span>", i < crumb.length - 1
       ? `<button data-depth="${i + 1}">${label}</button>` : `<b>${label}</b>`);
   });
@@ -446,20 +457,20 @@ function renderSubDefInspector() {
   const def = activeSubDef();
   if (!def) { body.innerHTML = ""; return; }
   const ports = subcircuitPorts(def);
-  body.innerHTML = `<div class="insp-title">${_esc(def.label || def.name)}</div>
+  body.innerHTML = `<div class="insp-title">${escapeHtml(def.label || def.name)}</div>
     <div class="insp-type">Subcircuit definition</div>
     <div class="out-h">Ports<span>${ports.length || ""}</span></div>
     ${ports.length ? ports.map((p) => `<div class="out-row" style="cursor:default"><span class="swatch"
         style="background:var(--${p.domain === "optical" ? "optical" : "electrical"})"></span>
-        <span class="nm">${_esc(p.name)}</span><span class="sub">${_esc(p.domain)}</span></div>`).join("")
+        <span class="nm">${escapeHtml(p.name)}</span><span class="sub">${escapeHtml(p.domain)}</span></div>`).join("")
       : `<p class="note">Place a Subcircuit Port for each connection to the outside, and wire
         its pin to the net you want to expose.</p>`}
     <div class="out-h">Exported parameters<span>${(def.params || []).length || ""}</span></div>
     ${(def.params || []).map((p, i) => {
-      const binds = (p.bind || []).map((b) => `${_esc(b.instance)}.${_esc(b.param)}`).join(", ");
-      return `<div class="out-row" style="cursor:default"><span class="nm">${_esc(p.name)}</span>
+      const binds = (p.bind || []).map((b) => `${escapeHtml(b.instance)}.${escapeHtml(b.param)}`).join(", ");
+      return `<div class="out-row" style="cursor:default"><span class="nm">${escapeHtml(p.name)}</span>
         <span class="sub">${binds ? `sets ${binds}` : "not bound"}</span>
-        <span class="v">${_esc(fmtNum(+p.default))}</span>
+        <span class="v">${escapeHtml(fmtNum(+p.default))}</span>
         <button data-delparam="${i}" class="icon-btn" title="Remove">${icon("close")}</button></div>`;
     }).join("")}
     <p class="note">An instance sets these; each value is pushed onto the inner settings it is bound to.</p>
@@ -685,7 +696,9 @@ function checkoutTab(i) {
   else { view = { x: 60, y: 40, k: 1 }; t.view = view; render(); zoomToFit(); }
   lastResult = t.lastResult || null;
   clearResults();               // wipe the previous tab's panes unconditionally
-  if (lastResult?.ok) { rerenderResults(); renderLink(); showLog(lastResult); }
+  if (lastResult?.ok) { rerenderResults(); renderLink(); }
+  if (lastResult) showLog(lastResult);
+  if (lastResult && !lastResult.ok) setResultsTab("log");
   flowCheckout(t);
   if (lastResult || t.flowResult || t.flowLive) showResults(); else hideResults();   // no empty dock
   renderTabStrip();
@@ -772,6 +785,7 @@ function beginTabRename(t, nameEl) {
     finished = true;
     if (save) { t.title = inp.value.trim(); autosave(); }
     renderTabStrip();
+    if (!selection) renderInspector();
   };
   inp.addEventListener("keydown", (e) => {
     if (e.key === "Enter") done(true);
@@ -880,6 +894,7 @@ function applyView() {
 function render() {
   syncGlobalsUI();
   syncSubcircuitSymbols();
+  if (paletteKey() !== shownPalette) buildPalette();
   renderCrumb();
   layers.notes.innerHTML = "";
   layers.comps.innerHTML = "";
@@ -1514,7 +1529,7 @@ function compMenu(id) {
     { header: n > 1 ? `${n} parts` : `${id}, ${catEntry(inst.type)?.label || inst.type}` },
     ...(catEntry(inst.type)?.isSubcircuit && n === 1
       ? [{ label: "Open subcircuit", hint: "Double-click", action: () => descendInto(inst.type) }] : []),
-    { label: "Rotate", hint: "R", action: () => rotateSelected(90) },
+    { label: "Rotate", hint: "R", action: () => rotateSelected() },
     { label: "Flip horizontal", hint: "F", action: () => flipSelected(false) },
     { label: "Flip vertical", hint: "⇧F", action: () => flipSelected(true) },
     { sep: true },
@@ -1712,7 +1727,7 @@ window.addEventListener("keydown", (ev) => {
     case "Delete": case "Backspace": ev.preventDefault(); deleteSelection(); break;
     case "r": case "R":
       if (mode.kind === "place") { mode.rot = (mode.rot + 90) % 360; }
-      else rotateSelected(90);
+      else rotateSelected();
       break;
     case "f": case "F":
       // horizontal flip; Shift+F flips vertically (= h-flip + 180 rotate)
@@ -1759,9 +1774,8 @@ function transformSelection(place, orient) {
   renderInspector();
 }
 
-function rotateSelected(deg) {
-  transformSelection((x, y) => (deg > 0 ? [-y, x] : [y, -x]),
-    (inst) => { inst.rot = ((inst.rot || 0) + deg + 360) % 360; });
+function rotateSelected() {
+  transformSelection((x, y) => [-y, x], (inst) => { inst.rot = ((inst.rot || 0) + 90) % 360; });
 }
 
 // Mirror as seen on screen: a flip composed with the reversed rotation; the
@@ -1808,13 +1822,11 @@ const AMI_UNITS = [[/_db$/, "dB"], [/(_fp\d|_bw|_hz)$/, "Hz"], [/_ui$/, "UI"],
 async function fillAmiForm(body, inst, cat) {
   const box = body.querySelector("#insp-ami");
   if (!box) return;
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
-    .replace(/"/g, "&quot;");
   const model = inst.settings?.model
     ?? cat.params.find((p) => p.name === "model")?.default;
   let d = _amiDescribed.get(model);
   if (!d) {
-    box.innerHTML = `<div class="insp-type">loading ${esc(model)} parameters&hellip;</div>`;
+    box.innerHTML = `<div class="insp-type">loading ${escapeHtml(model)} parameters&hellip;</div>`;
     try {
       d = await (await fetch(`/api/ami_params?model=${encodeURIComponent(model)}`)).json();
     } catch (e) {
@@ -1827,22 +1839,22 @@ async function fillAmiForm(body, inst, cat) {
     ?? cat.params.find((p) => p.name === "model")?.default;
   if (!body.contains(box) || nowModel !== model) return;
   if (!d.ok) {
-    box.innerHTML = `<div class="insp-type">${esc(d.error)}</div>`;
+    box.innerHTML = `<div class="insp-type">${escapeHtml(d.error)}</div>`;
     return;
   }
   const cur = Object.fromEntries(amiOverrides(inst.settings?.ami_params));
   const byKey = Object.fromEntries(d.params.map((p) => [p.key, p]));
   const unknown = Object.keys(cur).filter((k) => !byKey[k]);
-  let html = `<div class="insp-ami-head">${esc(model)} parameters</div>`;
+  let html = `<div class="insp-ami-head">${escapeHtml(model)} parameters</div>`;
   let group = null;
   for (const p of d.params) {
     if (p.group !== group) {
       group = p.group;
-      if (group) html += `<div class="insp-ami-group">${esc(group)}</div>`;
+      if (group) html += `<div class="insp-ami-group">${escapeHtml(group)}</div>`;
     }
     const set = cur[p.key] !== undefined;
     const v = set ? cur[p.key] : p.default;
-    const tip = esc(p.description + (p.min !== null && p.max !== null
+    const tip = escapeHtml(p.description + (p.min !== null && p.max !== null
       ? ` [${fmtNum(p.min)} .. ${fmtNum(p.max)}]` : "")
       + ` (default ${p.default})`);
     const unit = (AMI_UNITS.find(([re]) => re.test(p.key)) || [0, ""])[1];
@@ -1852,21 +1864,21 @@ async function fillAmiForm(body, inst, cat) {
       const opts = choices.map((c, i) => {
         const lab = p.tips && p.tips[i] ? `${c} \u2014 ${p.tips[i]}` : String(c);
         const sel = String(c).toLowerCase() === String(v).toLowerCase();
-        return `<option value="${esc(c)}" ${sel ? "selected" : ""}>${esc(lab)}</option>`;
+        return `<option value="${escapeHtml(c)}" ${sel ? "selected" : ""}>${escapeHtml(lab)}</option>`;
       }).join("");
-      field = `<select data-ami="${esc(p.key)}">${opts}</select>`;
+      field = `<select data-ami="${escapeHtml(p.key)}">${opts}</select>`;
     } else {
       const num = p.type !== "String";
       // a Value-format parameter is fixed by the model: shown, not edited
-      field = `<input data-ami="${esc(p.key)}" ${p.format === "Value" ? "disabled" : ""}
-        value="${esc(num && isFinite(+v) ? fmtNum(+v) : v)}">`;
+      field = `<input data-ami="${escapeHtml(p.key)}" ${p.format === "Value" ? "disabled" : ""}
+        value="${escapeHtml(num && isFinite(+v) ? fmtNum(+v) : v)}">`;
     }
     html += `<div class="insp-row${set ? " ami-set" : ""}" title="${tip}">
-      <label>${esc(p.key)}</label>${field}<span class="unit">${unit}</span></div>`;
+      <label>${escapeHtml(p.key)}</label>${field}<span class="unit">${unit}</span></div>`;
   }
   if (unknown.length) {
     html += `<div class="insp-type" style="color:var(--err)">not
-      ${esc(model)} parameters: ${esc(unknown.join(", "))}</div>`;
+      ${escapeHtml(model)} parameters: ${escapeHtml(unknown.join(", "))}</div>`;
   }
   box.innerHTML = html;
 
@@ -2015,7 +2027,7 @@ $("inspector-body").addEventListener("click", (ev) => {
   }
   const act = ev.target.closest("[data-do]")?.dataset.do;
   if (act === "back") { rightHome = "inspect"; selection = null; renderInspector(); render(); }
-  if (act === "rot") rotateSelected(90);
+  if (act === "rot") rotateSelected();
   if (act === "fh") flipSelected(false);
   if (act === "fv") flipSelected(true);
   if (act === "dup") duplicateSelection();
@@ -2253,8 +2265,13 @@ try {
   if (Array.isArray(v)) openCats = new Set(v);
 } catch {}
 
+// what the parts list depends on besides the catalog: this document's subcircuits
+const paletteKey = () => JSON.stringify([tabs[activeTab]?.crumb,
+  Object.entries(state.subcircuits || {}).map(([n, d]) => [n, d.label, subcircuitPorts(d)])]);
+let shownPalette = "";
 function buildPalette() {
   syncSubcircuitSymbols();
+  shownPalette = paletteKey();
   const holder = $("palette-items");
   $("btn-newsub").querySelector("span").textContent =
     editingSubDef() ? "Back to the top schematic" : "New subcircuit";
@@ -2883,6 +2900,7 @@ function stopSim() {
 // runKind ("all" | "from" | "only") picks how much of a flow to run; a click
 // event or no argument runs the whole flow (or the single analysis)
 async function runSim(runKind) {
+  if (runAbort) return;
   const btn = $("btn-run"), stopBtn = $("btn-stop"), status = $("run-status");
   const flowOn = !!tabs[activeTab]?.flowOn;
   let analysis;
@@ -3076,6 +3094,8 @@ function clearResults() {
   plotCells = [];
   $("tab-plots").innerHTML = "";
   $("tab-op").innerHTML = "";
+  linkPlots.forEach((p) => p.destroy());
+  linkPlots = [];
   $("link-report").innerHTML = "";
   $("log-pre").innerHTML = "";
   $("log-error").hidden = true;
@@ -3335,6 +3355,7 @@ function showResults(tab) {
 function hideResults() {
   $("results").classList.add("collapsed");
   document.body.classList.remove("results-max");
+  $("btn-results-max").classList.remove("on");
   syncPanes();
 }
 
@@ -3456,7 +3477,7 @@ async function measureEye() {
   const sw = $("eye-sweep");
   if (!$("eye-sweep-wrap").hidden && sw.value !== "__all__")
     fam = fam.filter((q) => (q.name || "").endsWith(` @ ${sw.value}`));
-  if (!fam.length) { out.innerHTML = `<span class="tq-err">no trace ${sel}</span>`; return; }
+  if (!fam.length) { out.innerHTML = `<span class="tq-err">no trace ${escapeHtml(sel)}</span>`; return; }
   const tr = fam[0], t = lastResult.x;
   const nlv = $("eye-mod").value === "auto" ? eyeDefaults().mod
     : parseInt($("eye-mod").value);
@@ -3554,7 +3575,7 @@ function renderEye() {
     swSel.addEventListener("change", renderEye);
   }
   const prev = sel.value;
-  sel.innerHTML = names.map((n) => `<option>${n}</option>`).join("");
+  sel.innerHTML = names.map((n) => `<option>${escapeHtml(n)}</option>`).join("");
   if (names.includes(prev)) sel.value = prev;
 
   const fam = visibleTraces(lastResult.traces)
@@ -3913,6 +3934,8 @@ function berStat(c) {
 // ---------------------------------------------------------------------------
 function renderLink() {
   const holder = $("link-report");
+  linkPlots.forEach((p) => p.destroy());
+  linkPlots = [];
   holder.innerHTML = "";
   const opt = lastResult?.optim;
   if (opt) {
@@ -3946,7 +3969,7 @@ function renderLink() {
         }
       });
       renderInspector();
-      toast("Applied the optimum to the schematic", { action: undo, label: "Undo" });
+      toastUndo("Applied the optimum to the schematic");
     });
     // fall through: also show link/pulse cards from the final run, if any
   }
@@ -4014,7 +4037,7 @@ ${rep.tdecq.family === "outer" ? "" : `<tr><th>OMA</th><td>Crossing point
         ],
         cursor: { drag: { x: true, y: false } },
       };
-      plots.push(new uPlot(opts, [tub.phase_ui, tub.log10_ber],
+      linkPlots.push(new uPlot(opts, [tub.phase_ui, tub.log10_ber],
                            holder.querySelector("#link-plot")));
     }
     return;
@@ -4057,7 +4080,7 @@ ${rep.tdecq.family === "outer" ? "" : `<tr><th>OMA</th><td>Crossing point
     ],
     cursor: { drag: { x: true, y: false } },
   };
-  plots.push(new uPlot(opts, [idx, pul.h, eqAligned],
+  linkPlots.push(new uPlot(opts, [idx, pul.h, eqAligned],
                        holder.querySelector("#link-plot")));
 }
 
@@ -4142,8 +4165,6 @@ function drawBerMap(canvas, map) {
   ctx.fillText("Statistical eye: BER 1e-6 solid, 1e-12 dashed", m, 14);
 }
 
-const escHtml = uiEsc;
-
 function renderAmi(holder, ami) {
   const fmtE = (x) => (x === null || x === undefined) ? "\u2014"
     : (x === 0 ? "0" : Number(x).toExponential(2));
@@ -4173,7 +4194,7 @@ function renderAmi(holder, ami) {
     const b = fin[k];
     const moved = a !== undefined && b !== undefined
       && Math.abs(b - a) > 1e-4 * Math.max(Math.abs(a), Math.abs(b), 1e-12);
-    return `<tr class="${moved ? "moved" : ""}"><td>${escHtml(k)}</td><td>${fmtV(a)}</td>
+    return `<tr class="${moved ? "moved" : ""}"><td>${escapeHtml(k)}</td><td>${fmtV(a)}</td>
       <td>${fmtV(b)}</td></tr>`;
   }).join("");
   const div = document.createElement("div");
@@ -4183,7 +4204,7 @@ function renderAmi(holder, ami) {
       ${statHtml("BER from Q fit", sciHtml(ami.td.qfit_ber))}</div>
     <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
     <table class="kv">
-      <tr><th>IBIS-AMI Rx</th><td><b>${escHtml(ami.model)}</b> (${ami.where}) on
+      <tr><th>IBIS-AMI Rx</th><td><b>${escapeHtml(ami.model)}</b> (${ami.where}) on
         ${ami.probe}, ${ami.modulation}, UI ${fmtSI(ami.ui)}s</td></tr>
       <tr><th>Counted BER</th><td>GetWave with its recovered clock,
         after ${ami.td.skip} ignored UI</td></tr>
@@ -4199,7 +4220,7 @@ function renderAmi(holder, ami) {
       <tr><th>linear fit</th><td>${(100 * ami.linear_residual).toFixed(1)} % residual
         <span class="link-hint">(how far the link is from the LTI channel
         Init assumes)</span></td></tr>
-      <tr><th>Init</th><td class="link-hint">${escHtml(ami.init_message)}</td></tr>
+      <tr><th>Init</th><td class="link-hint">${escapeHtml(ami.init_message)}</td></tr>
     </table>
     <table class="ami-adapt">
       <tr><th colspan="3">Rx adaptation <span class="link-hint">(Init's design
@@ -4233,7 +4254,7 @@ function renderAmi(holder, ami) {
   tubData.push(on(ami.td.bathtub.phase_ui, ami.td.bathtub.log10_ber));
   const tub = document.createElement("div");
   box.appendChild(tub);
-  plots.push(new uPlot({ width: 330, height: ph, scales: { x: { time: false },
+  linkPlots.push(new uPlot({ width: 330, height: ph, scales: { x: { time: false },
     y: { range: [-16, 0] } }, axes: amiAxes("sampling phase [UI]", "log10 BER"),
     series: tubSeries }, tubData, tub));
 
@@ -4250,7 +4271,7 @@ function renderAmi(holder, ami) {
       (GetWave; click legend entries to show / hide)</div>`;
     box.appendChild(ad);
     // ppm and gain live on other scales: listed, toggled on from the legend
-    plots.push(new uPlot({ width: 420, height: ph, scales: { x: { time: false } },
+    linkPlots.push(new uPlot({ width: 420, height: ph, scales: { x: { time: false } },
       axes: amiAxes("time [UI]", "adaptation"),
       series: [{ label: "UI" }, ...keys.map((k, i) => ({
         label: k, stroke: traceInk(AMI_COLORS[i % AMI_COLORS.length]), width: 1.2,
@@ -4368,10 +4389,10 @@ function clearSchematic() {
   selection = null;
   commit(() => { state = { instances: {}, wires: [], probes: [], notes: [],
     globals: { baud: DEFAULT_BAUD } }; resolveSheet(); });
-  const t = tabs[activeTab];
-  if (t) { t.title = ""; renderTabStrip(); }
+  const t = tabs[activeTab], title = t.title;
+  t.title = ""; renderTabStrip();
   renderInspector();
-  toast("Cleared the schematic", { action: undo, label: "Undo" });
+  toastUndo("Cleared the schematic", () => { t.title = title; renderTabStrip(); renderInspector(); autosave(); });
 }
 
 $("btn-undo").addEventListener("click", undo);
@@ -4584,34 +4605,47 @@ function migrateInstances(insts) {
   return insts;
 }
 
+// Names from a file end up in markup all over the page; no legitimate one holds
+// these characters, so they are dropped once, here, on the way in.
+const cleanName = (s) => String(s ?? "").replace(/[<>&"'`]/g, "_");
+
 function normalizeSchematic(s) {
-  const wires = (w) => (w || []).map((e) =>
-    Array.isArray(e) ? { from: e[0], to: e[1] } : e);
+  const wires = (w) => (w || []).map((e) => {
+    const [from, to] = Array.isArray(e) ? e : [e.from, e.to];
+    return { from: cleanName(from), to: cleanName(to) };
+  });
+  const probes = (ps) => (ps || []).map((p) => ({ ...p, name: cleanName(p.name), at: cleanName(p.at) }));
+  const instances = (insts) => migrateInstances(Object.fromEntries(Object.entries(insts || {}).map(([id, i]) => {
+    const inst = { ...i, type: cleanName(i.type) };
+    if (inst.type === "port" && inst.settings?.name)
+      inst.settings = { ...inst.settings, name: cleanName(inst.settings.name) };
+    return [cleanName(id), inst];
+  })));
   // subcircuit definitions ride inside the document so save/load, undo and the
   // notebook mirror round-trip them with everything else
   const subs = {};
   for (const [name, d] of Object.entries((s && s.subcircuits) || {})) {
     const ds = d.schematic || {};
-    subs[name] = {
-      name: d.name || name,
+    subs[cleanName(name)] = {
+      name: cleanName(d.name || name),
       label: d.label || name,
       params: (d.params || []).map((p) => ({
-        name: p.name, default: p.default,
-        bind: (p.bind || []).map((b) => ({ instance: b.instance, param: b.param })),
+        name: cleanName(p.name), default: p.default,
+        bind: (p.bind || []).map((b) => ({ instance: cleanName(b.instance), param: cleanName(b.param) })),
       })),
       schematic: {
-        instances: migrateInstances(ds.instances || {}),
+        instances: instances(ds.instances),
         wires: wires(ds.wires),
-        probes: ds.probes || [],
+        probes: probes(ds.probes),
         notes: ds.notes || [],
         globals: ds.globals || {},
       },
     };
   }
   return {
-    instances: migrateInstances((s && s.instances) || {}),
+    instances: instances(s && s.instances),
     wires: wires(s && s.wires),
-    probes: (s && s.probes) || [],
+    probes: probes(s && s.probes),
     notes: (s && s.notes) || [],
     subcircuits: subs,
     globals: (s && s.globals) || {},

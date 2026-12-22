@@ -2855,6 +2855,14 @@ def _waveguide_transit(n_st: int):
     return WaveguideTransit
 
 
+def _alternating(n: int):
+    """The (n, n) matrix of s_k = u_k - s_{k-1}: s = matrix @ u."""
+    import numpy as np
+
+    k = np.arange(n)
+    return np.tril((-1.0) ** np.subtract.outer(k, k))
+
+
 def _pn_phase_shifter_tw(n_sec: int = 10, n_stage: int = 0):
     """Traveling-wave depletion PN phase shifter, distributed over n_sec
     sections.
@@ -2880,6 +2888,7 @@ def _pn_phase_shifter_tw(n_sec: int = 10, n_stage: int = 0):
     p2 meets the sections in reverse order.
     """
     import jax.numpy as jnp
+    import numpy as np
     from circulax.components.base_component import Signals, States, component
     from circulax.s_transforms import s_to_y
 
@@ -2916,64 +2925,79 @@ def _pn_phase_shifter_tw(n_sec: int = 10, n_stage: int = 0):
         g_ref = jnp.sqrt(1.0 + jnp.maximum(vref, 1e-3) / vbi) - 1.0
         dn_ref = center_wavelength_nm * 1e-7 * vref / (2.0 * vpil_vcm)
 
-        vr_node = jnp.real(signals.ref)
-        nodes = ([jnp.real(signals.e_in)]
-                 + [jnp.real(getattr(s, f"v{k}")) for k in range(n)]
-                 + [jnp.real(signals.e_out)])
+        # whole-ladder arrays, not a loop over sections: one vector operation
+        # per line compiles and runs an order of magnitude faster than n
+        # scalar ones, and this model is evaluated every Newton iteration
+        def column(prefix, count, first=0):
+            return jnp.stack([getattr(s, f"{prefix}{k}")
+                              for k in range(first, first + count)])
+
         f: dict = {}
         q: dict = {}
-        for b in range(n + 1):                 # series R-L branches
-            half = 0.5 if b in (0, n) else 1.0
-            ib = jnp.real(getattr(s, f"i{b}"))
-            f[f"i{b}"] = half * r_sec * ib - (nodes[b] - nodes[b + 1])
-            q[f"i{b}"] = half * l_sec * ib
-        f["e_in"] = jnp.real(getattr(s, "i0"))
-        f["e_out"] = -jnp.real(getattr(s, f"i{n}"))
-        f_ref, q_ref = 0.0, 0.0
-        mods = []
-        for k in range(n):                     # shunt line C + junction
-            v, u = nodes[k + 1], jnp.real(getattr(s, f"u{k}"))
-            vr = polarity * (u - vr_node)      # junction reverse bias
-            x = 1.0 + vr / vbi
-            xm = 0.1
-            sq = jnp.where(x > xm, jnp.sqrt(jnp.maximum(x, xm)),
-                           jnp.sqrt(xm) + (x - xm) / (2.0 * jnp.sqrt(xm)))
-            g = sq - 1.0
-            gn = g / g_ref
-            ij = (v - u) / rs
-            ileak = vr / (rleak * n)
-            qj = 2.0 * cj0 * vbi * g
-            f[f"v{k}"] = (jnp.real(getattr(s, f"i{k + 1}"))
-                          - jnp.real(getattr(s, f"i{k}")) + ij)
-            q[f"v{k}"] = c_sec * (v - vr_node)
-            f[f"u{k}"] = -ij + polarity * ileak
-            q[f"u{k}"] = polarity * qj
-            f_ref = f_ref - polarity * ileak
-            q_ref = q_ref - polarity * qj - c_sec * (v - vr_node)
-            # this section's field change: log-amplitude and phase vs 0 V
-            dloss = (jnp.maximum(loss_dB_cm - dloss_dB_cm * gn, 0.0)
-                     - loss_dB_cm) * dz * 100.0
-            dphi = 2.0 * jnp.pi * dn_ref * gn * dz / (wavelength_nm * 1e-9)
-            mods.append(-dloss * jnp.log(10.0) / 20.0 - 1j * dphi)
-        f["ref"], q["ref"] = f_ref, q_ref
+        vr_node = jnp.real(signals.ref)
+        v, u = jnp.real(column("v", n)), jnp.real(column("u", n))
+        ib = jnp.real(column("i", n + 1))      # series R-L branches
+        half = np.ones(n + 1)
+        half[[0, n]] = 0.5
+        nodes = jnp.concatenate([jnp.real(signals.e_in)[None], v,
+                                 jnp.real(signals.e_out)[None]])
+        f_i = half * r_sec * ib - (nodes[:-1] - nodes[1:])
+        q_i = half * l_sec * ib
+        f["e_in"], f["e_out"] = ib[0], -ib[n]
+
+        vr = polarity * (u - vr_node)          # junction reverse bias
+        x = 1.0 + vr / vbi
+        xm = 0.1
+        sq = jnp.where(x > xm, jnp.sqrt(jnp.maximum(x, xm)),
+                       jnp.sqrt(xm) + (x - xm) / (2.0 * jnp.sqrt(xm)))
+        g = sq - 1.0
+        gn = g / g_ref
+        ij = (v - u) / rs                      # shunt line C + junction
+        ileak = polarity * vr / (rleak * n)
+        qj = polarity * 2.0 * cj0 * vbi * g
+        q_line = c_sec * (v - vr_node)
+        f_v, q_v = ib[1:] - ib[:-1] + ij, q_line
+        f_u, q_u = ileak - ij, qj
+        f["ref"], q["ref"] = -jnp.sum(ileak), -jnp.sum(qj + q_line)
+        for prefix, fs, qs in (("i", f_i, q_i), ("v", f_v, q_v), ("u", f_u, q_u)):
+            for k in range(fs.shape[0]):
+                f[f"{prefix}{k}"], q[f"{prefix}{k}"] = fs[k], qs[k]
+        # each section's field change: log-amplitude and phase vs 0 V
+        dloss = (jnp.maximum(loss_dB_cm - dloss_dB_cm * gn, 0.0)
+                 - loss_dB_cm) * dz * 100.0
+        dphi = 2.0 * jnp.pi * dn_ref * gn * dz / (wavelength_nm * 1e-9)
+        mods = -dloss * jnp.log(10.0) / 20.0 - 1j * dphi
+
         n0 = neff + (neff - n_group) / center_wavelength_nm * (
             wavelength_nm - center_wavelength_nm)
         phi0 = 2.0 * jnp.pi * n0 * length_um / wavelength_nm * 1000.0
         Ts = (10.0 ** (-loss_dB_cm * length_um / 1e4 / 20.0)
               * jnp.exp(-1j * phi0))
         if m:
-            # the field crosses section k (m stages), then takes its change
-            gains = [jnp.exp(mk) for mk in mods]
+            # The field crosses section k (m Pade stages, each 2 x - in),
+            # then takes its change: z_{k+1} = e^{m_k} (sgn z_k + c_k), with
+            # c_k the sum over the section's stages. With E_k the product of
+            # the factors up to section k, z_k = E_k w_k and w is a plain
+            # running sum.
+            sgn = (-1.0) ** m
+            inside = 2.0 * _alternating(m)                    # stage <- states
+            before = np.tril(np.ones((n + 1, n)), -1)         # section < k
 
             def chain(prefix, order):
+                names = [f"{prefix}{k}_{j}" for k in order for j in range(m)]
+                x = jnp.stack([getattr(s, k) for k in names]).reshape(n, m) + 0j
+                change = before @ mods[np.array(order)]
+                sums = x @ np.vstack([np.zeros(m), inside]).T
+
                 def run(z):
-                    for k in order:
-                        for j in range(m):
-                            z = _transit_stage(
-                                f, q, getattr(s, f"{prefix}{k}_{j}"),
-                                f"{prefix}{k}_{j}", z, tau / m)
-                        z = z * gains[k]
-                    return z
+                    turn = sgn ** np.arange(n + 1)
+                    w = z + before @ (sgn * turn[:-1] * jnp.exp(-change[:-1])
+                                      * sums[:, m])
+                    zk = turn * jnp.exp(change) * w
+                    z_in = zk[:-1, None] * (-1.0) ** np.arange(m) + sums[:, :m]
+                    f.update(zip(names, (x - z_in).reshape(-1)))
+                    q.update(zip(names, 0.5 * tau / m * x.reshape(-1)))
+                    return zk[n]
                 return run
 
             _transit_ports(f, s, signals, Ts, chain("f", range(n)),
@@ -2981,14 +3005,14 @@ def _pn_phase_shifter_tw(n_sec: int = 10, n_stage: int = 0):
             return f, q
         # accumulate along the guide: a_k = D[a_{k-1}] + m_k, D = one
         # section's transit as a Pade(1,1) all-pass, 2 x - in with
-        # (tau/2) x' + x = in
-        acc = mods[0]
-        for k in range(1, n):
-            xk = getattr(s, f"x{k}")
-            f[f"x{k}"] = xk - acc
-            q[f"x{k}"] = 0.5 * tau * xk
-            acc = (2.0 * xk - acc) + mods[k]
-        T = Ts * jnp.exp(acc)
+        # (tau/2) x' + x = in. So a_k = 2 x_k - a_{k-1} + m_k, an alternating
+        # sum.
+        xs = (column("x", n - 1, 1) if n > 1 else jnp.zeros(0)) + 0j
+        acc = _alternating(n) @ (mods + 2.0 * jnp.concatenate([jnp.zeros(1), xs]))
+        names = [f"x{k}" for k in range(1, n)]
+        f.update(zip(names, xs - acc[:-1]))
+        q.update(zip(names, 0.5 * tau * xs))
+        T = Ts * jnp.exp(acc[n - 1])
         S = jnp.array([[0.0, T], [T, 0.0]], dtype=jnp.complex128)
         iv = s_to_y(S) @ jnp.array([signals.p1, signals.p2],
                                    dtype=jnp.complex128)

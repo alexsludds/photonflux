@@ -30,6 +30,9 @@ dev = ["pytest"]
 eye = ["stateye @ git+https://github.com/DerekK44/stateye@db947b27f76b0f6a8bcf09dbee73a541ac530331"]
 # Bayesian optimization for the webapp flow Optimize step (webapp/bayesopt.py)
 bo = ["botorch>=0.14"]
+# A C compiler for the fixed-step transient's generated loop
+# (photonflux/native.py), on machines without cc, clang or gcc.
+native = ["ziglang"]
 
 [project.scripts]
 photonflux = "photonflux.cli:main"

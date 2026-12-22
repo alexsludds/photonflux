@@ -75,7 +75,12 @@ container image does this, so production runs exactly one process.
   pattern-driven circuits. BDF2 runs on `photonflux/fixedstep.py`, which
   eliminates the linear part of the circuit once and iterates only on the
   nonlinear unknowns; it falls back to circulax's solver where that does not
-  apply, and `"newton": "full"` in the analysis forces circulax's), DC operating point, a vectorized DC sweep of any
+  apply, and `"newton": "full"` in the analysis forces circulax's. With a C
+  compiler on the machine (`cc`, `clang`, `gcc`, or `pip install
+  photonflux[native]`) the iteration runs as C generated from the device models,
+  2–6x faster than the JAX version; SKY130 transistors always use JAX.
+  `PHOTONFLUX_CC` names the compiler, and `PHOTONFLUX_CC=0` turns the C off),
+  DC operating point, a vectorized DC sweep of any
   instance parameter (with an optional stepped second parameter for curve
   families, SPICE `.step` style; instance `* (all)` sweeps the parameter in
   lockstep on *every* instance that has it — pick `wavelength_nm` to trace

@@ -36,18 +36,22 @@ state, between two calls of the block.
 Source waveforms are tabulated a block of steps at a time, vectorised. The
 compiled unit is one block, called from Python, so run length, step size and
 save count are plain numbers: changing them compiles nothing, and progress and
-Stop are handled between blocks.
+Stop are handled between blocks. The block exists twice: as generated C
+(:mod:`photonflux.native`, several times faster) where a compiler is available
+and the devices allow it, and in JAX (``_Program._block``) everywhere else.
 """
 from __future__ import annotations
 
 import functools
 import math
 import threading
+import warnings
 from collections import OrderedDict
 from typing import Any, Callable
 
 import numpy as np
 
+from . import native
 from .dependence import dependence
 from .repack import evaluate
 from .solvers import enable_compile_cache
@@ -60,6 +64,7 @@ TIGHT = 1e-3           # convergence, in units of circulax's scaled norm
 CHORD_MAX = 12
 MEMORY = 16            # Broyden corrections held before they are folded in
 ATOL = RTOL = 1e-5     # circulax's transient Newton tolerances
+MAX_REBUILDS = 50      # in one block of C, which leaves them to Python
 SPILL = 1e-2           # allowed error of the other unknowns, same units
 MAX_GAIN = 1e3         # their error per error of z before re-eliminating
 
@@ -262,6 +267,33 @@ class _Program:
         self.devices = bind(self._devices)
         self.slopes = bind(self._slopes)
         self.block = bind(self._block, **_loop_options())
+        self.kernels: dict[tuple, native.Kernel | None] = {}
+
+    def kernel(self, groups: dict, nx: int, nz: int) -> native.Kernel | None:
+        """The block in C, or None where only the JAX one will do."""
+        from circulax.solvers.linear import DAMPING_EPS, DAMPING_FACTOR
+
+        ns = sum(len(self.split[k].timed) * len(groups[k].var_indices)
+                 for k in self.timed)
+        # (the C has the number of devices written into it)
+        key = nx, nz, ns, *(len(groups[k].var_indices) for k in self.other)
+        with _LOCK:
+            if key not in self.kernels:
+                try:
+                    self.kernels[key] = native.Kernel(
+                        self.other, self.split, groups,
+                        {"nx": nx, "nz": nz, "ns": ns, "memory": MEMORY},
+                        {"tight": TIGHT, "spill": SPILL, "max_gain": MAX_GAIN,
+                         "max_rate": MAX_RATE, "chord_max": CHORD_MAX,
+                         "atol": ATOL, "rtol": RTOL, "damping": DAMPING_FACTOR,
+                         "damping_eps": DAMPING_EPS})
+                except native.Unavailable:
+                    self.kernels[key] = None
+                except Exception as e:     # a model the translation trips over
+                    warnings.warn(f"no C version of this circuit: {e!r}",
+                                  stacklevel=2)
+                    self.kernels[key] = None
+            return self.kernels[key]
 
     def _table(self, groups, times):
         """Offsets of the time-varying linear equations: (steps, entries)."""
@@ -478,7 +510,7 @@ class _Program:
 
 
 _PROGRAMS: OrderedDict[Any, _Program] = OrderedDict()
-_PROGRAMS_LOCK = threading.Lock()     # noise seeds run in parallel threads
+_LOCK = threading.Lock()     # noise seeds run in parallel threads
 _MAX_PROGRAMS = 12
 
 
@@ -489,7 +521,7 @@ def _program(groups: dict, cplx: bool) -> _Program:
     _, static = eqx.partition(groups, eqx.is_array)
     leaves, tree = jax.tree.flatten(static)
     key = (cplx, tree, tuple(leaves))
-    with _PROGRAMS_LOCK:
+    with _LOCK:
         prog = _PROGRAMS.pop(key, None) or _Program(groups, cplx)
         _PROGRAMS[key] = prog
         while len(_PROGRAMS) > _MAX_PROGRAMS:
@@ -578,10 +610,10 @@ class _System:
         """The block's constant arrays for steps of h with the devices
         linearised at z, and the part of its carry that goes with them."""
         n, nx, nz = len(self.G), len(self.x_ix), len(self.z_ix)
-        K = np.zeros((n, nz))
+        K, slopes = np.zeros((n, nz)), np.zeros((0, nz))
         if nz:
-            np.add.at(K, self.eq, np.asarray(
-                self.prog.slopes(self.dyn, z, t, h, self.ix)))
+            slopes = np.asarray(self.prog.slopes(self.dyn, z, t, h, self.ix))
+            np.add.at(K, self.eq, slopes)
         M = self.G + 1.5 / h * self.C
         M[:, self.z_ix] += K
         # unknowns nothing refers to (the imaginary part of an electrical
@@ -600,12 +632,166 @@ class _System:
         ix = self.ix | {
             "nx": np.zeros(nx), "from_x": rows[:, self.x_ix] / h,
             "from_src": -rows[:, self.eq_src], "constant": -rows @ self.b,
-            "port": port, "rest": np.delete(from_n, np.s_[nx:nx + nz], axis=0),
+            "M": M, "h": h, "slopes": slopes, "port": port,
+            "rest": np.delete(from_n, np.s_[nx:nx + nz], axis=0),
             # what circulax's tolerance on the unknowns means for these rows
             "rest_tol": ATOL * np.concatenate(
                 [np.abs(C_x).sum(axis=1), np.ones(len(self.save))])}
         blank = np.zeros((MEMORY + 1, nz))
         return ix, (np.eye(nz), (blank, blank, 0), 0.0)
+
+
+class _JaxBlock:
+    """Takes blocks of steps with ``_Program._block``."""
+
+    def __init__(self, system: _System, newton_max: int) -> None:
+        self.system, self.newton_max = system, newton_max
+
+    def eliminated(self, ix: dict, matrix: tuple) -> None:
+        import jax
+        import jax.numpy as jnp
+
+        # (without what only the C version uses)
+        ix = {k: v for k, v in ix.items() if k not in ("M", "h", "slopes")}
+        self.ix, self.matrix = jax.tree.map(jnp.asarray, (ix, matrix))
+
+    def __call__(self, state: tuple, times: np.ndarray, h: float,
+                 count: int) -> tuple:
+        """(steps taken, state, status, saved unknowns, counters, z)"""
+        prog, dyn = self.system.prog, self.system.dyn
+        taken, (state, *matrix), status, out, counts, z = prog.block(
+            dyn, (state, *self.matrix), times, h, prog.table(dyn, times), count,
+            self.newton_max, self.ix)
+        self.matrix = tuple(matrix)
+        return (int(taken), state, int(status), np.asarray(out),
+                np.asarray(counts), np.asarray(z))
+
+
+class _NativeBlock:
+    """Takes blocks of steps in C; the odd full Newton solve stays here."""
+
+    def __init__(self, system: _System, newton_max: int, kernel: native.Kernel,
+                 groups: dict) -> None:
+        self.system, self.newton_max, self.kernel = system, newton_max, kernel
+        self.constants = kernel.constants(groups)
+        self.where = np.concatenate(
+            [system.ix["where"][k].reshape(-1) for k in system.prog.other]
+        ).astype(np.int64)
+
+    def eliminated(self, ix: dict, matrix: tuple) -> None:
+        self.ix, nz = ix, len(ix["port"])
+        self.unknowns, sparse = self._sparse(ix)
+        self.packed = [native.pack(ix["from_x"]), native.pack(ix["from_src"]),
+                       np.ascontiguousarray(ix["constant"]),
+                       native.pack(ix["port"][:, :-nz]),
+                       native.pack(ix["rest"][:, :-nz]), ix["rest_tol"],
+                       self._by_device(ix["slopes"]), *sparse, self.where,
+                       self.constants]
+        self._restart(matrix[0], 0.0)
+
+    def _sparse(self, ix: dict) -> tuple[int, list]:
+        """The first half of a step by sparse factors, or zero and fillers."""
+        system = self.system
+        n, nx, h = len(system.G), len(system.x_ix), ix["h"]
+        into = np.zeros((n, nx + len(system.eq_src)))
+        into[system.x_ix, np.arange(nx)] = 1.0 / h
+        into[system.eq_src, np.arange(nx, into.shape[1])] = -1.0
+        eye = np.eye(n)
+        out = np.concatenate([system.C[system.x_ix], eye[system.z_ix],
+                              eye[system.save]])
+        # try it on charges of the size the circuit has at unit unknowns
+        inputs = np.concatenate([np.abs(system.C[system.x_ix]).sum(axis=1),
+                                 np.ones(len(system.eq_src))])
+        expected = (ix["from_x"] @ inputs[:nx] + ix["from_src"] @ inputs[nx:]
+                    + ix["constant"])
+        found = native.sparse_solver(ix["M"], into, -system.b, out,
+                                     (inputs, expected))
+        return found or (0, [np.zeros(1)] * 13)
+
+    def _by_device(self, slopes: np.ndarray) -> np.ndarray:
+        """The (equations, z) slopes as each device's own, input by input."""
+        parts, first = [], 0
+        for k in self.system.prog.other:
+            where = self.system.ix["where"][k]
+            rows = len(self.system.prog.split[k].rows)
+            for w in where:
+                own = slopes[first:first + rows, w].T
+                # an unknown that is two of a device's inputs counts once
+                again = np.ones(len(w), bool)
+                again[np.unique(w, return_index=True)[1]] = False
+                own[again] = 0.0
+                parts.append(own.reshape(-1))
+                first += rows
+        return np.concatenate(parts)
+
+    def _restart(self, B: np.ndarray, gain: float) -> None:
+        nz = len(B)
+        self.matrix = [native.pack(B), np.zeros((MEMORY + 1, nz)),
+                       np.zeros((MEMORY + 1, nz)), np.zeros(1, np.int64),
+                       np.array([gain])]
+
+    def __call__(self, state: tuple, times: np.ndarray, h: float,
+                 count: int) -> tuple:
+        prog, dyn, rest_tol = self.system.prog, self.system.dyn, self.ix["rest_tol"]
+        nx = len(self.system.x_ix)
+        src = np.ascontiguousarray(np.asarray(prog.table(dyn, times)), float)
+        # the C code updates the state in place
+        state = tuple(np.array(a, dtype=float) for a in state)
+        out = np.zeros((len(times), len(rest_tol) - nx))
+        at, its = np.zeros(1, np.int64), np.zeros(1, np.int64)
+        z_try, rebuilds, status = np.zeros(len(self.system.z_ix)), 0, RUNNING
+        while not self.kernel.run(
+                [*state, *self.matrix, *self.packed, times, src], h, count,
+                len(rest_tol), self.unknowns, out, at, its, z_try):
+            i, rebuilds = int(at[0]), rebuilds + 1
+            status, z_try = self._newton(state, z_try, times[i], h, src[i], out[i])
+            if status != RUNNING:
+                break
+            at[0] += 1
+            if rebuilds > MAX_REBUILDS:       # hand the block back early
+                break
+        return (int(at[0]), state, status, out, np.array([its[0], rebuilds]),
+                z_try)
+
+    def _newton(self, state: tuple, start: np.ndarray, t: float, h: float,
+                src: np.ndarray, row: np.ndarray) -> tuple[int, np.ndarray]:
+        """One step by full Newton: (status, z). See ``_Program._block``."""
+        from circulax.solvers.linear import DAMPING_EPS, DAMPING_FACTOR
+
+        prog, dyn, ix = self.system.prog, self.system.dyn, self.ix
+        where, port, rest = self.system.ix, ix["port"], ix["rest"]
+        x, x1, z, z1, q, q1 = state
+        nx, nz = len(x), len(z)
+        lin = ix["from_x"] @ (2.0 * x - 0.5 * x1) + ix["from_src"] @ src \
+            + ix["constant"]
+        zn = start if np.isfinite(start).all() else 2.0 * z - z1
+        for _ in range(self.newton_max):
+            f, qn = (np.asarray(a) for a in prog.devices(dyn, zn, t, where))
+            n = np.concatenate([f + (1.5 * qn + 0.5 * q1 - 2.0 * q) / h, zn])
+            S = np.asarray(prog.slopes(dyn, zn, t, h, where))
+            J = port[:, -nz:] + port[:, :-nz] @ S
+            try:
+                d = np.linalg.solve(J, lin[nx:nx + nz] - port @ n)
+            except np.linalg.LinAlgError:
+                return FAILED, zn
+            new = zn + d * min(1.0, DAMPING_FACTOR / (np.abs(d).max() + DAMPING_EPS))
+            tol = ATOL + RTOL * np.abs(new)
+            err, zn = np.max(np.abs(new - zn) / tol), new
+            if err < TIGHT or not np.isfinite(err):
+                break
+        if not err < 1.0:
+            return FAILED, zn
+        gain = np.max(np.abs(rest[:, -nz:] + rest[:, :-nz] @ S) @ tol
+                      / ix["rest_tol"])
+        if gain > MAX_GAIN:
+            return STALE, zn
+        r = rest @ n
+        x1[:], x[:] = x, lin[:nx] - r[:nx]
+        z1[:], z[:] = z, zn
+        q1[:], q[:] = q, qn
+        row[:] = lin[nx + nz:] - r[nx:]
+        self._restart(np.linalg.inv(J), gain)
+        return RUNNING, zn
 
 
 class FixedStepResult:
@@ -665,13 +851,13 @@ def transient(circuit: Any, *, t1: float, dt: float, y0: Any, ts: Any,
     system = _System(prog, groups, dyn, circuit, save)
     state = system.at_rest(y0)
 
-    def eliminate(z, t, h):
-        return jax.tree.map(jnp.asarray, system.eliminate(np.asarray(z), t, h))
+    kernel = prog.kernel(groups, len(system.x_ix), len(system.z_ix))
+    block = (_JaxBlock(system, newton_max_steps) if kernel is None else
+             _NativeBlock(system, newton_max_steps, kernel, groups))
 
     # The first step is a backward Euler one, (q - q0) / h: what the BDF2
     # formula gives, started at rest, for a step 1.5 times as long.
-    ix, matrix = eliminate(state[2], 0.0, 1.5 * h)
-    carry = (jax.tree.map(jnp.asarray, state), *matrix)
+    block.eliminated(*system.eliminate(state[2], 0.0, 1.5 * h))
 
     # each saved time lies in step ``k`` (1-based), a fraction ``w`` along it
     ts = np.asarray(ts, float)
@@ -681,16 +867,20 @@ def transient(circuit: Any, *, t1: float, dt: float, y0: Any, ts: Any,
     values = np.empty((len(ts), len(save)))
 
     last = y0[save][None]
+    native_run = kernel is not None
     counts, ok, done, renewed = np.zeros(2, int), True, 0, 0
     while done < n_steps and ok:
         count = min(BLOCK, n_steps - done) if done else 1
         times = np.minimum(np.arange(done + 1, done + BLOCK + 1), n_steps) * h
         step = h if done else 1.5 * h
-        taken, carry, status, out, c, z = prog.block(
-            dyn, carry, times, step, prog.table(dyn, times), count,
-            newton_max_steps, ix)
-        taken, status, counts = int(taken), int(status), counts + np.asarray(c)
-        rows = np.concatenate([last, np.asarray(out)[:taken]])
+        taken, state, status, out, c, z = block(state, times, step, count)
+        counts = counts + c
+        if c[1] > MAX_REBUILDS and isinstance(block, _NativeBlock):
+            # a full Newton solve every few steps: compiled whole, it is faster
+            block, native_run = _JaxBlock(system, newton_max_steps), False
+            at = z if status == STALE else np.asarray(state[2])
+            block.eliminated(*system.eliminate(at, (done + taken + 1) * h, h))
+        rows = np.concatenate([last, out[:taken]])
         a, b = np.searchsorted(k, [done + 1, done + taken + 1])
         j = k[a:b] - done
         values[a:b] = rows[j - 1] + w[a:b] * (rows[j] - rows[j - 1])
@@ -702,14 +892,15 @@ def transient(circuit: Any, *, t1: float, dt: float, y0: Any, ts: Any,
             # every other step: circulax's solver is the better one
             ok = renewed <= 20 + 0.02 * n_steps
         if ok and (status == STALE or first):
-            at = z if status == STALE else carry[0][2]
-            ix, matrix = eliminate(at, (done + 1) * h, h if done else step)
-            carry = (carry[0], *matrix)
+            at = z if status == STALE else np.asarray(state[2])
+            block.eliminated(*system.eliminate(at, (done + 1) * h,
+                                               h if done else step))
         if on_time is not None:
             on_time(t1 if done == n_steps else done * h)
     ok = ok and bool(np.all(np.isfinite(last)))
     return FixedStepResult(ts, values, columns, ok, {
         "num_steps": done, "num_iterations": int(counts[0]),
-        "num_rebuilds": int(counts[1]), "num_eliminations": renewed, "num_unknowns": len(y0),
+        "num_rebuilds": int(counts[1]), "num_eliminations": renewed,
+        "native": native_run, "num_unknowns": len(y0),
         "num_states": len(system.x_ix), "num_ports": len(system.z_ix),
         "num_nonlinear": len(system.eq)})

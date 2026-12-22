@@ -14,7 +14,7 @@ sys.path[:0] = [str(ROOT / "webapp"), str(ROOT)]
 
 import simulate  # noqa: E402
 
-from photonflux import fixedstep  # noqa: E402
+from photonflux import fixedstep, native  # noqa: E402
 from photonflux.dependence import dependence  # noqa: E402
 from photonflux.repack import evaluate  # noqa: E402
 
@@ -136,3 +136,124 @@ def test_an_exception_from_on_time_stops_the_run():
 
     with pytest.raises(RuntimeError, match="stop"):
         fixedstep.transient(c, t1=1e-9, dt=1e-12, y0=y0, ts=[0.0], on_time=stop)
+
+
+# --- the generated C loop (photonflux.native) ------------------------------
+
+needs_cc = pytest.mark.skipif(native.compiler() is None, reason="no C compiler")
+
+
+def _expressions(v, k):
+    """One of everything the models use, on real and complex values."""
+    z = jax.lax.complex(v[0], v[1])
+    w = (z * (k + 1j) + jnp.exp(1j * v[2])) / (2.0 + z)
+    m = jnp.stack([v[0], jnp.where(v[1] > 0.1, v[2], -v[0])])
+
+    def step(c, x):
+        return 0.5 * c + x, c * x
+
+    last, seen = jax.lax.scan(step, v[0], v)
+    return jnp.stack([
+        w.real, w.imag, jnp.abs(w), jnp.log(w).imag, jnp.max(v[:2]) ** 3,
+        jnp.minimum(v[0], v[1]), jnp.tanh(v[2]) ** -2, jnp.power(2.0, v[0]),
+        jnp.sum(m * m), (m @ jnp.array([[1.0, k], [0.0, 2.0]]))[1],
+        jnp.sqrt(jnp.abs(v[1])), jnp.sign(v[1]) * jnp.log(k), last, seen[2],
+        jnp.where(jnp.isfinite(v[0]) & ~(v[1] == v[2]), v[2], 0.0),
+        jnp.arctan2(v[0], v[1]), v[jnp.array([2, 0])][0]])
+
+
+@needs_cc
+def test_generated_c_evaluates_a_model_as_jax_does():
+    from types import SimpleNamespace
+
+    n = 3
+    split = SimpleNamespace(
+        inputs=np.arange(n), rows=np.arange(17), f=np.ones(17, bool),
+        q=np.arange(17) % 2 == 0, width=n, osdi=False,
+        local=lambda g, v, p, t: (_expressions(v, p) + t, _expressions(v, 2 * p)))
+    k = jnp.array([0.7, 1.3])
+    group = SimpleNamespace(params=k, var_indices=np.zeros((2, n), int))
+    device = native._Device(0, split, group)
+    lib = native._build("#include <math.h>\n" + device.source() + f"""
+void go(const double *p, const double *u, double t, double *f, double *q) {{
+  double c[{len(device.slot) + 1}];
+  setup_0(p, c);
+  device_0(u, c, t, f, q);
+}}""")
+    import ctypes
+
+    rng = np.random.default_rng(3)
+    for p in np.asarray(k):
+        for v in rng.normal(size=(5, n)):
+            f, q = np.empty(17), np.empty(17)
+            lib.go(native._pointer(np.array([p])), native._pointer(v),
+                   ctypes.c_double(0.25), native._pointer(f), native._pointer(q))
+            np.testing.assert_allclose(f, _expressions(v, p) + 0.25, rtol=1e-12)
+            np.testing.assert_allclose(
+                q, np.where(split.q, _expressions(v, 2 * p), 0.0), rtol=1e-12)
+
+
+def _both(monkeypatch, name, steps, dt):
+    """(C, JAX) runs of an example's circuit."""
+    c, meta, y0 = _circuit(name)
+    ports, ts = list(meta["probe_domains"]), np.linspace(0, steps * dt, 200)
+
+    def run():
+        fixedstep._PROGRAMS.clear()
+        return fixedstep.transient(c, t1=steps * dt, dt=dt, y0=y0, ts=ts,
+                                   ports=ports)
+
+    a = run()
+    monkeypatch.setattr(native, "compiler", lambda: None)
+    b = run()
+    fixedstep._PROGRAMS.clear()
+    assert a.ok and b.ok and not b.stats["native"]
+    for p in ports:
+        u, v = a.port(p), b.port(p)
+        # a tenth of the relative tolerance both iterate to
+        assert np.abs(u - v).max() <= 1e-6 * max(np.abs(v).max(), 1e-9), p
+    return a, b
+
+
+@needs_cc
+@pytest.mark.parametrize("name, dt", [
+    ("10_prbs_mzm_eye", 8e-13), ("09_laser_dynamics", 1.25e-12),
+    ("49_cmr_flow_106g_tw", 2.35e-13), ("27_nand2_gate", 1e-12),
+    ("48_cmr_flow_106g", 2.35e-13)])          # (no linear time-varying source)
+def test_c_and_jax_loops_agree(monkeypatch, name, dt):
+    a, _ = _both(monkeypatch, name, 1500, dt)
+    assert a.stats["native"]
+
+
+@needs_cc
+def test_frequent_rebuilds_move_the_run_to_jax(monkeypatch):
+    monkeypatch.setattr(fixedstep, "MAX_REBUILDS", 0)
+    monkeypatch.setattr(fixedstep, "MAX_RATE", 1e-9)     # never contracts enough
+    a, _ = _both(monkeypatch, "10_prbs_mzm_eye", 300, 8e-13)
+    assert not a.stats["native"]
+
+
+@needs_cc
+def test_sparse_solver_reproduces_the_dense_product():
+    rng = np.random.default_rng(0)
+    n = 200
+    M = np.diag(rng.normal(size=n) + 4.0)
+    M[np.arange(1, n), np.arange(n - 1)] = 1e-9          # badly scaled
+    M[0, rng.integers(0, n, 5)] += 1e3
+    into = np.eye(n)[:, ::2] * 1e6
+    out, constant = np.eye(n)[::-1], rng.normal(size=n)
+    x = rng.normal(size=into.shape[1])
+    y = out @ np.linalg.solve(M, constant + into @ x)
+    found = native.sparse_solver(M, into, constant, out, (x, y))
+    assert found is not None and found[0] == n
+    assert native.sparse_solver(M, into, constant, out, (x, y + 1.0)) is None
+
+
+def test_a_missing_compiler_leaves_the_run_to_jax(monkeypatch):
+    monkeypatch.setattr(native, "compiler", lambda: ("/no/such/compiler",))
+    c, meta, y0 = _circuit("10_prbs_mzm_eye")
+    fixedstep._PROGRAMS.clear()
+    run = fixedstep.transient(c, t1=8e-11, dt=8e-13, y0=y0, ts=np.linspace(0, 8e-11, 9),
+                              ports=list(meta["probe_domains"]))
+    fixedstep._PROGRAMS.clear()
+    assert run.ok and not run.stats["native"]

@@ -58,9 +58,11 @@ ARG OPENVAF_IR_URL
 # libstdc++/zlib/zstd/tinfo/xml2 are the shared libs a statically-LLVM-linked
 # openvaf-ir still resolves at runtime, and binutils provides the `ld` it links
 # each .osdi with (without it openvaf-ir exits 0 and writes nothing). git is
-# kept for volare's PDK fetch.
+# kept for volare's PDK fetch. gcc compiles the fixed-step transient's loop for
+# each circuit (photonflux/native.py); without it those runs use JAX, slower.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libngspice0 git ca-certificates libstdc++6 zlib1g libzstd1 libtinfo6 libxml2 binutils \
+        gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Run the solver as a non-root user.

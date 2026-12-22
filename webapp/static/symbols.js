@@ -1138,20 +1138,18 @@ function fmtSI(v) {
   return v.toExponential(1);
 }
 
-/* A value in a trace's unit, SI-prefixed against the base unit: optical
-   traces are in mW, so 0.0109 mW reads "10.9 uW", not "10.9m mW". */
+/* A value with its unit, for reading (never for a field: it rounds). Base units
+   take an SI prefix (0.0109 mW reads "10.9 µW"); units that already carry one,
+   like nm or dB, keep the plain number. */
 function fmtQty(v, unit) {
-  if (unit === "mW") return `${fmtSI(v * 1e-3)}W`;
-  if (unit === "V" || unit === "A" || unit === "W") return `${fmtSI(v)}${unit}`;
-  return unit ? `${fmtSI(v)} ${unit}` : fmtSI(v);
-}
-
-/* Plot y-axis title from a trace unit: a bare rotated "V" reads as a chevron,
-   so name the quantity too. */
-function axisQuantity(unit, label) {
-  const q = { mW: "power", V: "voltage", A: "current", dB: "magnitude",
-              "V/rtHz": "noise density" }[unit];
-  return q ? `${q} [${label}]` : label;
+  if (unit === "mW") { v *= 1e-3; unit = "W"; }
+  if (["V", "A", "W", "s", "m", "F", "H", "Hz", "Ohm"].includes(unit)) {
+    const t = fmtSI(v), p = /[a-zA-Z]$/.test(t) ? t.slice(-1) : "";
+    return `${p ? t.slice(0, -1) : t} ${p === "u" ? "µ" : p}${prettyUnit(unit)}`;
+  }
+  const a = Math.abs(v);
+  const n = a !== 0 && (a < 1e-3 || a >= 1e5) ? v.toExponential(2).replace(/\.?0+e/, "e").replace("e+", "e") : String(+v.toPrecision(unit === "nm" ? 7 : 4));
+  return unit ? `${n} ${prettyUnit(unit)}` : n;
 }
 
 /* Like fmtSI but LOSSLESS: preserves significant figures so an editable

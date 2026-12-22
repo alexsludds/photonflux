@@ -1613,7 +1613,7 @@ CATALOG: dict[str, dict] = {
                "buffer (high-impedance input, driven output — no loading, "
                "waveform unchanged). The Link BER report reads its tap count "
                "and adaptation rate and applies a data-aided FFE to the "
-               "selected “BER vs” probe. adapt_rate = 0 uses the "
+               "selected “BER at probe” signal. adapt_rate = 0 uses the "
                "one-shot least-squares (Wiener) solution; > 0 adapts the taps "
                "with normalized LMS at that step size.",
         "ports": _ports("inp:e out:e"),
@@ -1631,7 +1631,7 @@ CATALOG: dict[str, dict] = {
                "buffer (high-impedance input, driven output — no loading, "
                "waveform unchanged). The Link BER report reads its tap count "
                "and adaptation rate and cancels that many post-cursor symbols "
-               "(data-aided) on the selected “BER vs” probe. "
+               "(data-aided) on the selected “BER at probe” signal. "
                "adapt_rate = 0 uses the one-shot least-squares solution; "
                "> 0 adapts with normalized LMS at that step size.",
         "ports": _ports("inp:e out:e"),
@@ -1674,7 +1674,7 @@ CATALOG: dict[str, dict] = {
         "doc": "An IBIS-AMI receiver model (photonflux.ibisami, parsed by "
                "PyAMI) on the receive path. During the transient it is an "
                "ideal unity buffer, like the Rx FFE / DFE blocks; with the "
-               "\u201cBER vs\u201d probe at its input, the link report runs "
+               "\u201cBER at probe\u201d setting at its input, the link report runs "
                "the model: AMI_Init on the channel estimated from the probe "
                "and the known data (statistical eye, BER, bathtubs), then "
                "AMI_GetWave on the waveform itself (recovered clock, counted "

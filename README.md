@@ -149,8 +149,7 @@ volts).
   OMA, IL, ER, TDECQ/TDEC, RLM via stateye). Steps share variables, the canvas
   is never edited until you Apply, and `python -m photonflux flow tb.json`
   runs a saved flow headless (exit 1 on a failed check).
-- **Run-configuration pane** — a caret next to **Run** opens a sweep-overlay
-  panel: sweep one or two parameters over any plot-producing analysis and
+- **Sweeps on any analysis** — turn on **Sweep** in the Simulate view: sweep one or two parameters over any plot-producing analysis and
   overlay the runs (shaded by step, or a distinct hue per run). The legacy fast
   DC-sweep and AC parameter-sweep paths are absorbed into it.
 - **Optical spectra (OSA):** flag an optical probe and get a full

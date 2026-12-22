@@ -198,7 +198,7 @@ function rlDrawMap(svg, s) {
       ? `: ${labPct(open)} open, ${r.energy.toFixed(0)} fJ per bit` : ""}</title>
       <rect x="${x + 1}" y="${y + 1}" width="${cw - 2}" height="${ch - 2}" rx="2"
         class="${seen ? "seen" : ""}${r === s.now ? " now" : ""}"
-        style="${seen ? `fill:color-mix(in srgb, var(--optical) ${Math.round(6 + 90 * open)}%, #20202c)` : ""}"/>
+        style="${seen ? `fill:color-mix(in srgb, var(--optical) ${Math.round(6 + 90 * open)}%, var(--raised))` : ""}"/>
       ${seen && s.last && rlPasses(r) ? `<circle cx="${x + cw / 2}" cy="${y + ch / 2}" r="3.2" class="rl-pass"/>` : ""}</g>`;
   });
   svg.innerHTML = cells.join("") +

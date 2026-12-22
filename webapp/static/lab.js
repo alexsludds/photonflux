@@ -1,4 +1,4 @@
-// The guided experiments listed in the Library. Each opens a full-screen lab
+// The guided experiments listed in the library and the Learn panel. Each opens a full-screen lab
 // (ring-lab.js, eq-lab.js, lock-lab.js) built on a Library example.
 // "Open this design in the editor" applies the chosen design to that example
 // and solves it live.
@@ -76,9 +76,12 @@ function labDocument(doc, spec, design) {
   return d;
 }
 
-function initLab() {
-  const featured = $("lab-list"), search = $("library-search");
+const labCard = (id) => `<button type="button" class="lab-card" data-lab="${id}">
+  <svg viewBox="0 0 100 64" aria-hidden="true"><path d="${labCases[id].icon}"/></svg>
+  <span><b>${labCases[id].title}</b><small>${labCases[id].help}</small></span></button>`;
+let openLab = () => {};
 
+function initLab() {
   async function openInEditor(id, design) {
     const spec = labCases[id], busy = () => {
       if ($("btn-run").hidden) setHint("Finish the current run before opening a design.", true);
@@ -100,7 +103,7 @@ function initLab() {
       const [pane, trace] = await spec.show();
       if (tab !== tabs[activeTab] || !lastResult?.ok) return;
       // The default dock squashes the plots. Keep a height the user chose.
-      if (!localStorage.getItem("photonflux_results_h")) $("results").style.height = "55vh";
+      if (!localStorage.getItem("photonflux_results_h")) $("results").style.height = "55%";
       setResultsTab(pane);
       if (trace) { $("eye-trace").value = trace; renderEye(); }
     } catch (e) { setHint("Lab: " + e.message, true); }
@@ -110,28 +113,5 @@ function initLab() {
     return [id, () => open().catch(e => setHint("Lab: " + e.message, true))];
   }));
 
-  function showLabs() {
-    const words = search.value.toLowerCase().trim().split(/\s+/);
-    featured.replaceChildren();
-    for (const [id, spec] of Object.entries(labCases)) {
-      const text = `guided experiments ${id} ${spec.title} ${spec.help}`.toLowerCase();
-      if (!words.every(word => text.includes(word))) continue;
-      if (!featured.childElementCount) {
-        const heading = document.createElement("div");
-        heading.className = "lib-group";
-        heading.textContent = "Guided experiments";
-        featured.append(heading);
-      }
-      const b = document.createElement("button");
-      b.className = "lab-card";
-      b.title = spec.help;
-      b.innerHTML = `<svg viewBox="0 0 100 64" aria-hidden="true"><path d="${spec.icon}"/></svg>
-        <span class="lib-title">${spec.title}</span>`;
-      b.onclick = openers[id];
-      featured.append(b);
-    }
-  }
-  search.addEventListener("input", showLabs);
-  search.addEventListener("keydown", e => { if (e.key === "Escape") showLabs(); });
-  showLabs();
+  openLab = (id) => openers[id]();
 }

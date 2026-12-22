@@ -60,7 +60,7 @@ async function openEditor(doc, meta, { load = true } = {}) {
     : doc.document;
   ed = { lesson: doc, meta, sel: 0, tab: tabs[activeTab], base: base.schematic || base,
          pick: false, open: { text: true } };
-  if (ed.tab && load) { ed.tab.title = `✎ ${doc.title}`; renderTabStrip(); }
+  if (ed.tab && load) { ed.tab.title = `Editing: ${doc.title}`; renderTabStrip(); }
   L().railShow("learn");
   L().renderLearn();
   render();
@@ -68,8 +68,8 @@ async function openEditor(doc, meta, { load = true } = {}) {
 
 function closeEditor() {
   ed = null;
-  document.body.classList.remove("lesson-wide");
   L().renderLearn();
+  L().syncWide();
   render();
 }
 
@@ -140,11 +140,11 @@ function renderEditor(pane) {
 
   pane.innerHTML = `
   <div class="ls-top le-top">
-    <button type="button" class="ls-back" data-do="close" title="Close the editor (your draft is kept)">&#8249; Done</button>
+    <button type="button" class="text-btn ls-back" data-do="close" title="Close the editor (your draft is kept)">${icon("back")}Done</button>
     <span class="le-saved">draft saved</span>
-    <button type="button" class="le-btn" data-do="preview" title="Play the lesson from this slide">&#9654; Preview</button>
+    <button type="button" class="btn" data-do="preview" title="Play the lesson from this slide">Preview</button>
     <div class="le-save-wrap">
-      <button type="button" class="le-btn le-primary" data-do="save-menu">Save &#9662;</button>
+      <button type="button" class="btn primary" data-do="save-menu">Save${icon("chevron")}</button>
       <div class="le-menu" hidden>
         <button type="button" data-do="save-project" ${L().canSave ? "" : "disabled"}
           title="${L().canSave ? "Write webapp/static/tutorials/" + esc(ed.lesson.id) + ".json, ready to commit" : "Only a developer checkout can save into the project"}">
@@ -169,10 +169,10 @@ function renderEditor(pane) {
     </div>
     <div class="le-slidebar">
       <span>Slide ${ed.sel + 1} of ${n}</span>
-      <button type="button" data-do="up" ${ed.sel === 0 ? "disabled" : ""} title="Move earlier">&#8593;</button>
-      <button type="button" data-do="down" ${ed.sel === n - 1 ? "disabled" : ""} title="Move later">&#8595;</button>
-      <button type="button" data-do="dup" title="Duplicate">&#10697;</button>
-      <button type="button" data-do="del" ${n === 1 ? "disabled" : ""} title="Delete this slide">&#128465;</button>
+      <button type="button" data-do="up" ${ed.sel === 0 ? "disabled" : ""} title="Move earlier">${icon("up")}</button>
+      <button type="button" data-do="down" ${ed.sel === n - 1 ? "disabled" : ""} title="Move later">${icon("chevron")}</button>
+      <button type="button" data-do="dup" title="Duplicate">${icon("copy")}</button>
+      <button type="button" data-do="del" ${n === 1 ? "disabled" : ""} title="Delete this slide">${icon("trash")}</button>
     </div>
 
     ${sec("text", "Text", "", `
@@ -190,13 +190,13 @@ function renderEditor(pane) {
       <textarea class="le-body" data-s="body" rows="9" placeholder="Write like an email. Blank line = new paragraph. Select text and press a button above to format it.">${esc(sl.body)}</textarea>
       <div class="le-figure">${sl.figure ? `<div class="le-figprev">${sl.figure}</div>
         <button type="button" data-do="fig-del">Remove picture</button>` : ""}
-        <label class="le-btn le-file">${sl.figure ? "Replace picture" : "+ Picture"}
+        <label class="btn le-file">${sl.figure ? "Replace picture" : "+ Picture"}
           <input type="file" accept="image/*" data-do="fig" hidden></label>
         <span class="le-hint">or paste an image into the text box</span></div>`)}
 
     ${sec("spot", "Spotlight parts", Object.keys(L().normFocus(sl.focus)).length, `
-      <button type="button" class="le-btn le-pick${ed.pick ? " on" : ""}" data-do="pick">
-        ${ed.pick ? "&#9679; Click parts on the canvas&hellip; (done)" : "&#127919; Pick parts on the canvas"}</button>
+      <button type="button" class="btn le-pick${ed.pick ? " on" : ""}" data-do="pick">
+        ${ed.pick ? "Click parts on the canvas, then here when done" : "Pick parts on the canvas"}</button>
       ${Object.entries(L().normFocus(sl.focus)).map(([id, t]) => `
         <div class="le-line"><b class="le-id">${esc(id)}</b>
           <input data-focus="${esc(id)}" value="${esc(t)}" placeholder="callout label (optional)">
@@ -205,9 +205,9 @@ function renderEditor(pane) {
 
     ${sec("enter", "When this slide opens", Object.keys(sl.enter?.set || {}).length + (sl.enter?.analysis ? 1 : 0) + (sl.enter?.run ? 1 : 0), `
       <div class="le-hint">Set the circuit up the way this slide needs, then capture it.</div>
-      <div class="le-btns">
-        <button type="button" class="le-btn" data-do="cap-set" title="Record every parameter you changed from the starting testbench">Capture my circuit changes</button>
-        <button type="button" class="le-btn" data-do="cap-an" title="Record the Analysis panel as it is now">Capture analysis settings</button>
+      <div class="btns">
+        <button type="button" class="btn" data-do="cap-set" title="Record every parameter you changed from the starting testbench">Capture my circuit changes</button>
+        <button type="button" class="btn" data-do="cap-an" title="Record the Analysis panel as it is now">Capture analysis settings</button>
       </div>
       ${chips(sl.enter?.set, "enter")}
       ${sl.enter?.analysis ? `<div class="le-line"><span class="le-chipv">analysis: ${esc(anSummary(sl.enter.analysis))}</span>
@@ -217,7 +217,7 @@ function renderEditor(pane) {
 
     ${sec("knobs", "Knobs (sliders)", (sl.knobs || []).length, `
       ${(sl.knobs || []).map((k, i) => knobForm(k, i)).join("")}
-      <button type="button" class="le-btn" data-do="knob-add">+ Add a knob${selection?.kind === "inst" ? ` for ${esc(selection.id)}` : ""}</button>
+      <button type="button" class="btn" data-do="knob-add">+ Add a knob${selection?.kind === "inst" ? ` for ${esc(selection.id)}` : ""}</button>
       <div class="le-hint">Students drag it; releasing re-runs the simulation.</div>`)}
 
     ${sec("acts", "Buttons", (sl.actions || []).length, `
@@ -232,21 +232,21 @@ function renderEditor(pane) {
             ${tabSelect(a.tab, `data-act="${i}" data-k="tab"`)}
             <button type="button" class="le-link" data-act-cap="${i}">re-capture changes</button></div>
         </div>`).join("")}
-      <div class="le-btns">
-        <button type="button" class="le-btn" data-do="act-add">+ Button from my circuit changes</button>
-        <button type="button" class="le-btn" data-do="act-run">+ Run button</button>
+      <div class="btns">
+        <button type="button" class="btn" data-do="act-add">+ Button from my circuit changes</button>
+        <button type="button" class="btn" data-do="act-run">+ Run button</button>
       </div>`)}
 
     ${sec("quiz", "Question", sl.quiz ? 1 : 0, sl.quiz ? quizForm(sl.quiz) : `
-      <button type="button" class="le-btn" data-do="quiz-add">+ Add a multiple-choice question</button>
+      <button type="button" class="btn" data-do="quiz-add">+ Add a multiple-choice question</button>
       <div class="le-hint">"Predict before you run" questions work well before a Run button.</div>`)}
 
     ${sec("check", "Challenge", sl.check ? 1 : 0, sl.check ? checkForm(sl.check) : `
-      <button type="button" class="le-btn" data-do="check-add">+ Add a challenge</button>
+      <button type="button" class="btn" data-do="check-add">+ Add a challenge</button>
       <div class="le-hint">Graded automatically against the student's next run, from a probe on the canvas.</div>`)}
 
     ${sec("plot", "Theory plot", sl.plot ? 1 : 0, sl.plot ? plotForm(sl.plot) : `
-      <button type="button" class="le-btn" data-do="plot-add">+ Add a formula plot</button>
+      <button type="button" class="btn" data-do="plot-add">+ Add a formula plot</button>
       <div class="le-hint">Draw the textbook curve, with a dot that follows a part's value as students turn a knob.</div>`)}
 
     ${sec("aside", "Footnote", sl.aside ? 1 : 0, `
@@ -704,7 +704,7 @@ async function saveProject() {
 // ---------------------------------------------------------------------------
 function catalogHtml() {
   const list = Object.entries(drafts).sort((a, b) => b[1].updated - a[1].updated);
-  const ex = L().EXAMPLES;
+  const ex = EXAMPLES;
   const groups = new Map();
   for (const e of ex) { if (!groups.has(e.group)) groups.set(e.group, []); groups.get(e.group).push(e); }
   return `
@@ -716,13 +716,13 @@ function catalogHtml() {
         ${[...groups].map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((e) =>
           `<option value="${esc(e.id)}">${esc(e.title)}</option>`).join("")}</optgroup>`).join("")}
       </select></label>
-      <div class="le-btns"><button type="button" class="le-btn le-primary" data-ed="create">Create</button>
-        <button type="button" class="le-btn" data-ed="cancel">Cancel</button></div>
-    </div>` : `<button type="button" class="le-btn le-newbtn" data-ed="new">+ New lesson</button>`}
+      <div class="btns"><button type="button" class="btn primary" data-ed="create">Create</button>
+        <button type="button" class="btn" data-ed="cancel">Cancel</button></div>
+    </div>` : `<button type="button" class="btn le-newbtn" data-ed="new">+ New lesson</button>`}
     ${list.map(([id, d]) => `<div class="le-draft">
       <div><b>${esc(d.lesson.title || id)}</b><span>${d.lesson.slides.length} slides &middot; draft</span></div>
-      <button type="button" class="le-btn" data-ed="play" data-id="${esc(id)}" title="Play">&#9654;</button>
-      <button type="button" class="le-btn" data-ed="edit-draft" data-id="${esc(id)}">Edit</button>
+      <button type="button" class="btn" data-ed="play" data-id="${esc(id)}" title="Play">Play</button>
+      <button type="button" class="btn" data-ed="edit-draft" data-id="${esc(id)}">Edit</button>
     </div>`).join("")}
   </div>`;
 }

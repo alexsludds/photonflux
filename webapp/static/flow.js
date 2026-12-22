@@ -208,7 +208,8 @@ function flowSyncPanel() {
   // a flow has its own Optimize step kind; the single-run optimizer hides
   const optOpt = [...$("sel-analysis").options].find((o) => o.value === "optimize");
   if (optOpt) optOpt.hidden = on;
-  $("btn-run").innerHTML = on ? "&#9654; Run flow" : "&#9654; Run";
+  syncModeChips();
+  $("btn-run-label").textContent = on ? "Run flow" : "Run";
   $("btn-run").title = on
     ? "Run the whole flow (Cmd+Enter; Shift: from the selected step; Alt: that step only)"
     : "Run simulation (Cmd+Enter)";
@@ -272,11 +273,11 @@ function flowStateyeNote() {
   const eq = pam4 ? ` &middot; ${allAuto ? "lane rate's 802.3 reference EQ"
       : `FFE ${c.taps} (${c.pre} pre)${c.dfe && c.dfe !== "0" ? ` + DFE ${c.dfe}` : ""}`} ${c.method}`
     + `${c.limits ? " &middot; tap limits" : ""} &middot; SER ${c.ser}` : ` &middot; BER ${c.ber}`;
-  $("flow-eval-stateye").innerHTML = `stateye: the Eye tab's settings &mdash;
+  $("flow-eval-stateye").innerHTML = `Scored with the Eye tab's settings:
     ${rx}${eq} &middot; S ${c.s_noise} mW.
-    <button type="button" class="rp-link" id="flow-eval-eyelink">edit in the Eye tab</button>`;
+    <button type="button" class="link-btn" id="flow-eval-eyelink">Edit</button>`;
   $("flow-eval-eyelink").addEventListener("click", () => {
-    $("results").classList.remove("collapsed"); setResultsTab("eye");
+    showResults("eye"); $("tq-details").open = true;
   });
 }
 
@@ -286,7 +287,7 @@ function flowLoadStep() {
   if (!t || !st) return;
   FL.loading = true;
   try {
-    $("flow-step-badge").textContent = `STEP ${t.flowSel + 1}`;
+    $("flow-step-badge").textContent = t.flowSel + 1;
     $("flow-step-title").value = st.title || "";
     $("flow-step-kind").textContent = FLOW_KINDS[st.kind || "analysis"];
     for (const id of ["flow-set-err", "flow-measure-err", "flow-opt-err", "flow-eval-err"])
@@ -547,16 +548,16 @@ function flowRenderSteps() {
       : rec?.status === "running" ? flowLiveBest(rec).values : {};
     const chips = outs.slice(0, 6).map((n) =>
       `<span class="flow-chip">${escapeHtml(n)}${n in got
-        ? ` ${flowFmt(got[n])}` : ""}</span>`).join("")
+        ? ` <b>${flowFmt(got[n])}</b>` : ""}</span>`).join("")
       + (outs.length > 6 ? `<span class="flow-chip">+${outs.length - 6}</span>` : "");
-    el.innerHTML = `<span class="rp-num">${i + 1}</span>
-      <div class="flow-step-txt"><div class="flow-step-k">${escapeHtml(flowStepSummary(st, t.flow))}</div>
-        <div class="flow-step-t">${escapeHtml(st.title || st.id)}</div></div>
+    el.innerHTML = `<span class="flow-n">${i + 1}</span>
+      <div class="flow-step-txt"><div class="flow-step-t">${escapeHtml(st.title || st.id)}</div>
+        <div class="flow-step-k">${escapeHtml(flowStepSummary(st, t.flow))}</div></div>
       <span class="flow-step-st">${status}</span>
       ${chips ? `<div class="flow-step-io">${chips}</div>` : ""}
       ${i === t.flowSel ? `<span class="flow-step-mv">
-        <button type="button" data-mv="-1" title="Move up">&#9650;</button>
-        <button type="button" data-mv="1" title="Move down">&#9660;</button></span>` : ""}`;
+        <button type="button" data-mv="-1" title="Move up">${icon("up")}</button>
+        <button type="button" data-mv="1" title="Move down">${icon("chevron")}</button></span>` : ""}`;
     el.addEventListener("click", (ev) => {
       const mv = ev.target.closest("button[data-mv]");
       if (mv) { flowMove(+mv.dataset.mv); return; }
@@ -667,7 +668,7 @@ function flowApplyDesign() {
     }
   });
   renderInspector();
-  setHint(`applied ${fr.design.length} parameter values to the schematic (Cmd+Z undoes)`);
+  toastUndo(`Applied ${fr.design.length} values to the schematic`);
 }
 
 function flowMetricLabel(doc, step, name) {
@@ -748,8 +749,7 @@ function flowLiveStart(tab) {
   if (tab !== flowTab()) return;
   flowSyncResultsBar();
   flowRenderSteps();
-  $("results").classList.remove("collapsed");
-  setResultsTab("flow");
+  showResults("flow");
 }
 
 function flowLiveUpdate(tab, live) {
@@ -784,7 +784,7 @@ function flowLiveEnd(tab, finished) {
 
 function flowRenderLive(t) {
   const holder = $("tab-flow"), live = t.flowLive.live, doc = t.flow;
-  if (!live) { holder.innerHTML = `<div class="insp-empty">Starting the flow…</div>`; return; }
+  if (!live) { holder.innerHTML = `<div class="empty">Starting the flow…</div>`; return; }
   const byId = Object.fromEntries((doc?.steps || []).map((s) => [s.id, s]));
   const steps = flowLiveSteps(t);
   const running = steps.find((s) => s.status === "running");
@@ -810,7 +810,7 @@ function flowRenderLive(t) {
                                                  objective: s.objective || "objective" });
     plots += `<div class="fl-plot${s.status === "running" ? " sel" : ""}">
       <div class="fl-plot-h">${circled(i)} ${escapeHtml(s.title)}</div>${p ? `${p.svg}
-      <div class="fl-cap">${escapeHtml(p.cap)}</div>` : `<div class="insp-empty">waiting for the first evaluation…</div>`}</div>`;
+      <div class="fl-cap">${escapeHtml(p.cap)}</div>` : `<div class="empty">waiting for the first evaluation…</div>`}</div>`;
     const b = flowLiveBest(s);
     if (!b.entry) return;
     const rows = (s.params || []).map((q) => {
@@ -819,7 +819,7 @@ function flowRenderLive(t) {
         <td><div class="fl-rng" title="${flowFmt(q.min)} … ${flowFmt(q.max)}"><i style="left:${
           (100 * Math.min(1, Math.max(0, u))).toFixed(1)}%"></i></div></td></tr>`;
     }).join("");
-    best += `<div class="fl-h">Best so far &mdash; ${circled(i)} eval ${s.history.indexOf(b.entry) + 1}:
+    best += `<div class="fl-h">Best so far, ${circled(i)} eval ${s.history.indexOf(b.entry) + 1}:
       ${escapeHtml(s.objective.length > 28 ? "objective" : s.objective)} = ${flowFmt(b.entry.obj)}</div>
       <table class="fl-table"><tr><th>parameter</th><th>value</th><th>within its range</th></tr>${rows}</table>`;
   });
@@ -837,9 +837,9 @@ function flowRenderLive(t) {
       ${plots ? `<div class="fl-plots">${plots}</div>` : ""}
       <div class="fl-h">Log</div><pre class="fl-log">${escapeHtml(live.log.slice(-14).join("\n"))}</pre></div>
     <div class="fl-right">
-      <div class="fl-h">${escapeHtml(doc?.name || live.name || "Flow")} &mdash;
+      <div class="fl-h">${escapeHtml(doc?.name || live.name || "Flow")},
         <span class="fl-run">running <span id="fl-live-clock">${flowDur(live.elapsed_s)}</span></span></div>
-      <div class="rp-note">Now: ${now}</div>
+      <div class="note">Now: ${now}</div>
       ${best}
       ${outs ? `<div class="fl-h">Outputs</div><table class="fl-table">${outs}</table>` : ""}
       ${checks ? `<div class="fl-h">Checks</div>${checks}` : ""}
@@ -969,7 +969,7 @@ function flowRenderTab() {
   const holder = $("tab-flow");
   const t = flowTab(), fr = t?.flowResult, doc = t?.flow;
   if (t?.flowLive) { flowRenderLive(t); return; }
-  if (!fr || !doc) { holder.innerHTML = `<div class="insp-empty">Run the flow to see its results here.</div>`; return; }
+  if (!fr || !doc) { holder.innerHTML = `<div class="empty">Run the flow to see its results here.</div>`; return; }
   const byId = Object.fromEntries(doc.steps.map((s) => [s.id, s]));
   const idx = Object.fromEntries(fr.steps.map((s, i) => [s.id, i]));
   // pipeline
@@ -1012,9 +1012,9 @@ function flowRenderTab() {
         <td class="dim">${spec ? escapeHtml(spec) : "&mdash;"}</td>
         <td>${chk ? (chk.ok ? `<span class="ok">&#10003;</span>` : `<span class="err">&#10007;</span>`) : ""}</td></tr>`;
     }).join("");
-    score += `<div class="fl-h">Scorecard &mdash; ${escapeHtml(s.title)}</div>
+    score += `<div class="fl-h">Scorecard: ${escapeHtml(s.title)}</div>
       <table class="fl-table"><tr><th>figure of merit</th><th>before</th><th>evaluated</th><th>spec</th><th></th></tr>${rows}</table>
-      <div class="rp-note">before = the value the earlier steps measured (the optimizer's short
+      <div class="note">before = the value the earlier steps measured (the optimizer's short
         record); evaluated = ${s.family === "outer" ? "this record, OMA<sub>outer</sub>"
         : "this record (no OMA<sub>outer</sub> runs: crossing-point OMA)"}${s.p_in_mw ? `;
         P<sub>in</sub> ${flowFmt(s.p_in_mw)} mW at ${escapeHtml(byId[s.id]?.probes?.in || "")}` : ""}.
@@ -1039,17 +1039,17 @@ function flowRenderTab() {
   holder.innerHTML = `<div class="fl-res">
     <div class="fl-left"><div class="fl-pipe">${pipe}</div><div class="fl-plots">${plots}</div></div>
     <div class="fl-right">
-      <div class="fl-h">${escapeHtml(doc.name || "Flow")} &mdash; ${verdict}</div>
+      <div class="fl-h">${escapeHtml(doc.name || "Flow")}, ${verdict}</div>
       ${score}
       <div class="fl-h">Variables</div>
       <table class="fl-table"><tr><th>name</th><th>value</th><th>from</th></tr>${vrows}</table>
       ${checks ? `<div class="fl-h">Checks</div>${checks}` : ""}
       <div class="fl-apply">
-        ${fr.design?.length ? `<div class="rp-note">The flow never edits the canvas. Write the final
+        ${fr.design?.length ? `<div class="note">The flow never edits the canvas. Write the final
           design (${fr.design.length} values) to the schematic?</div>` : ""}
         <div class="fl-btns">
-          ${fr.design?.length ? `<button type="button" id="fl-apply">Apply design to schematic</button>` : ""}
-          <button type="button" id="fl-report">Export report</button></div>
+          ${fr.design?.length ? `<button type="button" id="fl-apply" class="btn primary">Apply design to schematic</button>` : ""}
+          <button type="button" id="fl-report" class="btn">Export report</button></div>
       </div>
     </div></div>`;
   holder.querySelectorAll("[data-step]").forEach((el) => el.addEventListener("click", () => {
@@ -1086,7 +1086,7 @@ function flowRenderTab() {
   $("flow-del").addEventListener("click", flowDelete);
   for (const ev of ["input", "change"]) {
     $("runpanel").addEventListener(ev, (e) => {
-      if (e.target.closest(".flow-mode")) return;
+      if (e.target.closest(".flow-mode, #rp-conditions")) return;
       if (e.target.closest("#flow-vars")) { flowVarsEdited(); return; }
       flowEdited();
     });

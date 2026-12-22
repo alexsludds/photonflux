@@ -213,8 +213,8 @@ at 1e-6.
   included, as the IBIS stimulus, through the model's `AMI_GetWave` at
   compile time, then scaled by v0 / v1 (so level edits do not recompile).
 * **IBIS-AMI Rx** (`ami_rx`, Amplifiers & EQ): a unity buffer in the
-  transient. With the "BER vs" probe at its input, the Link tab gets an
-  IBIS-AMI card: counted BER from the model's own clock, statistical BER
+  transient. With **BER at probe** set to its input, the Link tab gets an
+  IBIS-AMI report: counted BER from the model's own clock, statistical BER
   (split and pure-LTI), eye height / width, linear-fit residual, a
   statistical-eye map, bathtubs and every adapted quantity vs time. A
   transient with an AMI Rx is saved at 32 samples/UI automatically.

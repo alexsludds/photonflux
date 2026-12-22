@@ -1,37 +1,52 @@
-#experiment-bar, #experiments header, #experiments section {
-  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-}
-#experiment-bar {
-  padding:4px 10px; background:var(--panel); border-bottom:1px solid var(--border);
-  color:var(--text-dim); font-size:12px;
-}
-#experiment-bar button, #experiments :is(button, select, textarea, input) {
-  font:inherit; padding:5px 9px; border:1px solid var(--border);
-  color:var(--text); background:var(--panel2); border-radius:5px;
-}
-#experiment-bar button, #experiments button {cursor:pointer}
-#experiment-bar button:disabled {opacity:.45; cursor:default}
-#experiment-bar button:enabled:hover, #experiments button:hover {border-color:var(--accent2)}
-#run-source {color:var(--electrical)}
-#run-source.stale, #run-estimate {color:var(--optical)}
-#experiments {
-  width:min(940px,94vw); padding:0; color:var(--text); background:var(--panel);
-  border:1px solid var(--border); border-radius:12px; max-height:90vh;
-}
-#experiments::backdrop {background:#080812aa}
-#experiments header {position:sticky;top:0;background:var(--panel);padding:14px 22px;border-bottom:1px solid var(--border)}
-#experiments h2 {margin:0 auto 0 0;font-size:17px}
-#exp-content {padding:16px 22px;overflow-wrap:anywhere}
-#experiments section {padding:12px 0;border-bottom:1px solid var(--border)}
-#experiments section strong {flex:1;min-width:160px}
-#experiments p, #experiments section span {color:var(--text-dim);line-height:1.45}
-#experiments textarea {width:100%;min-height:70px}
-#experiments input:not([type=checkbox]) {width:85%}
-#experiments select {max-width:50%}
-#experiments pre {white-space:pre-wrap}
-#experiments table {width:100%;border-collapse:collapse;margin:14px 0;font-variant-numeric:tabular-nums}
-#experiments :is(td,th) {text-align:right;padding:7px;border-bottom:1px solid var(--border);max-width:240px}
-#experiments :is(td,th):first-child {text-align:left}
-#experiments th {color:var(--accent2)}
-.exp-charts {display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}
-.exp-charts svg {flex:1;min-width:min(350px,100%);max-width:100%}
+/* Run history, comparison and sharing; the robustness study; results shown on
+   the schematic. */
+dialog.modal { margin: 7vh auto auto; padding: 0; border: 0; color: inherit; max-height: 86vh; }
+dialog.modal:not([open]) { display: none; }
+dialog::backdrop { background: rgba(6, 10, 8, .55); }
+#experiments { width: min(940px, 94vw); }
+#robust { width: min(760px, 94vw); }
+
+#exp-content, #robust .modal-body { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; overflow-wrap: anywhere; }
+:is(#exp-content, #robust .modal-body) > :is(p, section, table, textarea, details, div, fieldset) { width: 100%; }
+:is(#experiments, #robust) p { color: var(--ink-3); line-height: 1.5; }
+#exp-content section { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#exp-content section + section { padding-top: 10px; border-top: 1px solid var(--line); }
+#exp-content section strong { flex: 1; min-width: 160px; font-weight: 500; }
+#exp-content section span { color: var(--ink-3); }
+#exp-content select { width: auto; max-width: 50%; }
+#exp-content pre { white-space: pre-wrap; font: 12px/1.6 var(--mono); }
+#exp-content p > input { width: calc(100% - 70px); margin-right: 6px; }
+#exp-content p > .btn { vertical-align: top; }
+:is(#experiments, #robust) table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+:is(#experiments, #robust) :is(td, th) { text-align: right; padding: 6px 0 6px 14px; border-bottom: 1px solid var(--line); max-width: 240px; }
+:is(#experiments, #robust) :is(td, th):first-child { text-align: left; padding-left: 0; }
+:is(#experiments, #robust) th { color: var(--ink-3); font-weight: 400; }
+.exp-charts { display: flex; gap: 8px; flex-wrap: wrap; }
+.exp-charts svg { flex: 1; min-width: min(350px, 100%); max-width: 100%; border-radius: 6px; }
+
+#robust fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+#robust fieldset:not([hidden]), #rb-knobs > div, #rb-goals > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#robust label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+#robust :is(input, select) { width: auto; } #robust input { width: 96px; } #robust select { max-width: min(310px, 80vw); }
+#rb-knobs, #rb-goals { width: 100%; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+#rb-goals { padding-top: 12px; margin-top: 4px; border-top: 1px solid var(--line); }
+#rb-goals > .btn { align-self: flex-start; }
+#rb-knobs label { margin-left: auto; }
+#rb-status:empty { display: none; }
+#rb-results { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; overflow: auto; }
+#rb-results:empty { display: none; }
+#rb-results h4 { margin: 8px 0 0; }
+#rb-results canvas { background: var(--canvas); width: 100%; border-radius: 8px; }
+
+/* overlays on the schematic */
+#instrument { display: flex; align-items: center; gap: 8px; margin-left: 4px; padding-left: 5px; border-left: 1px solid var(--line-strong); min-width: 0; }
+#instrument select { width: auto; flex: none; background-color: transparent; border-color: transparent; color: var(--ink-2); }
+#instrument select:hover { background-color: var(--hover); }
+#instrument span { display: flex; align-items: center; gap: 8px; }
+#instrument input { width: 120px; }
+#instrument output { color: var(--ink-3); font-size: 12px; padding-right: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#instrument output:empty { display: none; }
+#instrument-overlay { pointer-events: none; font: 11px var(--mono); }
+#instrument-model { font-size: 12px; line-height: 1.55; color: var(--ink-2); padding-bottom: 8px; }
+#instrument-model strong { color: var(--ink); font-weight: 600; }
+#instrument-model svg { display: block; width: 100%; background: var(--field); margin: 6px 0; border-radius: 6px; }

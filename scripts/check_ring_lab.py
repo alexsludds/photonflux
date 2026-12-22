@@ -13,7 +13,7 @@ def check(server, shots=None):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(server)
         page.click('[data-panel="library"]')
-        page.locator("#lab-list .lab-card", has_text="53 GBd").click()
+        page.locator("#library .lab-card", has_text="53 GBd").click()
         box = page.locator("#ring-lab")
         expect(box).to_be_visible()
 
@@ -80,7 +80,7 @@ def check(server, shots=None):
         # the finished design opens as an ordinary circuit, solved live
         box.locator(".rl-edit").click()
         expect(box).to_be_hidden()
-        page.wait_for_selector("#run-status:text('done')", timeout=600000)
+        page.wait_for_selector("#run-status.ok", timeout=600000)
         assert page.evaluate("state.instances.MN1.settings.w_um") == width
         expect(page.locator("#eye-trace")).to_have_value("popt")
         # and matches the saved run the lab showed

@@ -13,6 +13,7 @@
   };
   function button(parent, label, action) {
     const b = add(parent, "button", label);
+    b.className = "btn";
     b.onclick = action;
     return b;
   }
@@ -141,13 +142,15 @@
       frame = null;
       const rec = current(), stale = pfStale();
       el("pin-run").disabled = !rec;
-      el("pin-run").textContent = baseline && baseline.id === rec?.id ? "Unpin baseline" : "Pin baseline";
+      const pinned = !!baseline && baseline.id === rec?.id;
+      el("pin-run").lastChild.textContent = pinned ? "Pinned" : "Pin";
+      el("pin-run").classList.toggle("on", pinned);
       el("compare-run").disabled = !baseline || !rec;
-      el("history-run").textContent = "History (" + history.size + ")";
+      el("history-run").lastChild.textContent = "History" + (history.size ? " (" + history.size + ")" : "");
       el("share-run").disabled = !rec;
       const source = el("run-source");
-      source.textContent = rec ? (stale ? "Stale · inputs changed · " : "") +
-        (tabs[activeTab].cached ? "Cached · " : "") + rec.source : "Live solver";
+      source.textContent = !rec ? "" : [stale && "Inputs changed since this run",
+        tabs[activeTab].cached && "Restored", rec.source !== "Live" && rec.source].filter(Boolean).join(" · ");
       source.classList.toggle("stale", stale);
       el("run-estimate").textContent = estimate(tabs[activeTab]);
       window.dispatchEvent(new Event("pf-update"));
@@ -169,7 +172,7 @@
     clearResults();
     if (t.flowResult) flowShowResult(t);
     else if (lastResult?.ok) { rerenderResults(); renderLink(); showLog(lastResult); }
-    el("results").classList.remove("collapsed");
+    showResults();
     setResultsTab(t.flowResult ? "flow" : lastResult?.kind === "op" ? "op" : lastResult?.traces?.length ? "plots" : "log");
     renderTabStrip();
     autosave();
@@ -389,10 +392,11 @@
     notes.placeholder = "Conclusions, assumptions or next steps…";
     notes.value = rec.notesText || "";
     const actions = add(root,"section");
-    const include = add(root,"input");
+    const option = add(root,"section");
+    const include = add(option,"input");
     include.type = "checkbox";
     include.id = "exp-sources";
-    add(root,"label","Include available Verilog-A source files for this design").htmlFor = include.id;
+    add(option,"label","Include available Verilog-A source files for this design").htmlFor = include.id;
     const bundle = async () => {
       const bundle = {...rec,notesText:notes.value};
       delete bundle.signature;

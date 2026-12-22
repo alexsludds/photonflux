@@ -13,7 +13,7 @@ def check(server, shots=None):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(server)
         page.click('[data-panel="library"]')
-        page.locator("#lab-list .lab-card", has_text="Reopening a PAM4").click()
+        page.locator("#library .lab-card", has_text="Reopening a PAM4").click()
         box = page.locator("#eq-lab")
         expect(box).to_be_visible()
         expect(box.locator("h2")).to_have_text("Reopening a PAM4 electrical eye with equalization")
@@ -85,8 +85,8 @@ def check(server, shots=None):
         # the finished design opens as an ordinary circuit, solved live
         box.locator(".rl-edit").click()
         expect(box).to_be_hidden()
-        page.wait_for_selector("#run-status:text('done')", timeout=120000)
-        expect(page.locator("#link-report #link-table").first).to_be_visible()
+        page.wait_for_selector("#run-status.ok", timeout=120000)
+        expect(page.locator("#link-report .kv").first).to_be_visible()
         shot("7-editor")
         live = page.evaluate("""() => {
             const run = eqRun({ loss: 20, post: 0, peaking: 0, ffe: 3, dfe: 3 }), want = eqWave(eqData, run);

@@ -9,7 +9,7 @@ Two schematic blocks wrap ``photonflux.ibisami`` models:
   through the model and mapped back, so the source's v0/v1 levels still
   apply at run time and a level change does not recompile.
 * **IBIS-AMI Rx** (``ami_rx``) is electrically a unity buffer (like the Rx
-  FFE/DFE blocks); the link report runs the model on the "BER vs" probe
+  FFE/DFE blocks); the link report runs the model on the "BER at probe" probe
   (:func:`ami_report`):
 
   1. the channel the Rx's ``AMI_Init`` sees is estimated from the probe and
@@ -151,7 +151,7 @@ def ami_report(result: dict, meta: dict, cfg: dict, log: list) -> dict | None:
     probe = cfg.get("probe")
     tr = next((t for t in result.get("traces", []) if t["name"] == probe), None)
     if pattern is None or tr is None:
-        log.append("IBIS-AMI report: needs a pattern source and the 'BER vs' "
+        log.append("IBIS-AMI report: needs a pattern source and the 'BER at probe' "
                    "probe at the Rx block's input")
         return None
     if pattern.get("sequence", "prbs") not in wavesrc.DATA_SEQUENCES:

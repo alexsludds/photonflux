@@ -58,11 +58,10 @@ function robustMetrics(res) {
 }
 
 function initRobust() {
-  const button = document.createElement("button");
-  button.textContent = "Robustness";
-  $("experiment-bar").append(button);
   const dialog = document.createElement("dialog");
   dialog.id = "robust";
+  dialog.className = "modal";
+  dialog.setAttribute("aria-label", "Robustness study");
   document.body.append(dialog);
   dialog.onkeydown = event => event.stopPropagation();
   const cache = new WeakMap();
@@ -70,31 +69,35 @@ function initRobust() {
   const el = (parent, tag, text) => {
     const child = document.createElement(tag);
     if (text != null) child.textContent = text;
+    if (tag === "button") child.className = "btn";
     parent.append(child);
     return child;
   };
 
-  button.onclick = () => {
+  $("robust-run").onclick = () => {
     dialog.innerHTML = `
-      <header><strong>Robustness</strong><button id="rb-close">Close</button></header>
-      <p id="rb-info">Live transient study · independent Gaussian variations in component units.
-        Each ±σ run varies one parameter. Monte Carlo varies them together. No clipping or process correlations.</p>
+      <div class="modal-head"><h2 class="modal-title">Robustness study</h2>
+        <button id="rb-close" class="icon-btn" title="Close" aria-label="Close">${icon("close")}</button></div>
+      <div class="modal-body">
+      <p id="rb-info">Reruns the transient with parameters moved off nominal. Each ±σ run varies one
+        parameter; Monte Carlo varies them all, as independent Gaussians in component units, without
+        clipping or process correlations.</p>
       <fieldset id="rb-form">
         <div id="rb-knobs"></div>
-        <button id="rb-add">+ Parameter</button>
+        <button id="rb-add" class="btn">+ Parameter</button>
         <label>Monte Carlo samples <input type="number" id="rb-n" min="0" max="500" value="10"></label>
         <label>Seed <input type="number" id="rb-seed" min="1" max="2147483646" value="42"></label>
         <label>Eye scoring <select id="rb-eye"><option value="">Off</option></select></label>
-        <button id="rb-nominal">Run nominal</button>
+        <button id="rb-nominal" class="btn primary">Run nominal</button>
         <section hidden id="rb-goals">
           <p>Choose two objectives. Blank limits are report-only. Add scalar fx expressions before running nominal for custom metrics.</p>
           <div id="rb-x"></div><div id="rb-y"></div>
-          <button id="rb-run">Run study</button>
+          <button id="rb-run" class="btn primary">Run study</button>
         </section>
       </fieldset>
-      <button id="rb-stop" hidden>Stop</button>
+      <button id="rb-stop" class="btn danger" hidden>Stop</button>
       <output id="rb-status" aria-live="polite"></output>
-      <section id="rb-results"></section>`;
+      <section id="rb-results"></section></div>`;
     const tab = tabs[activeTab];
     const form = $("rb-form"), status = $("rb-status"), results = $("rb-results");
     const stop = $("rb-stop"), close = $("rb-close");
@@ -295,7 +298,7 @@ function initRobust() {
         tabs[activeTab].title = "Worst · " + worst.point.name;
         renderTabStrip(); autosave();
         lastResult = tabs[activeTab].lastResult = worst.res;
-        $("results").classList.remove("collapsed");
+        showResults();
         rerenderResults(); renderLink(); setResultsTab("eye");
         window.recordExperiment?.("Live · robustness");
         const probe = schematic.probes.find(p => x.name.startsWith(p.name + " ")) || schematic.probes.find(p => p.name === study.eyeName);
@@ -329,21 +332,21 @@ function initRobust() {
       };
       const X = scale("x", 86, 630), Y = scale("y", 160, 18);
       ctx.font = "12px monospace";
-      ctx.fillStyle = "#d6d6e3";
+      ctx.fillStyle = cssVar("--ink-2");
       for (const axis of ["x", "y"]) {
         const values = rows.map(p => p[axis]);
         ctx.fillText(fmt(Math.min(...values)), axis === "x" ? 70 : 4, axis === "x" ? 188 : 160);
         ctx.fillText(fmt(Math.max(...values)), axis === "x" ? 595 : 4, axis === "x" ? 188 : 20);
       }
-      ctx.strokeStyle = "#fbbf24"; ctx.beginPath();
+      ctx.strokeStyle = cssVar("--ink"); ctx.beginPath();
       for (const p of front) ctx.lineTo(X(p), Y(p));
       ctx.stroke();
       for (const p of rows) {
         ctx.beginPath(); ctx.arc(X(p), Y(p), 4, 0, 2 * Math.PI);
-        ctx.fillStyle = p.pass ? "#6ecbf5" : "#f87171"; ctx.fill();
+        ctx.fillStyle = cssVar(p.pass ? "--ok" : "--err"); ctx.fill();
         if (front.includes(p)) ctx.stroke();
       }
-      el(results, "p", "Horizontal · " + x.name + "    /    Vertical · " + y.name + "    /    Gold · frontier    /    Red · failed limit");
+      el(results, "p", "Horizontal · " + x.name + "    /    Vertical · " + y.name + "    /    Line · frontier    /    Red · failed limit");
       const details = el(results, "details");
       el(details, "summary", "All samples and parameter values");
       const samples = el(details, "table");

@@ -1,5 +1,5 @@
-// Learn + Library side panels: the left rail, the reference-testbench library
-// and the interactive lessons (webapp/static/tutorials/*.json).
+// The left panel's Parts / Library / Learn tabs and the interactive lessons
+// (webapp/static/tutorials/*.json).
 //
 // A lesson is a slide deck tied to a live testbench. Opening one loads its
 // example into a tab; each slide can spotlight parts on the canvas with
@@ -11,8 +11,8 @@
 //
 // Shares app.js's global scope (classic scripts): state, tabs, activeTab,
 // CAT, S, view, svg, commit, render, renderInspector, applyAnalysis, runSim,
-// runAbort, lastResult, setResultsTab, openExample, loadDocument, renderMath,
-// escapeHtml, fmtNum, zoomToFit.
+// runAbort, lastResult, showResults, openExample, loadDocument, renderMath,
+// EXAMPLES, escapeHtml, fmtNum, zoomToFit; ui.js's icon and setPane; lab.js's cards.
 (() => {
 "use strict";
 
@@ -20,33 +20,30 @@ const PROGRESS_KEY = "photonflux.learn.v1";
 const el = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------------------
-// rail: Parts / Library / Learn. Clicking the open panel's button folds the
-// side panel away for more canvas.
+// left panel: Parts, Library or Learn
 // ---------------------------------------------------------------------------
 let railPanel = "parts";
-function railShow(name, { toggle = false } = {}) {
-  const side = el("sidepanel");
-  if (toggle && name === railPanel && !side.classList.contains("folded")) {
-    side.classList.add("folded");
-  } else {
-    side.classList.remove("folded");
-    railPanel = name;
-  }
-  document.querySelectorAll(".rail-btn").forEach((b) =>
-    b.classList.toggle("on", b.dataset.panel === railPanel &&
-      !side.classList.contains("folded")));
-  document.querySelectorAll(".sp-pane").forEach((p) => {
-    p.hidden = p.dataset.pane !== railPanel;
+const learnShown = () => railPanel === "learn" && !document.body.classList.contains("no-left");
+function railShow(name) {
+  railPanel = name;
+  setPane("left", true);
+  document.querySelectorAll(".rail-btn").forEach((b) => {
+    b.classList.toggle("on", b.dataset.panel === name);
+    b.setAttribute("aria-selected", b.dataset.panel === name);
   });
-  document.body.classList.toggle("lesson-wide",
-    railPanel === "learn" && !!lesson && !side.classList.contains("folded"));
-  if (railPanel === "learn") renderLearn();
-  if (railPanel === "library") el("library-search").focus({ preventScroll: true });
+  document.querySelectorAll(".sp-pane").forEach((p) => { p.hidden = p.dataset.pane !== name; });
+  if (name === "learn") renderLearn();
+  syncWide();
   refit();
+}
+// a lesson or its editor gets a wider panel than the lists
+function syncWide() {
+  document.body.classList.toggle("lesson-wide",
+    railPanel === "learn" && !!(lesson || window.pfEditor?.active()));
 }
 window.railShow = railShow;
 document.querySelectorAll(".rail-btn").forEach((b) =>
-  b.addEventListener("click", () => railShow(b.dataset.panel, { toggle: true })));
+  b.addEventListener("click", () => railShow(b.dataset.panel)));
 
 // the canvas changes width with the panels: re-frame after the CSS transition
 let refitTimer = null;
@@ -62,7 +59,6 @@ function refit() {
 // data: lesson index, example index, saved progress
 // ---------------------------------------------------------------------------
 let INDEX = { tracks: [], lessons: {} };
-let EXAMPLES = [];
 const lessonsByExample = {};
 let progress = {};
 try { progress = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}") || {}; } catch {}
@@ -80,68 +76,13 @@ async function loadIndexes() {
   try { INDEX = await (await fetch("/tutorials/index.json")).json(); } catch {}
   try { canSave = !!(await (await fetch("/api/tutorials/config")).json()).can_save; } catch {}
   for (const k of Object.keys(lessonsByExample)) delete lessonsByExample[k];
-  try { EXAMPLES = await (await fetch("/api/examples")).json(); } catch {}
+  await loadExamples();
   for (const [id, m] of Object.entries(INDEX.lessons || {})) {
     if (m.example) (lessonsByExample[m.example] = lessonsByExample[m.example] || []).push(id);
   }
-  buildLibrary();
   renderLearn();
+  renderLibrary();       // its cards link to the lessons
 }
-
-// ---------------------------------------------------------------------------
-// Library: every reference testbench, grouped, searchable
-// ---------------------------------------------------------------------------
-let libFilter = "";
-const libOpen = new Set();   // groups the user expanded; all start collapsed
-function buildLibrary() {
-  const holder = el("library-items");
-  holder.innerHTML = "";
-  const q = libFilter.trim().toLowerCase();
-  const groups = new Map();
-  for (const ex of EXAMPLES) {
-    const hay = `${ex.title} ${ex.description} ${ex.group} ${ex.id}`.toLowerCase();
-    if (q && !q.split(/\s+/).every((w) => hay.includes(w))) continue;
-    const g = ex.group || "More";
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(ex);
-  }
-  for (const [g, list] of groups) {
-    const sec = document.createElement("details");
-    sec.className = "lib-sec";
-    sec.open = !!q || libOpen.has(g);    // a search shows its matches
-    sec.innerHTML = `<summary class="lib-group"><span>${escapeHtml(g)}</span><span class="lib-n">${list.length}</span></summary>`;
-    sec.firstChild.addEventListener("click", () => {
-      if (!q) sec.open ? libOpen.delete(g) : libOpen.add(g);   // runs before the toggle
-    });
-    holder.appendChild(sec);
-    for (const ex of list) {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "lib-card";
-      const num = (ex.id.match(/^(\d+)_/) || [])[1];
-      const lessons = lessonsByExample[ex.id] || [];
-      card.innerHTML = `
-        <div class="lib-title">${num ? `<span class="lib-num">${num}</span>` : ""}${escapeHtml(ex.title)}</div>
-        ${ex.description ? `<div class="lib-desc">${escapeHtml(ex.description)}</div>` : ""}
-        ${lessons.map((l) => `<span class="lib-lesson" data-lesson="${escapeHtml(l)}"
-          title="Open the guided lesson for this testbench">&#127891; ${escapeHtml(INDEX.lessons[l].title)}</span>`).join("")}`;
-      card.title = ex.description || ex.title;
-      card.addEventListener("click", async (ev) => {
-        const tag = ev.target.closest(".lib-lesson");
-        if (tag) { startLesson(tag.dataset.lesson); return; }
-        try { await openExample(ex.id); } catch (e) { setHint(`could not load example: ${e}`, true); }
-      });
-      sec.appendChild(card);
-    }
-  }
-  if (!groups.size) {
-    holder.innerHTML = `<div class="lib-empty">No testbench matches &ldquo;${escapeHtml(q)}&rdquo;</div>`;
-  }
-}
-el("library-search").addEventListener("input", (e) => { libFilter = e.target.value; buildLibrary(); });
-el("library-search").addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { e.target.value = ""; libFilter = ""; buildLibrary(); e.target.blur(); }
-});
 
 // ---------------------------------------------------------------------------
 // Learn panel: the lesson catalog, or the open lesson's slide viewer
@@ -152,44 +93,38 @@ function renderLearn() {
   const pane = el("learn");
   if (lesson) { renderSlide(); return; }
   if (window.pfEditor?.active()) {
-    document.body.classList.toggle("lesson-wide", !el("sidepanel").classList.contains("folded"));
     window.pfEditor.render(pane);
     return;
   }
-  document.body.classList.remove("lesson-wide");
-  // chapters start collapsed; which ones are open is remembered
-  const open = new Set(progress._open || []);
-  let html = "";
-  for (const tr of INDEX.tracks || []) {
-    html += `<details class="learn-chap" data-chap="${escapeHtml(tr.id || tr.title)}" ${open.has(tr.id || tr.title) ? "open" : ""}>
-      <summary><span class="learn-track-dot" style="background:${escapeHtml(tr.color || "var(--accent)")}"></span>
-      ${escapeHtml(tr.title)}<span class="learn-chap-n">${tr.lessons.length}</span></summary>`;
-    for (const id of tr.lessons) {
-      const m = INDEX.lessons[id];
-      if (!m) continue;
-      const done = progress[id]?.done;
-      html += `<button type="button" class="learn-row${done ? " done" : ""}" data-lesson="${escapeHtml(id)}">
+  const lessons = INDEX.lessons || {};
+  const row = (id) => {
+    const m = lessons[id], p = progress[id], seen = p?.done ? m.slides : Math.min(p?.seen?.length || 0, m.slides);
+    return `<div class="learn-item"><button type="button" class="learn-row" data-lesson="${escapeHtml(id)}">
         <span class="learn-row-t">${escapeHtml(m.title)}</span>
-        ${done ? `<span class="learn-done" title="Completed">&#10003;</span>` : ""}
-        ${canSave ? `<span class="learn-edit" data-edit="${escapeHtml(id)}" title="Edit this lesson">&#9998;</span>` : ""}
-      </button>`;
-    }
-    if (!tr.lessons.length) html += `<div class="learn-empty">No lessons yet</div>`;
-    html += `</details>`;
+        <span class="learn-row-d">${escapeHtml(m.summary || "")}</span>
+        <span class="learn-row-m">${p?.done ? `<span class="learn-done">${icon("check")}Done</span>` : ""}${
+          m.minutes ? `${m.minutes} min` : `${m.slides} slides`}${m.level ? `, ${escapeHtml(m.level)}` : ""}</span>
+        ${seen && !p?.done ? `<span class="learn-bar"><i style="width:${100 * seen / m.slides}%"></i></span>` : ""}
+      </button>${canSave ? `<button type="button" class="icon-btn learn-edit" data-edit="${escapeHtml(id)}"
+        title="Edit this lesson" aria-label="Edit this lesson">${icon("edit")}</button>` : ""}</div>`;
+  };
+  const last = progress._last;
+  let html = last && lessons[last.id] && !progress[last.id]?.done
+    ? `<button type="button" class="learn-resume" data-lesson="${escapeHtml(last.id)}">
+        <span>Continue at slide ${last.slide + 1} of ${lessons[last.id].slides}</span>
+        <b>${escapeHtml(lessons[last.id].title)}</b></button>` : "";
+  for (const tr of INDEX.tracks || []) {
+    const ids = tr.lessons.filter((id) => lessons[id]);
+    if (ids.length) html += `<section class="learn-chap" data-chap="${escapeHtml(tr.id || tr.title)}">
+      <h3>${escapeHtml(tr.title.replace(/^Chapter \d+\.\s*/, ""))}</h3>${ids.map(row).join("")}</section>`;
   }
+  html += `<section class="learn-chap"><h3>Guided experiments</h3>${Object.keys(labCases).map(labCard).join("")}</section>`;
   html += window.pfEditor ? window.pfEditor.catalogHtml() : "";
   pane.innerHTML = html;
   pane.querySelectorAll("[data-lesson]").forEach((b) =>
-    b.addEventListener("click", (ev) => {
-      if (ev.target.closest("[data-edit]")) return;
-      startLesson(b.dataset.lesson);
-    }));
-  pane.querySelectorAll("details.learn-chap").forEach((d) => d.addEventListener("toggle", () => {
-    const set = new Set(progress._open || []);
-    if (d.open) set.add(d.dataset.chap); else set.delete(d.dataset.chap);
-    progress._open = [...set];
-    saveProgress();
-  }));
+    b.addEventListener("click", () => startLesson(b.dataset.lesson)));
+  pane.querySelectorAll("[data-lab]").forEach((b) =>
+    b.addEventListener("click", () => openLab(b.dataset.lab)));
   window.pfEditor?.wireCatalog(pane);
 }
 
@@ -227,7 +162,7 @@ async function playLesson(doc, meta, opts = {}) {
   lesson = { id: doc.id, meta: meta || {}, doc, slide: 0, tab: tabs[activeTab], slideFocusIds: [],
              checkState: null, pendingRun: false, preview: !!opts.preview,
              onExit: opts.onExit || null, backLabel: opts.backLabel || "Lessons" };
-  if (lesson.tab && !opts.noLoad) lesson.tab.title = `🎓 ${doc.title}`;
+  if (lesson.tab && !opts.noLoad) lesson.tab.title = doc.title;
   renderTabStrip();
   railShow("learn");
   goSlide(Math.min(opts.startAt || 0, doc.slides.length - 1), { force: true });
@@ -245,10 +180,11 @@ function exitLesson() {
   const done = lesson?.onExit;
   if (lesson) lesson.pendingRun = false;
   lesson = null;
-  document.body.classList.remove("present", "lesson-wide");
+  document.body.classList.remove("present");
   clearSpotlight();
   if (done) done();
   renderLearn();
+  syncWide();
   refit();
 }
 
@@ -316,8 +252,7 @@ async function applyOps(op) {
   if (op.analysis) applyAnalysis(op.analysis);
   if (op.set) setParams(op.set);
   if (op.tab) {
-    el("results").classList.remove("collapsed");
-    setResultsTab(op.tab);
+    showResults(op.tab);
     lesson.stickyTab = op.tab;        // a run would flip back to Waveforms
   }
   if (op.run) requestRun();
@@ -382,17 +317,17 @@ function renderSlide() {
   const focus = normFocus(sl.focus);
   pane.innerHTML = `
     <div class="ls-top">
-      <button type="button" class="ls-back" title="${lesson.preview ? "Back to the editor" : "All lessons"}">&#8249; ${escapeHtml(lesson.backLabel)}</button>
-      <span class="ls-track">${escapeHtml(lesson.meta.track || "")}</span>
-      ${canEditInPlace() ? `<button type="button" class="ls-edit${lesson.editing ? " on" : ""}"
+      <button type="button" class="text-btn ls-back" title="${lesson.preview ? "Back to the editor" : "All lessons"}">${icon("back")}${escapeHtml(lesson.backLabel)}</button>
+      <span class="tb-spacer"></span>
+      ${canEditInPlace() ? `<button type="button" class="text-btn ls-edit${lesson.editing ? " on" : ""}"
         title="${lesson.editing ? "Finish editing and save" : "Edit this lesson's wording in place"}">${
-        lesson.editing ? (lesson.dirty ? "Save &amp; done" : "Done") : "&#9998; Edit"}</button>` : ""}
-      <button type="button" class="ls-present" title="Presentation mode: slides beside the live circuit, editor chrome hidden">${
-        document.body.classList.contains("present") ? "Exit present" : "&#9707; Present"}</button>
+        lesson.editing ? (lesson.dirty ? "Save &amp; done" : "Done") : `${icon("edit")}Edit`}</button>` : ""}
+      <button type="button" class="text-btn ls-present" title="Presentation mode: slides beside the live circuit, editor chrome hidden">${
+        document.body.classList.contains("present") ? "Exit" : `${icon("present")}Present`}</button>
     </div>
     <div class="ls-dots">${dots}</div>
     <div class="ls-scroll">${lesson.editing ? editHtml(sl) : `
-      <div class="ls-kicker">${escapeHtml(doc.title)} &middot; ${slide + 1} / ${n}</div>
+      <div class="ls-kicker">${escapeHtml(doc.title)}<span>${slide + 1} of ${n}</span></div>
       <h2 class="ls-title">${escapeHtml(sl.title)}</h2>
       ${sl.figure ? `<div class="ls-figure">${sl.figure}</div>` : ""}
       <div class="ls-body">${md(sl.body || "")}</div>
@@ -403,17 +338,17 @@ function renderSlide() {
         }</div>` : ""}
       ${(sl.knobs || []).length ? `<div class="ls-knobs">${sl.knobs.map(knobHtml).join("")}</div>` : ""}
       ${(sl.actions || []).length ? `<div class="ls-actions">${sl.actions.map((a, i) =>
-        `<button type="button" class="ls-act${a.run ? " run" : ""}" data-act="${i}">${escapeHtml(a.label)}</button>`).join("")}</div>` : ""}
+        `<button type="button" class="btn ls-act${a.run ? " primary run" : ""}" data-act="${i}">${escapeHtml(a.label)}</button>`).join("")}</div>` : ""}
       ${sl.quiz ? quizHtml(sl.quiz, p.quiz[slide]) : ""}
       ${sl.check ? checkHtml(sl.check, p.checks[slide]) : ""}
       ${sl.aside ? `<div class="ls-aside">${md(sl.aside)}</div>` : ""}`}
     </div>
     <div class="ls-nav">
-      <button type="button" class="ls-prev" ${slide === 0 ? "disabled" : ""}>&#8592; Back</button>
-      <span class="ls-keys">&larr; &rarr; keys</span>
+      <button type="button" class="btn ls-prev" ${slide === 0 ? "disabled" : ""}>Back</button>
+      <span class="ls-keys">or use the arrow keys</span>
       ${slide < n - 1
-        ? `<button type="button" class="ls-next">Next &#8594;</button>`
-        : `<button type="button" class="ls-next ls-finish">Finish &#10003;</button>`}
+        ? `<button type="button" class="btn primary ls-next">Next</button>`
+        : `<button type="button" class="btn primary ls-next ls-finish">Finish</button>`}
     </div>`;
   renderMath(pane.querySelector(".ls-scroll"));
   wireSlide(pane, sl);
@@ -466,7 +401,7 @@ function editHtml(sl) {
       ${f("check.hint", sl.check.hint, { rows: 2, ph: "hint when missed" })}
       ${f("check.success", sl.check.success, { rows: 2, ph: "message on success" })}</div>` : ""}
     ${f("aside", sl.aside, { rows: 2, ph: "footnote (optional)" })}
-    <div class="lx-foot">Settings, knobs ranges and challenges: open the full editor from the lesson list (&#9998;).</div>`;
+    <div class="lx-foot">Settings, knob ranges and challenges: open the full editor from the lesson list.</div>`;
 }
 
 function setPath(sl, path, val) {
@@ -592,16 +527,15 @@ function finishLesson() {
     .filter((v) => v !== null);
   pane.querySelector(".ls-scroll").innerHTML = `
     <div class="ls-complete">
-      <div class="ls-trophy">&#127891;</div>
       <h2>Lesson complete</h2>
       <p>${escapeHtml(lesson.doc.title)}</p>
       <div class="ls-score">
         ${quizzes.length ? `<div><b>${quizzes.filter(Boolean).length}/${quizzes.length}</b><span>quiz answers right</span></div>` : ""}
         ${checks.length ? `<div><b>${checks.filter(Boolean).length}/${checks.length}</b><span>challenges passed</span></div>` : ""}
       </div>
-      ${next && INDEX.lessons[next] ? `<button type="button" class="ls-act run" data-next="${escapeHtml(next)}">
-        Next lesson: ${escapeHtml(INDEX.lessons[next].title)} &#8594;</button>` : ""}
-      <button type="button" class="ls-act" data-all>All lessons</button>
+      ${next && INDEX.lessons[next] ? `<button type="button" class="btn primary ls-act run" data-next="${escapeHtml(next)}">
+        Next lesson: ${escapeHtml(INDEX.lessons[next].title)}</button>` : ""}
+      <button type="button" class="btn ls-act" data-all>All lessons</button>
     </div>`;
   pane.querySelector("[data-next]")?.addEventListener("click", (e) => {
     progress._last = null; startLesson(e.currentTarget.dataset.next); });
@@ -610,7 +544,7 @@ function finishLesson() {
 
 function togglePresent() {
   document.body.classList.toggle("present");
-  if (railPanel !== "learn") railShow("learn");
+  if (!learnShown()) railShow("learn");
   renderSlide();
   refit();
 }
@@ -651,7 +585,7 @@ function checkHtml(c, saved) {
     <div class="qz-k">Challenge</div>
     <div class="qz-q">${mdInline(c.text)}</div>
     <div class="ck-goal">target: <code>${escapeHtml(describeCheck(c))}</code>
-      <button type="button" class="ck-run">&#9654; Run &amp; grade</button></div>
+      <button type="button" class="btn ck-run">Run and grade</button></div>
     ${verdict}
   </div>`;
 }
@@ -944,19 +878,20 @@ function md(src) {
 // ---------------------------------------------------------------------------
 // keys: ← / → (and PageUp / PageDown, for presentation clickers) page slides
 // ---------------------------------------------------------------------------
-// capture phase on window, ahead of app.js: Escape here must not also stop a run
+// capture phase on window, ahead of app.js: Escape here must not also stop
+// a run, nor an arrow nudge the selected part
 window.addEventListener("keydown", (ev) => {
-  if (!lesson || lesson.saving || railPanel !== "learn" || document.querySelector("dialog[open]")) return;
+  if (!lesson || lesson.saving || !learnShown() || modalOpen()) return;
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" && document.activeElement.type !== "range") return;
   if (tag === "SELECT" || tag === "TEXTAREA") return;
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
   if (ev.key === "ArrowRight" || ev.key === "PageDown") {
     if (tag === "INPUT") return;                      // a focused slider owns arrows
-    ev.preventDefault(); goSlide(lesson.slide + 1);
+    ev.preventDefault(); ev.stopImmediatePropagation(); goSlide(lesson.slide + 1);
   } else if (ev.key === "ArrowLeft" || ev.key === "PageUp") {
     if (tag === "INPUT") return;
-    ev.preventDefault(); goSlide(lesson.slide - 1);
+    ev.preventDefault(); ev.stopImmediatePropagation(); goSlide(lesson.slide - 1);
   } else if (ev.key === "Escape" && document.body.classList.contains("present")) {
     ev.stopImmediatePropagation();
     togglePresent();
@@ -965,10 +900,11 @@ window.addEventListener("keydown", (ev) => {
 
 // the lesson editor (learn-editor.js) builds on these
 window.pfLearn = {
-  get INDEX() { return INDEX; }, get EXAMPLES() { return EXAMPLES; },
+  get INDEX() { return INDEX; },
   get canSave() { return canSave; }, get lesson() { return lesson; },
-  playLesson, exitLesson, renderLearn, openTestbench, reloadIndex: loadIndexes,
-  md, mdInline, measure, paramValue, describeCheck, normFocus, frameIds, railShow,
+  lessonsFor: (example) => lessonsByExample[example] || [],
+  startLesson, playLesson, exitLesson, renderLearn, openTestbench, reloadIndex: loadIndexes,
+  md, mdInline, measure, paramValue, describeCheck, normFocus, frameIds, railShow, syncWide,
   STAT_LABEL,
 };
 

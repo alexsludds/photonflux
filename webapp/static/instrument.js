@@ -64,14 +64,14 @@ function initInstrument() {
   $("viewport").append(layer);
   const controls = document.createElement("div");
   controls.id = "instrument";
-  controls.innerHTML = `<select aria-label="Schematic overlays">
-    <option value="">Schematic</option><option value="light">Optical power</option>
+  controls.innerHTML = `<select aria-label="Results shown on the schematic" title="Show results on the schematic">
+    <option value="">No overlay</option><option value="light">Optical power</option>
     <option value="dc">DC operating point</option><option value="eyes">Probe eyes</option>
     <option value="time">Time playback</option><option value="penalty">Bottlenecks</option>
-    </select><span hidden><button type="button">Play</button>
+    </select><span hidden><button type="button" class="text-btn">Play</button>
     <input aria-label="Simulation sample" type="range" min="0" value="0"></span>
     <output></output>`;
-  $("experiment-bar").append(controls);
+  $("canvas-tools").append(controls);
   const mode = controls.querySelector("select"), note = controls.querySelector("output");
   const slider = controls.querySelector("input"), play = controls.querySelector("button");
   const penalties = new WeakMap(), eyes = new WeakMap(), means = new WeakMap();
@@ -106,7 +106,7 @@ function initInstrument() {
       while (used.some(r => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y)) y -= h + 2;
       used.push({x,y,w,h});
       labels.push(`<g transform="translate(${x} ${y})" color="var(--${color})">
-        <rect width="${w}" height="${h}" rx="5" stroke="currentColor" fill="var(--bg)"/>
+        <rect width="${w}" height="${h}" rx="5" stroke="currentColor" fill="var(--canvas)"/>
         ${d ? `<path transform="translate(${(w-108)/2} 0)" d="${d}" fill="none" stroke="currentColor" stroke-width=".65" opacity=".75"/>` : ""}
         <text x="${w/2}" y="${h-6}" fill="currentColor" text-anchor="middle">${escapeHtml(safe)}</text></g>`);
     }
@@ -189,9 +189,9 @@ function initInstrument() {
         const line = Array.from({length:201}, (_,j) => xy(span*(j-100)/100)).join(" ");
         html = `<strong>Through power · 0 V</strong>
           <svg viewBox="0 0 220 66" role="img" aria-label="Normalized Lorentzian transmission, dot at laser wavelength">
-          <path d="M8 8V62H212 M110 8V62" stroke="var(--border)" fill="none"/>
+          <path d="M8 8V62H212 M110 8V62" stroke="var(--line-strong)" fill="none"/>
           <polyline points="${line}" stroke="var(--optical)" fill="none" stroke-width="1.6"/>
-          <circle transform="translate(${xy(pm)})" r="3.5" fill="var(--select)"/></svg>
+          <circle transform="translate(${xy(pm)})" r="3.5" fill="var(--ink)"/></svg>
           <div>±${span.toFixed(1)} pm · FWHM ${width.toFixed(1)} pm</div>
           <div>Laser ${Number(p.lambda_nm)} nm · Δλ ${pm.toFixed(1)} pm</div>
           <div>Single aligned mode · linear EO shift · 0 &lt; κ² &lt; 1</div>`;
@@ -216,7 +216,7 @@ function initInstrument() {
       html += `<div>${escapeHtml(p.name)} · ${p.min ?? "−∞"} to ${p.max ?? "∞"} ${escapeHtml(p.unit || "")}</div>`;
     }
     if (test) html += `<a target="_blank" rel="noopener" href="https://github.com/alexsludds/photonflux/blob/main/tests/test_${test}.py">Model checks ↗</a>`;
-    html += ` <button type="button">Model assumptions ↓</button>`;
+    html += ` <button type="button" class="link-btn">Model assumptions</button>`;
     card.innerHTML = html;
     card.querySelector("button").onclick = () => $("inspector-body").querySelector(".insp-doc")?.scrollIntoView({block:"nearest"});
   }

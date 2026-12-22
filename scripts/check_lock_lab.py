@@ -13,7 +13,7 @@ def check(server, shots=None):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(server)
         page.click('[data-panel="library"]')
-        page.locator("#lab-list .lab-card", has_text="Keeping a ring").click()
+        page.locator("#library .lab-card", has_text="Keeping a ring").click()
         box = page.locator("#lock-lab")
         expect(box).to_be_visible()
         say, following = box.locator(".rl-say"), box.locator(".rl-next")
@@ -92,7 +92,7 @@ def check(server, shots=None):
             return llSelf(llOptics, r.pm.at(-1), r.options.mw * (1 - r.options.dim)); }""")
         box.locator(".rl-edit").click()
         expect(box).to_be_hidden()
-        page.wait_for_selector("#run-status:text('done')", timeout=600000)
+        page.wait_for_selector("#run-status.ok", timeout=600000)
         got = page.evaluate("lastResult.traces.find(t => t.name === 'dT').values.at(-1)")
         assert abs(got - want) < 0.05, f"the editor's ring runs {got} K warm, the lab's {want} K"
         shot("7-editor")

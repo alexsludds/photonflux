@@ -28,5 +28,21 @@
       [{"block": 4096}],
       [{"groups": 3, "size": 3, "g1": 20, "g2": 12, "g3": 32}]
     ]
+  },
+  "cdr": {
+    "card": "Designing a clock recovery loop",
+    "needs": ["ft"],
+    "names": ["CD_CHAPTERS", "cdRun", "CD_KNOBS", "cdStats"],
+    "moves": [
+      [{"start": 0}, {"start": -0.08}],
+      [{"start": 0}, {"start": -0.14}],
+      [{"dfe": true}, {"before": true}],
+      [{"kp": 0.002}, {"kp": 0.01}],
+      [{"ki": 3e-08}],
+      [{"late": 2048}, {"kp": 0.0003, "ki": 1e-09}],
+      [{"kp": 0.0005, "ki": 1e-08}],
+      [{"kp": 0.0001}, {"kp": 3e-05}],
+      [{"dfe": true, "before": true}, {"kp": 0.0005, "ki": 1e-08}]
+    ]
   }
 }

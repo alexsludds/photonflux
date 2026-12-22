@@ -17,12 +17,13 @@ sys.path.insert(0, str(ROOT / "webapp"))
 
 import simulate  # noqa: E402
 
+PLAYS = json.loads((ROOT / "tests/lab-plays.json").read_text())
 needs_node = pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
 
 
 def js(lab: str, expression: str, **values):
     """The value of ``expression`` with the lab loaded and ``values`` as constants."""
-    code = "\n".join((ROOT / "webapp/static" / f"{f}.js").read_text() for f in ("lab-stage", "lab-kit", "eq-lab", "mrm-lab", f"{lab}-lab", "lab"))
+    code = "\n".join((ROOT / "webapp/static" / f"{f}.js").read_text() for f in ("lab-stage", "lab-kit", "eq-lab", "mrm-lab", *(f"{k}-lab" for k in PLAYS[lab].get("needs", [])), f"{lab}-lab", "lab"))
     given = "".join(f"const {k} = {json.dumps(v)};" for k, v in values.items())
     pack = "(k, v) => ArrayBuffer.isView(v) ? Array.from(v) : v"
     out = subprocess.run(["node", "-"], input=f"{code}\n{given}\nconsole.log(JSON.stringify({expression}, {pack}));", capture_output=True, text=True)

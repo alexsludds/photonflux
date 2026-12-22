@@ -12,9 +12,9 @@ const example = id => JSON.parse(fs.readFileSync(path.join(webapp, "examples", i
 
 // Loads the lab, tests its chapters, and returns its globals for further tests.
 module.exports = function boardLab(id) {
-  const { card, names, moves } = JSON.parse(fs.readFileSync(path.join(__dirname, "lab-plays.json"), "utf8"))[id];
+  const { card, names, moves, needs = [] } = JSON.parse(fs.readFileSync(path.join(__dirname, "lab-plays.json"), "utf8"))[id];
   const ctx = vm.createContext({ structuredClone });
-  for (const f of ["lab-stage", "lab-kit", "eq-lab", "mrm-lab", id + "-lab", "lab"])
+  for (const f of ["lab-stage", "lab-kit", "eq-lab", "mrm-lab", ...needs.map(k => k + "-lab"), id + "-lab", "lab"])
     vm.runInContext(fs.readFileSync(path.join(webapp, `static/${f}.js`), "utf8"), ctx);
   const get = code => vm.runInContext(code, ctx), [chapters, run, knobs, stats] = get(`[${names}]`);
 

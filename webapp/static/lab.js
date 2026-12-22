@@ -107,12 +107,13 @@ const labCases = {
     icon: "M4 52 H96 M10 52 V14 M18 52 V30 M26 52 V42 M34 52 V47 M66 52 V44 M74 52 V60 M82 52 V46 M58 26 V20 H90 V26",
     init: open => initFtLab(open),
     name: s => `PAM4 link, pads ${s.gap} mm apart`,
-    apply(sch, s) {
+    apply(sch, s, analysis) {
       labCases["13_ctle_copper_channel"].apply(sch, { loss: 0, post: 0, peaking: s.peaking, noise_rms: s.noise_rms, ffe: s.taps, dfe: 0 });
       const i = sch.instances;
       Object.assign(i.PAT1.settings, { ui: s.ui, v0: -2 * s.volts, v1: 2 * s.volts, tr: s.ui * .5 });
       Object.assign(i.EQ1.settings, { f_p1: s.pole, fp2_mult: 2 });
       i.CH1 = { ...i.CH1, type: "s2p_channel", settings: { file: s.file, z0: 50, n_poles: 60 } };
+      Object.assign(analysis, { t_stop: 4096 * s.ui, points: 65536 });
       sch.globals = { ...sch.globals, baud: 1 / s.ui };
     },
     async show() {
@@ -120,6 +121,24 @@ const labCases = {
       setHint("The editor has no floating taps, so this FFE has a tap at every delay up to the last echo.");
       return shown;
     },
+  },
+  cdr: {
+    example: "50_ami_serdes_link",
+    title: "Designing a clock recovery loop",
+    help: "Find the lock point, track a slow crystal and survive the jitter mask, a thousand symbols late.",
+    icon: "M4 44 H16 V20 H28 V44 H40 V20 H52 V44 H64 V20 H76 V44 H88 V20 H96 M22 56 V50 M46 56 V50 M70 56 V50 M14 8 H86 M78 2 L86 8 L78 14",
+    init: open => initCdrLab(open),
+    name: s => `PAM4 receiver, Kp ${s.kp}`,
+    apply(sch, s, analysis) {
+      const i = sch.instances;
+      Object.assign(i.TX1.settings, { mode: "pam4", ui: s.ui, tr: s.ui / 2, ami_params: "", v0: -.4, v1: .4, rj_ui: 0, sj_ui: 0, dj_ui: 0 });
+      Object.assign(i.CH1.settings, { loss_db: +s.loss.toFixed(2), f_nyq: .5 / s.ui });
+      i.RX1.settings = { model: "pf_rx", noise_rms: .03,
+        ami_params: `ctle_mode=1 ctle_peaking_db=${s.peak} ctle_fp1=${s.pole} dfe_ntaps=${s.dfe ? 1 : 0} cdr_mode=${s.before ? 3 : 2} cdr_kp=${s.kp} cdr_ki=${s.ki}` };
+      Object.assign(analysis, { t_stop: 8192 * s.ui, points: 65536 });
+      sch.globals = { ...sch.globals, baud: 1 / s.ui };
+    },
+    async show() { await runSim(); return ["link"]; },
   },
   "59_tw_mzm_pam4_106g": {
     title: "Co-designing a traveling-wave modulator",
@@ -142,7 +161,7 @@ const labCases = {
 
 function labDocument(doc, spec, design) {
   const d = structuredClone(doc);
-  spec.apply(d.schematic, design);
+  spec.apply(d.schematic, design, d.analysis);
   d.schematic.notes = [];                // they describe the unmodified example
   return d;
 }

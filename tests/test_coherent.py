@@ -164,6 +164,18 @@ def test_least_squares_ffe_undoes_dispersion(taps, works):
     assert (got > 17.0) if works else (got < 14.0), got
 
 
+@pytest.mark.parametrize("n, taps", [(110, 1000), (150, 400), (4096, 65)])
+def test_least_squares_ffe_cannot_fit_noise(n, taps):
+    rng = np.random.default_rng(8)
+    pat = {"mode": "qam", "qam": "qam16", "order": 15, "seed": 1, "ui": 40e-12, "sps": 2, "rrc_beta": 0.1}
+    rx = rng.standard_normal(2 * n) + 1j * rng.standard_normal(2 * n)
+    log = []
+    rep = co.coherent_report(_iq_result(rx, rx, 20e-12), {"patterns": {"src": pat}}, {"probe_i": "I", "probe_q": "Q", "eq": "ls", "eq_taps": taps}, log)
+    assert rep["counted"]["ber"] > 0.3
+    assert any("too many" in m for m in log) == (taps > n // 10)
+    assert any("above -10 dB" in m for m in log)
+
+
 @pytest.mark.parametrize("sps", [1, 5, 8])
 def test_least_squares_ffe_takes_any_sampling(sps):
     pat = {"mode": "qam", "qam": "qam16", "order": 15, "seed": 1, "ui": 40e-12, "sps": sps, "rrc_beta": 0.1 if sps > 1 else 0.0}

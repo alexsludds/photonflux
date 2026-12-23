@@ -349,7 +349,7 @@ const DS_CHAPTERS = [
       <p>No power is lost, because $|H|=1$. Only the timing of the frequencies changes, and neighboring symbols interfere where they overlap.</p>
       $$S=${dsTexNum(r.spread, 2)}\ \text{symbols}$$
       <p>At the decisions, interference is ${(100 * Math.sqrt(r.isi)).toFixed(0)}% of the signal and noise is ${(100 * Math.sqrt(r.noise)).toFixed(0)}%.</p>
-      <p>Interference grows with the light, so a stronger laser cannot help.</p>`,
+      <p>More light lowers the noise but not the interference, which grows with it. From 4 km on, interference alone breaks this link.</p>`,
     ask: "Find the longest fiber that keeps the error rate below 2.4×10⁻⁴, the limit of the usual error correction.",
     goal: ({ now: r, tried }) => [r.o.km === 2.5, r.o.km === 2.5 ? `${labErr(r.ber)} at 2.5 km. One step further it is ${labErr(dsAtKm(r, 3).ber)}, and at 4 km ${labErr(dsAtKm(r, 4).ber)}. Dispersion does not fade a link out. It is a wall.` : tried.size > 1 ? dsPass(r) ? "That works. It can go further." : `${labErr(r.ber)} is too many.` : ""],
     figs: [dsFigSent, dsFigGot, dsFigReach([["a", "simulated"]], () => [["a"]])],
@@ -445,7 +445,7 @@ const DS_CHAPTERS = [
     ask: "Extend the reach to 4 km with the FFE. Then go to 5 km and try to repair that with 31 taps or more.",
     goal({ now: r, tried }) {
       const four = [...tried].some(t => t.o.km === 4 && dsPass(t)), five = [...tried].some(t => t.o.km === 5 && t.o.taps >= 31);
-      return [four && five, four && five ? `The FFE turned 2.5 km into 4 km. But at 5 km even 129 taps leave ${labErr(dsReceive(dsRxOf({ ...r.o, km: 5, taps: 129 })).ber)}, because the hole has reached half the symbol rate.` : four ? r.o.km === 5 ? "Give it more taps." : "4 km works. Now try 5 km." : tried.size > 1 ? `${labErr(r.ber)}.` : ""];
+      return [four && five, four && five ? `The FFE turned 2.5 km into 4 km. But at 5 km even 129 taps leave ${labErr(dsReceive(dsRxOf({ ...r.o, km: 5, taps: 129 })).ber)}, because the hole sits right at half the symbol rate, the worst place. At 6 km it has moved on and the FFE does better, but the link still fails.` : four ? r.o.km === 5 ? "Give it more taps." : "4 km works. Now try 5 km." : tried.size > 1 ? `${labErr(r.ber)}.` : ""];
     },
     figs: [{ name: "Gain at each frequency", legend: [["b", "fiber and photodiode"], ["a", "FFE"], ["ok", "together"], ["ink", "half the symbol rate"]],
       draw(svg, { now: r }) {
@@ -463,7 +463,7 @@ const DS_CHAPTERS = [
       $$\begin{aligned}\text{noise}&:\;${(100 * Math.sqrt(r.noise)).toFixed(0)}\%\\\text{interference}&:\;${(100 * Math.sqrt(r.isi)).toFixed(0)}\%\end{aligned}$$`,
     ask: "Use all 129 taps and switch the noise off. Why does the link still fail?",
     answers: [
-      ["The FFE needs more taps", ({ now: r }) => r.o.taps < 129 ? "Try the largest number." : "The curve has gone nearly flat far below the limit. More taps gain little."],
+      ["The FFE needs more taps", ({ now: r }) => r.o.taps < 129 ? "Try the largest number." : `129 taps reach ${dsRxAt(r, { quiet: true }).snr.toFixed(0)} dB without noise, and the link needs 17.5 dB. The curve rises ever more slowly: twice as many would gain about 1 dB.`],
       ["It amplifies the noise in the holes", ({ now: r }) => r.o.quiet ? "The noise is off, and the errors are still there." : "That is part of it. Switch the noise off and see what remains."],
       ["The photodiode discarded the phase", ({ now: r }) => `Yes. The fiber turned phases, and only turning them back undoes that. The photodiode kept nothing but the power, so there is no phase left to turn. ${r.o.quiet && r.o.taps === 129 ? `Even without noise, the error rate is ${labErr(r.ber)}.` : "Now use all taps and switch the noise off, to be sure."}`, true],
     ],

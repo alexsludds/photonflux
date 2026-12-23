@@ -158,7 +158,9 @@ CATALOG: dict[str, dict] = {
                "outputs i_p/i_n (I) and q_p/q_n (Q). ffe_taps > 0 adds a "
                "complex FFE to the coherent report: least-squares taps half a "
                "symbol apart, trained on the sent symbols. It undoes chromatic "
-               "dispersion if its taps span the pulse spread. It does not "
+               "dispersion if its taps span the pulse spread. The taps are "
+               "fixed, so both lasers need the same frequency and narrow "
+               "lines. It does not "
                "change the simulated currents.",
         "ports": _ports("sig:o lo:o i_p:e i_n:e q_p:e q_n:e"),
         "params": [

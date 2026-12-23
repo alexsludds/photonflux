@@ -247,7 +247,7 @@ fiber's dispersion, and shows how that turns the local oscillator's phase into n
 fiber model cannot fit this much dispersion, so example 61 shows the link without fiber.
 
 **Dispersion in long fiber** closes a PAM4 eye with fiber, then uses transmitter chirp for and against the
-dispersion. It shows why an FFE behind a photodiode cannot undo dispersion, even without noise, and why complex taps
+dispersion. It shows why an FFE behind a photodiode cannot undo 20 km of dispersion, even without noise, and why complex taps
 behind a coherent receiver can. The last chapter designs a 200 Gb/s link over 80 km. `tests/test_disp_lab.py` compares
 the chirped light with the circuit solver and runs example 62, which holds the 80 km in three fiber blocks.
 **FFE taps** on the coherent receiver sets the complex FFE of the coherent report, in any schematic.

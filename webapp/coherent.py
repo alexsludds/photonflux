@@ -207,7 +207,10 @@ def ls_equalize(sig: np.ndarray, tx: np.ndarray, ntaps: int, sps: int = 2,
 
     Output k is the estimate of ``tx[k]``. The taps are centred on the stretch
     of the channel's response that carries the most energy, up to ``max_lag``
-    symbols late, so fiber latency is found and removed. A small diagonal
+    symbols late, so fiber latency is found and removed. Each half of the
+    record gets the taps trained on the other half, so that many taps cannot
+    memorize the symbols they are scored on. The taps are fixed: carrier phase
+    that turns within the record is not followed. A small diagonal
     loading (-30 dB) stands in for noise and keeps the taps finite outside the
     signal's band.
     """
@@ -228,9 +231,14 @@ def ls_equalize(sig: np.ndarray, tx: np.ndarray, ntaps: int, sps: int = 2,
     n = int(np.sum(at[:, -1] < len(x)))          # the last symbols lack samples
     at = at[:n]
     X = np.where(at >= 0, x[np.maximum(at, 0)], 0.0)
-    R = X.conj().T @ X
-    R += np.eye(ntaps) * 1e-3 * np.trace(R).real / ntaps
-    return X @ np.linalg.solve(R, X.conj().T @ tx[:n])
+    out = np.empty(n, complex)
+    first_half = np.arange(n) < n // 2
+    for train in (first_half, ~first_half):
+        A = X[train]
+        R = A.conj().T @ A
+        R += np.eye(ntaps) * 1e-3 * np.trace(R).real / ntaps
+        out[~train] = X[~train] @ np.linalg.solve(R, A.conj().T @ tx[:n][train])
+    return out
 
 
 def freq_offset_estimate(sym: np.ndarray, symbol_rate: float,
@@ -444,8 +452,18 @@ def receive(rx: np.ndarray, const: np.ndarray, m: int, cfg: dict,
     elif eq == "ls":
         if tx is None:
             raise ValueError("the least-squares equalizer needs the sent symbols")
+        most = max(1, min(len(sig) // sps // 10, 1024))
+        if ntaps > most:
+            log.append(f"coherent: WARNING {ntaps} FFE taps are too many for "
+                       f"this record, using {most}. Run more symbols")
+            ntaps = most
         syms = ls_equalize(sig, tx, ntaps, sps=sps)
         log.append(f"coherent: least-squares complex FFE, {ntaps} taps at T/2")
+        ref = tx[:len(syms)]
+        if np.mean(np.abs(syms - ref) ** 2) > 0.1 * np.mean(np.abs(ref) ** 2):
+            log.append("coherent: WARNING the FFE leaves an error above -10 dB: "
+                       "too few taps, or lasers whose phase or frequency "
+                       "drifts during the record")
     else:
         # sample at symbol centres (best of sps phases if pulse-shaped)
         syms = _downsample(sig, sps, const)

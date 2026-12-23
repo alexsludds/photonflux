@@ -430,7 +430,7 @@ const DS_CHAPTERS = [
     figs: [dsFigFadeChirp, dsFigGot, dsFigReach([["ref", "α = 0"], ["a", "α = −0.5"], ["b", "α = −1"]], () => [["ref", { alpha: 0 }], ["a", { alpha: -.5 }], ["b", { alpha: -1 }]])],
   },
   {
-    name: "Equalize the current", start: { ...DS_START, km: 4 }, knobs: ["taps", "km"],
+    name: "Adding Rx FFE", start: { ...DS_START, km: 4 }, knobs: ["taps", "km"],
     text: "Take the chirp away again and work at the receiver. A standard feed-forward equalizer (FFE) adds delayed copies of the photodiode's current, each with its own weight. It undoes the slow filters of cables and circuits well.",
     math: ({ now: r }) => String.raw`<p>With $M=${r.o.taps}$ taps half a symbol apart:</p>
       $$y_k=\sum_{m}w_m\,I\big(kT-m\tfrac T2\big)$$

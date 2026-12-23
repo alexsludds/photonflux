@@ -379,7 +379,7 @@ const DS_CHAPTERS = [
       <p>No power is lost, because $|H|=1$. Only the timing of the frequencies changes, and neighboring symbols interfere where they overlap.</p>
       $$S=${dsTexNum(r.spread, 2)}\ \text{symbols}$$
       <p>At the decisions, interference is ${(100 * Math.sqrt(r.isi)).toFixed(0)}% of the signal and noise is ${(100 * Math.sqrt(r.noise)).toFixed(0)}%.</p>
-      <p>More light lowers the noise but not the interference, which grows with it. From 4 km on, interference alone breaks this link.</p>`,
+      <p>More light lowers the noise but not the interference, which grows with it. From 3.5 km on, interference alone breaks this link.</p>`,
     derive: String.raw`<h4>No power is lost</h4>
       <p>Power is the same in time and in frequency, and $|H|=1$:</p>
       $$\int|E_\text{out}|^2dt=\int|H\hat E|^2df=\int|E|^2dt$$
@@ -389,8 +389,8 @@ const DS_CHAPTERS = [
       $$\text{SNR}=\frac{g^2\,\overline{(P_k-\bar P)^2}}{\overline{e_k^2}+\sigma^2}$$
       <p>Gaussian noise crosses a threshold at distance $d$ with probability</p>
       $$Q\Big(\frac d\sigma\Big)=\int_{d/\sigma}^\infty\frac{e^{-x^2/2}}{\sqrt{2\pi}}\,dx$$
-      <p>The lab adds this up for every simulated symbol and each threshold $c$ next to its level. With Gray coding, one wrong step is one wrong bit of two:</p>
-      $$\text{BER}=\frac{1}{2N}\sum_k\sum_{c}Q\Big(\frac{|y_k-c|}{\sigma}\Big)$$
+      <p>The lab adds this up for every simulated symbol and each threshold $c$ next to its level. The distance $d_{k,c}$ is negative if interference has already pushed the sample across. With Gray coding, one wrong step is one wrong bit of two:</p>
+      $$\text{BER}=\frac{1}{2N}\sum_k\sum_{c}Q\Big(\frac{d_{k,c}}{\sigma}\Big)$$
       <h4>The SNR that this needs</h4>
       <p>Take four levels at $\pm d$ and $\pm3d$. Their power is $5d^2$, and a symbol has $\tfrac32$ thresholds beside it on average:</p>
       $$\text{BER}\approx\tfrac34\,Q\Big(\sqrt{\text{SNR}/5}\Big)$$

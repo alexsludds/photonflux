@@ -559,7 +559,6 @@ pre.modal-body { margin: 0; font: 12px/1.6 var(--mono); tab-size: 4; padding-top
 .lab-card b { display: block; font-weight: 500; line-height: 1.3; }
 .lab-card small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--ink-3); }
 #learn .lab-card { width: calc(100% + 16px); margin: 0 -8px; }
-#library .lab-card { width: calc(100% - 12px); margin: 0 6px; }
 
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; }
 .keys div { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line); }

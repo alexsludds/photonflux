@@ -75,12 +75,13 @@ function labStage(lab) {
       <button class="rl-close">Close</button></header>
     <div class="rl-body">
       <section class="rl-side">
-        <h3></h3><p class="rl-text"></p><div class="rl-math"></div><p class="rl-ask"></p><div class="rl-answers"></div>
+        <h3></h3><p class="rl-text"></p><p class="rl-ask"></p><div class="rl-answers"></div>
         ${Object.entries(knobs).map(([name, k]) => `<label class="rl-knob" data-knob="${name}">${isSwitch(k)
           ? `<span>${k.label}<input type="checkbox" role="switch"></span>`
           : `<span>${k.label}<output></output></span><input type="range" min="0" max="${k.values.length - 1}">`}</label>`).join("")}
         <ul class="rl-spec"></ul><p class="rl-say" role="status"></p>${lab.extra || ""}
         <div class="rl-go"><button class="rl-next">Next</button><button class="rl-edit">Open this design in the editor</button></div>
+        <div class="rl-math"></div>
         <details><summary>What this includes</summary><p>${lab.about}</p></details>
       </section>
       <section class="rl-stage">${lab.stage}</section>

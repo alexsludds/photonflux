@@ -47,8 +47,9 @@ test("a PAM4 ring design sets the ring, the laser and the drive levels", () => {
 });
 
 test("a sequence detection design opens its example at the lab's symbol rate", () => {
-  const sch = open("mlsd", { loss: 20, gbd: 12.5, post: 0, peaking: 0, ffe: 9, dfe: 1, noise_rms: .004 });
-  assert.equal(sch.globals.baud, 12.5e9);
-  assert.ok(Math.abs(sch.instances.PAT1.settings.ui / 80e-12 - 1) < 1e-12);
+  const sch = open("mlsd", { loss: 35, gbd: 80, post: 0, peaking: 0, ffe: 9, dfe: 1, noise_rms: .002, parts: { CH1: { f_nyq: 50e9 } } });
+  assert.equal(sch.globals.baud, 80e9);
+  assert.ok(Math.abs(sch.instances.PAT1.settings.ui / 12.5e-12 - 1) < 1e-12);
   assert.equal(sch.instances.RXFFE1.settings.n_taps, 9);
+  assert.deepEqual([sch.instances.CH1.settings.f_nyq, sch.instances.CH1.settings.loss_db], [50e9, 35]);
 });

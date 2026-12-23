@@ -34,6 +34,7 @@ DESIGNS = {
                       "tx": taps(2, 0.02, -0.06, 1, -0.12, 0.03)},
     "a broad ring": {**BASE, "kb": 0.2, "lock": -90},
     "a slow driver": {**BASE, "kb": 0.05, "lock": -15, "ghz": 19.3, "tx": taps(1, -0.1, 1, -0.08)},
+    "a bond wire": {**BASE, "kb": 0.06, "lock": -15, "wire": True, "tx": taps(2, 0.05, -0.16, 1, -0.06, 0.08)},
 }
 SKIP = 16                                 # symbols left out while the circuit settles
 
@@ -92,7 +93,7 @@ def test_scores_match_stateye():
     from photonflux.signals import pam4_gray, prbs
 
     bits = np.roll(pam4_gray(np.tile(prbs(13), 2)), 64)
-    for name in ("a broad ring", "a slow driver"):         # minutes each
+    for name in ("a broad ring", "a slow driver", "a bond wire"):         # minutes each
         design = DESIGNS[name]
         light, oma, tdecq, short, main = lab(
             "(() => { const s = mrScope(design, Uint8Array.from(bits));"

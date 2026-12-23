@@ -129,8 +129,8 @@ examples and the parts of the open circuit. `E` opens the Library, `L` opens Lea
 ## Learn, Library and writing lessons
 
 The left panel has three tabs. **Parts** is the component palette. **Library**
-holds the guided experiments, then every reference testbench in `examples/`, in
-collapsible groups with a search. **Learn** holds the interactive lessons,
+holds every reference testbench in `examples/`, in collapsible groups with a
+search. **Learn** holds the guided experiments, then the interactive lessons,
 grouped into chapters.
 
 A **lesson** is a slide deck tied to a live testbench. Opening one loads its
@@ -163,7 +163,7 @@ open lesson rewords its slides in place.
 
 ## Experiments
 
-Open the **Library** tab in the left panel. The guided experiments are at the top.
+Open the **Learn** tab in the left panel. The guided experiments are at the top.
 
 **Can SKY130 drive a ring at 53 GBd?** opens a full-screen challenge in four steps. Start from a
 closed optical eye, find what closes it, size the SKY130 driver, place the laser,
@@ -179,9 +179,9 @@ driver of 27 GHz. The first shows the testbench: the signal's path, and where ea
 Then find the laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit
 error rate, and see that they differ. The detuning sweep marks the best point of each, and of
 extinction ratio, OMA and OMA − TDECQ, among detunings with 3.5 dB of extinction ratio. Then choose
-bus coupling, ring radius, drop coupling and laser power. Next, rescue a transmitter whose 11 GHz
-driver closes its eye: choose the pre- and post-cursor taps of its FFE (the lab finds the values),
-see that tuning them for TDECQ alone gives away too much OMA, balance the two, and leave the rest
+bus coupling, ring radius, drop coupling and laser power. Next, rescue a transmitter whose driver sits on a
+ringing bond wire, which closes its eye: choose the pre- and post-cursor taps of its FFE (the lab finds the
+values), balance TDECQ against OMA, see that tuning for TDECQ alone gives away too much OMA, and leave the rest
 of the intersymbol interference to the receive FFE. Then switch on level correction, which holds
 RLM at 1, and finish with one design that meets every target. Buttons there load the best design
 for RLM, TDECQ, OMA − TDECQ or bit error rate alone. `mrm-lab.js` solves the ring's field equation
@@ -204,11 +204,13 @@ decisions.
 solves the circuit live and shows the Link report. After changing example 13
 or its models, run `python scripts/capture_eq_lab.py`.
 
-**Beyond the DFE with MLSD** is its sequel, in six steps. Speed the same link up
-until the FFE's noise breaks it, leave a post-cursor for a DFE, watch one wrong decision cause the
+**Understanding MLSD** is its sequel, in six steps, on a modern link: 100 GBd PAM4 over a trace that
+loses 35 dB at 50 GHz. Speed it up until the FFE's noise breaks it, leave a post-cursor for a DFE, watch one wrong decision cause the
 next, then recover the link with maximum-likelihood sequence detection (MLSD) and see what its
-memory costs. The lab decides 400,000 random symbols per setting and counts the errors. It uses
-the saved responses in `eq-lab.json`, which also give the response at other symbol rates.
+memory costs. The formulas are derived step by step, with the current design's numbers.
+The lab decides 400,000 random symbols per setting and counts the errors. It uses the saved responses in
+`mlsd-lab.json`, which also give the response at other symbol rates. After changing example 13 or its
+models, run `python scripts/capture_mlsd_lab.py`.
 The editor has no MLSD block, so **Open this design in the editor** shows the FFE and DFE receiver.
 
 **Keeping a ring on its laser** has six steps. Watch heat pull example 58's self-heating

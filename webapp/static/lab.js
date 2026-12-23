@@ -1,4 +1,4 @@
-// The guided experiments listed in the library and the Learn panel. Each opens a full-screen
+// The guided experiments at the top of the Learn panel. Each opens a full-screen
 // lab (ring-lab.js, eq-lab.js, ...) built on a Library example, which is the key here unless
 // `example` names it. "Open this design in the editor" applies the chosen design to that
 // example and solves it live.
@@ -26,11 +26,17 @@ const labCases = {
     icon: "M0 56 H100 M50 8 A20 20 0 1 1 49.9 8 M18 4 H82 M12 20 V44 M6 38 L12 44 L18 38 M88 44 V20 M82 26 L88 20 L94 26",
     init: open => initMrmLab(open),
     name: s => `PAM4 ring, ${s.radius} µm, ${s.detune_pm} pm`,
-    apply({ instances: i }, s) {
+    apply({ instances: i, wires }, s) {
       Object.assign(i.RING1.settings, { radius_um: s.radius, kappa2: s.kb, kappa2_drop: s.kd, loss_db_m: s.loss_db_m });
       i.RING1.settings.lambda_nm = i.LAS1.settings.wavelength_nm = i.RING1.settings.lambda_res_nm + s.detune_pm / 1000;
       i.LAS1.settings.power = s.mw / 1000;
       i.RD1.settings.R = s.ohms;
+      if (s.wire) {                      // between the driver and the ring, a bond wire and its pad
+        i.LB1 = { type: "inductor", x: 230, y: 10, rot: 0, settings: { L: s.wire.nh * 1e-9 } };
+        i.CP1 = { type: "capacitor", x: 320, y: 38, rot: 90, settings: { C: s.wire.pad_ff * 1e-15 } };
+        i.GND4 = { type: "ground", x: 330, y: 90, rot: 0, settings: {} };
+        wires.splice(wires.findIndex(w => w.from === "RD1,p2"), 1, ...[["RD1,p2", "LB1,p1"], ["LB1,p2", "RING1,vp"], ["LB1,p2", "CP1,p1"], ["CP1,p2", "GND4,p1"]].map(([from, to]) => ({ from, to })));
+      }
       Object.assign(i.PRBS1.settings, { ffe_pre2: s.ffe[0], ffe_pre: s.ffe[1], ffe_post: s.ffe[2], ffe_post2: s.ffe[3], level1_shift: s.shifts[0], level2_shift: s.shifts[1], rj_ui: 0, sj_ui: 0, dj_ui: 0 });
     },
     async show() { await runSim(); return ["eye", "popt"]; },
@@ -67,19 +73,21 @@ const labCases = {
   },
   mlsd: {
     example: "13_ctle_copper_channel",
-    title: "Beyond the DFE with MLSD",
+    title: "Understanding MLSD",
     help: "Push a link past its DFE, then rescue it with maximum-likelihood sequence detection (MLSD).",
     icon: "M4 8 L27 24 L50 40 L73 24 L96 56 M4 40 L27 56 L50 40 M27 24 L50 8 L73 24 M50 40 L73 56 L96 40",
     init: open => initMlsdLab(open),
     name: s => `PAM4 link, ${s.loss} dB trace, ${s.gbd} GBd`,
-    apply(sch, s) {
+    apply(sch, s, doc) {
+      for (const [id, settings] of Object.entries(s.parts)) Object.assign(sch.instances[id].settings, settings);
       labCases["13_ctle_copper_channel"].apply(sch, s);
       sch.instances.PAT1.settings.ui = 1e-9 / s.gbd;
       sch.globals = { ...sch.globals, baud: s.gbd * 1e9 };
+      Object.assign(doc.analysis, { t_stop: 2048e-9 / s.gbd, points: 2048 * 9 });   // the solver returns at most 20,000 points
     },
     async show() {
       const shown = await labCases["13_ctle_copper_channel"].show();
-      setHint("The editor has no MLSD block, so this shows the FFE, with the DFE if the design needs more.");
+      setHint("The editor has no MLSD block, so this shows the FFE, with the DFE if the design needs more. The run starts from rest, and this trace takes hundreds of symbols to settle, so its bit error rate reads higher than the lab's.");
       return shown;
     },
   },
@@ -104,7 +112,7 @@ const labCases = {
 
 function labDocument(doc, spec, design) {
   const d = structuredClone(doc);
-  spec.apply(d.schematic, design);
+  spec.apply(d.schematic, design, d);
   d.schematic.notes = [];                // they describe the unmodified example
   return d;
 }

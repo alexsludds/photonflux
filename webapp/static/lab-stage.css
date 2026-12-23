@@ -26,6 +26,9 @@
 .rl-ask { font-weight:600; }
 .rl-math { margin:0 0 14px; padding:12px 14px; border:1px solid var(--line); border-radius:6px; background:var(--canvas); font-size:13px; }
 .rl-side .rl-math p { margin:0; color:var(--ink-2); }
+.rl-side .rl-math p + p { margin-top:10px; }
+.rl-math h4 { margin:14px 0 6px; font-size:13px; font-weight:600; }
+.rl-math b { font-weight:600; color:var(--ink); }
 .rl-math .katex-display { margin:8px 0 12px; padding:2px 0; overflow-x:auto; overflow-y:hidden; }
 .rl-math .katex { font-size:1.08em; }
 .rl-answers { display:grid; gap:8px; margin-bottom:14px; }

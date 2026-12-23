@@ -56,9 +56,9 @@ test("every chapter starts unfinished and can be finished", () => {
   assert.ok(play(3, [{ radius: 7 }, { kd: .003 }]));
   assert.ok(play(4, [{ mw: 2.5 }, { mw: 2.25 }], true));
   assert.ok(!play(4, [{ mw: 2.25 }]));
-  assert.ok(play(5, [{ txpre: 1 }, { txpost: 1 }, { keep: true }]));
-  assert.ok(play(5, [{ txpost: 1 }, { keep: true }]));
-  assert.ok(!play(5, [{ txpre: 1 }, { keep: true }]));
+  assert.ok(play(5, [{ txpre: 1 }, { txpost: 1 }, { txpost: 2 }, { txpre: 2 }, { keep: false }]));
+  assert.ok(play(5, [{ keep: false }, { txpost: 2 }, { txpre: 2 }, { keep: true }]));
+  assert.ok(!play(5, [{ txpre: 1 }, { txpost: 2 }, { keep: false }]));
   assert.ok(play(6, [{ rxpre: 1 }, { rxpost: 3 }, { keep: false }]));
   assert.ok(play(7, [{ even: true }, { lock: -30 }]));
   assert.ok(play(8, [{ radius: 7 }, { kd: .003 }, { even: true }, { mw: 2.25 }]));
@@ -86,7 +86,7 @@ test("transmit taps score best at the transmitter, and the receiver has no say i
     const x = r({ ...tx, keep }), score = y => (keep ? 10 * Math.log10(y.oma) : 0) - y.tdecq, bare = r({});
     near(x.tx.taps.reduce((a, c) => a + Math.abs(c), 0), 1, 1e-9);      // the driver's peak is fixed
     assert.ok(x.er >= LIMITS.er && x.tx.pre === (tx.txpre || 0) && x.tx.taps.length === 1 + (tx.txpre || 0) + (tx.txpost || 0));
-    assert.ok(keep ? x.net > bare.net + .4 : x.tdecq < bare.tdecq - 3);
+    assert.ok(keep ? x.net > bare.net + 1 : x.tdecq < bare.tdecq - 3);
     assert.deepEqual(r({ ...tx, keep, rxpre: 1, rxpost: 3, mw: 1 }).tx, x.tx);
     // no single tap change of 0.02 of the main one does better, by more than the quick search can see
     const rel = x.tx.taps.map(c => c / x.tx.taps[x.tx.pre]), best = score(ctx.mrScope({ ...start, tx: x.tx }));
@@ -97,10 +97,17 @@ test("transmit taps score best at the transmitter, and the receiver has no say i
   }
 });
 
+test("on the poor transmitter every transmit tap has work to do", () => {
+  const at = o => ctx.mrRun({ ...chapters[5].start, ...o }), nets = [[0, 0], [0, 1], [1, 1], [1, 2], [2, 2]].map(([txpre, txpost]) => at({ txpre, txpost }).net);
+  for (let i = 1; i < nets.length; i++) assert.ok(nets[i] > nets[i - 1] + .08, nets.join());
+  const { taps, pre } = at({ txpre: 2, txpost: 2 }).tx, rel = taps.map(c => c / taps[pre]);
+  assert.ok(rel[0] > .03 && rel[1] < -.1 && rel[3] < -.03 && rel[4] > .05, rel.join());
+});
+
 test("a poor transmitter needs balanced taps to pass, and the receiver does best with those", () => {
   const at = o => ctx.mrRun({ ...chapters[6].start, rxpre: 1, rxpost: 3, ...o });
   const bare = at({ txpre: 0, txpost: 0 }), even = at({}), greedy = at({ keep: false });
-  assert.ok(bare.tdecq > 5.5 && even.tdecq < 3.4 && greedy.tdecq < 2);                   // 3.4 dB is 802.3cd's limit
+  assert.ok(bare.tdecq > 6 && even.tdecq < 3.4 && greedy.tdecq < 2);                   // 3.4 dB is 802.3cd's limit
   assert.ok(even.net > greedy.net + .2 && even.net > bare.net + .5 && greedy.oma < even.oma - 1.5);
   assert.ok(even.ber < LIMITS.ber && bare.ber > 2 * even.ber && greedy.ber > 2 * even.ber && greedy.ber > LIMITS.ber);
   // along the way from no taps to too many, the bit error rate and OMA − TDECQ peak together

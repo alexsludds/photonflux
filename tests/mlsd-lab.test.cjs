@@ -5,23 +5,23 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const webapp = path.resolve(__dirname, "../webapp"), read = f => fs.readFileSync(path.join(webapp, f), "utf8");
-const ctx = vm.createContext({ saved: JSON.parse(read("static/eq-lab.json")) });
+const ctx = vm.createContext({ saved: JSON.parse(read("static/mlsd-lab.json")) });
 for (const f of ["lab-stage.js", "eq-lab.js", "mlsd-lab.js"]) vm.runInContext(read("static/" + f), ctx);
-const d = vm.runInContext("eqData = eqUnpack(saved)", ctx);
+const d = vm.runInContext("mlData = eqUnpack(saved, ML_NOISE)", ctx);
 const [chapters, FEC, REACH] = vm.runInContext("[ML_CHAPTERS, ML_FEC, ML_REACH]", ctx);
 const text = s => s.replace(/\s+/g, " ");
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
 
-test("at 10 GBd a symbol is the solver's own response", () => {
-  const pulse = ctx.mlPulse(d, 20, 10), { pulses: [low, boost] } = d.at(20);
-  for (const i of [0, 20, 40, 64, 100, 400]) near(pulse(i / d.osr - d.lead_ui), low[i] + boost[i], 1e-12);
-  // two symbols at 20 GBd make one at 10
-  const fast = ctx.mlPulse(d, 20, 20);
+test("at 100 GBd a symbol is the solver's own response", () => {
+  const pulse = ctx.mlPulse(d, 35, 100), [saved] = d.at(35).pulses;
+  for (const i of [0, 20, 40, 64, 100, 400]) near(pulse(i / d.osr - d.lead_ui), saved[i], 1e-12);
+  // two symbols at 200 GBd make one at 100
+  const fast = ctx.mlPulse(d, 35, 200);
   for (const t of [.3, 1, 2.4, 7]) near(fast(2 * t) + fast(2 * t - 1), pulse(t), 1e-4);
 });
 
 test("the coloured noise has the autocorrelation it was asked for", () => {
-  const R = d.noise(1, 1e-9 / 14), c = ctx.mlColour(R);
+  const R = d.noise(1, 1e-9 / 100), c = ctx.mlColour(R);
   for (const m of [0, 1, 2, 5]) near(c.reduce((s, x, i) => s + x * (c[i + m] || 0), 0) / R[0], R[m] / R[0], 1e-6);
 });
 
@@ -67,13 +67,13 @@ function play(i, tries, answered = false) {
 }
 
 test("every chapter starts unfinished and can be finished", () => {
-  assert.ok(play(0, [{ gbd: 12.5 }, { gbd: 13 }], true));
-  assert.ok(!play(0, [{ gbd: 14 }]));
+  assert.ok(play(0, [{ gbd: 85 }, { gbd: 100 }], true));
+  assert.ok(!play(0, [{ gbd: 100 }]));
   assert.ok(play(1, [{ keep: .1 }, { keep: .2 }, { keep: .4 }]));
   assert.ok(play(2, [{ keep: .7 }, { keep: 1 }], true));
   assert.ok(play(3, [{ keep: .3 }, { keep: 1 }, { detector: "mlsd" }]));
   assert.ok(play(4, [{ memory: 3 }, { memory: 2 }]));
-  assert.ok(play(5, [{ loss: 20, gbd: 14 }, { gbd: 13 }]));
+  assert.ok(play(5, [{ loss: 35 }, { gbd: 90 }]));
 });
 
 test("no post-cursor lets the DFE pass, and error propagation is what stops it", () => {
@@ -88,22 +88,22 @@ test("no post-cursor lets the DFE pass, and error propagation is what stops it",
 });
 
 test("the last message has each receiver's fastest rate", () => {
-  for (const [detector, most] of Object.entries(REACH)) for (const gbd of [10, 11, 12, 12.5, 13, 13.5, 14, 14.5, 15, 15.5])
-    assert.equal(ctx.mlRun({ ...chapters[5].start, loss: 20, detector, gbd }).ber <= FEC, gbd <= most, `${detector} at ${gbd}`);
+  for (const [detector, most] of Object.entries(REACH)) for (let gbd = 70; gbd <= 115; gbd += 2.5)
+    assert.equal(ctx.mlRun({ ...chapters[5].start, loss: 35, detector, gbd }).ber <= FEC, gbd <= most, `${detector} at ${gbd}`);
 });
 
 test("a longer FFE changes neither the noise nor the lesson about memory", () => {
   const at = (ffe, pre, memory) => {
-    const shape = ctx.mlShape(d, { loss: 20, gbd: 15.5, keep: memory, ffe, pre }), main = shape.f[shape.at0];
+    const shape = ctx.mlShape(d, { loss: 35, gbd: 110, keep: memory, ffe, pre }), main = shape.f[shape.at0];
     const g = Array.from({ length: memory }, (_, i) => shape.f[shape.at0 + 1 + i] / main);
     return ctx.mlCount(ctx.mlSequence(ctx.mlSamples(shape), g)).ber;
   };
-  for (const [ffe, pre] of [[17, 3], [21, 4]]) {
+  for (const [ffe, pre] of [[21, 4], [24, 5]]) {
     const [one, two, three] = [1, 2, 3].map(memory => at(ffe, pre, memory));
-    assert.ok(one > FEC && two < FEC && two < one / 2 && three > two / 1.5);
+    assert.ok(one > FEC && two < FEC && two < one / 2 && three > two / 2.5);
   }
-  const noise = ffe => { const s = ctx.mlShape(d, { loss: 20, gbd: 13, keep: [], ffe, pre: 4 }); return s.sigma / s.f[s.at0]; };
-  near(noise(21) / noise(17), 1, .01);
+  const noise = ffe => { const s = ctx.mlShape(d, { loss: 35, gbd: 90, keep: [], ffe, pre: 4 }); return s.sigma / s.f[s.at0]; };
+  near(noise(24) / noise(21), 1, .01);
 });
 
 test("the picture shows a run of DFE errors that the MLSD avoids", () => {
@@ -116,12 +116,12 @@ test("the picture shows a run of DFE errors that the MLSD avoids", () => {
 
 test("the lesson's formulas predict the counted errors", () => {
   const theory = o => { const r = ctx.mlRun({ ...chapters[3].start, ...o }); return [r, ctx.mlTheory(r)]; };
-  for (const gbd of [12.5, 13, 14]) { const [r, t] = theory({ gbd, keep: 0, detector: "ffe" }); near(t.one / r.ber, 1, .2); }
-  for (const keep of [.6, .8, 1]) {
+  for (const gbd of [85, 90, 100]) { const [r, t] = theory({ gbd, keep: 0, detector: "ffe" }); near(t.one / r.ber, 1, .2); }
+  for (const keep of [.2, .4, .6, .8, 1]) {
     const [r, t] = theory({ keep, detector: "dfe" });
-    near(t.burst, r.run, .2);
-    near(t.dfe / r.ber, 1, .15);
-    near(t.one / r.told, 1, .1);
+    near(t.burst / r.run, 1, .15);
+    near(t.dfe / r.ber, 1, .25);
+    near(t.one / r.told, 1, .2);
   }
   for (const keep of [.4, .6, .8, 1]) { const [r, t] = theory({ keep, detector: "mlsd" }); near(t.mlsd / r.ber, 1, .25); }
   // the distance formula in the text

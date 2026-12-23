@@ -12,8 +12,8 @@ def check(server, shots=None):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(server)
-        page.click('[data-panel="library"]')
-        page.locator("#library .lab-card", has_text="Keeping a ring").click()
+        page.click('[data-panel="learn"]')
+        page.locator("#learn .lab-card", has_text="Keeping a ring").click()
         box = page.locator("#lock-lab")
         expect(box).to_be_visible()
         say, following = box.locator(".rl-say"), box.locator(".rl-next")

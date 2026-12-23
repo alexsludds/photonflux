@@ -35,3 +35,9 @@ test("one open eye does not establish a skew window", () => {
   assert.ok(center.eye >= 3.3);
   assert.equal(c.goal({ now: center, tried: new Set([now, center]) })[0], false);
 });
+
+test("the driver opens in the editor with its transient analysis", () => {
+  const doc = get("labDocument")({ schematic: {}, analysis: { mode: "ac" } }, get("labCases.drv"), get("DR_START"));
+  assert.equal(doc.analysis.mode, "transient");
+  assert.equal(doc.analysis.t_stop, get("DR.bits * DR_UI"));
+});

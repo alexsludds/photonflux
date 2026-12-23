@@ -266,3 +266,17 @@ def test_802_3cd_main_tap_floor():
     assert tap_limit_violations([-0.4, 1.8, -0.4], 1, limits="802.3cd") == []
     assert tap_limit_violations([0, 0, 0, 1, 0], 3, limits="802.3cd")
     assert tap_limit_violations([0, 1, -1.2, 1.2], 1, limits="802.3cd")   # not the largest
+
+
+def test_tdecq_optimal_searches_with_too_many_pre_cursors():
+    """More pre-cursors than the standard allows are reported, not searched for
+    in vain: the other limits still hold and TDECQ still improves."""
+    from photonflux.ref_equalizer import ffe_tdecq_optimal
+
+    w, sym, sps = _isi_pam4(n=2400, post=0.2)
+    w = w + 0.01 * np.random.default_rng(1).standard_normal(w.size)
+    seen = []
+    _, info = ffe_tdecq_optimal(w, 1e-12, 1e3 / sps, symbols=sym, n_taps=7, n_pre=3, max_evals=12,
+                                limits="802.3cd", progress=lambda *a: seen.append(a[2]))
+    assert len(info["violations"]) == 1 and "pre-cursor" in info["violations"][0]
+    assert info["tdecq"] <= seen[0] < 10

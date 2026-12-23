@@ -11,8 +11,8 @@ PLAYS = json.loads((Path(__file__).parent.parent / "tests/lab-plays.json").read_
 def play(page, server, lab, shots, editor):
     spec = PLAYS[lab]
     page.goto(server)
-    page.click('[data-panel="library"]')
-    page.locator("#library .lab-card", has_text=spec["card"]).click()
+    page.click('[data-panel="learn"]')
+    page.locator("#learn .lab-card", has_text=spec["card"]).click()
     box = page.locator(f"#{lab}-lab")
     expect(box).to_be_visible()
 
@@ -26,6 +26,8 @@ def play(page, server, lab, shots, editor):
         assert box.evaluate("b => b.scrollWidth <= innerWidth")
         assert box.locator(".lk-figs :is(svg, canvas)").evaluate_all("a => a.every(e => e.clientHeight > 80 || e.getBoundingClientRect().height > 80)")
         assert box.locator(".katex-error").count() == 0
+        wide = box.locator(".rl-derive .katex-display").evaluate_all("a => a.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => [e.scrollWidth - e.clientWidth, e.textContent.slice(0, 60)])")
+        assert not wide, wide
 
     guided = lab in {"amp", "gm", "tia", "drv", "da"}
     for i, moves in enumerate(spec["moves"], 1):

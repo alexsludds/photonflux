@@ -1,0 +1,658 @@
+{
+ "title": "PID controller with an RC plant",
+ "group": "Electronics — feedback and control",
+ "description": "An op-amp PID holds the output of three RC stages at a reference. Tune each term and read the phase margin of the loop.",
+ "schematic": {
+  "notes": [
+   {
+    "x": 80,
+    "y": -90,
+    "title": "PID controller",
+    "lines": [
+     "ERR subtracts vout from vref. Each op amp makes one term:",
+     "Kp = RP/RPI, integral time RI x CI, derivative time RD x CD.",
+     "SUM adds the three terms."
+    ]
+   },
+   {
+    "x": 720,
+    "y": -90,
+    "title": "Plant",
+    "lines": [
+     "Three RC stages of 1 us each. The buffers keep them",
+     "from loading each other. VD adds a disturbance",
+     "at the plant input."
+    ]
+   },
+   {
+    "x": 1180,
+    "y": -90,
+    "title": "Loop gain",
+    "lines": [
+     "VT measures the loop gain without opening",
+     "the loop. Run the AC analysis to read",
+     "the phase margin."
+    ]
+   }
+  ],
+  "instances": {
+   "VREF": {
+    "type": "vdc",
+    "x": 80,
+    "y": 430,
+    "rot": 0,
+    "settings": {
+     "V": 1.0,
+     "delay": 1e-06
+    }
+   },
+   "G1": {
+    "type": "ground",
+    "x": 80,
+    "y": 490,
+    "rot": 0,
+    "settings": {}
+   },
+   "ERR": {
+    "type": "opamp",
+    "x": 160,
+    "y": 390,
+    "rot": 0,
+    "settings": {
+     "A": 1.0
+    }
+   },
+   "G2": {
+    "type": "ground",
+    "x": 180,
+    "y": 450,
+    "rot": 0,
+    "settings": {}
+   },
+   "OP": {
+    "type": "opamp",
+    "x": 460,
+    "y": 200,
+    "rot": 0,
+    "settings": {
+     "A": 1000000.0
+    }
+   },
+   "G3": {
+    "type": "ground",
+    "x": 440,
+    "y": 260,
+    "rot": 0,
+    "settings": {}
+   },
+   "G4": {
+    "type": "ground",
+    "x": 480,
+    "y": 260,
+    "rot": 0,
+    "settings": {}
+   },
+   "RPI": {
+    "type": "resistor",
+    "x": 360,
+    "y": 210,
+    "rot": 0,
+    "settings": {
+     "R": 10000.0
+    }
+   },
+   "RP": {
+    "type": "resistor",
+    "x": 460,
+    "y": 150,
+    "rot": 0,
+    "settings": {
+     "R": 20000.0
+    }
+   },
+   "RSP": {
+    "type": "resistor",
+    "x": 600,
+    "y": 220,
+    "rot": 0,
+    "settings": {
+     "R": 10000.0
+    }
+   },
+   "OI": {
+    "type": "opamp",
+    "x": 460,
+    "y": 380,
+    "rot": 0,
+    "settings": {
+     "A": 1000000.0
+    }
+   },
+   "G5": {
+    "type": "ground",
+    "x": 440,
+    "y": 440,
+    "rot": 0,
+    "settings": {}
+   },
+   "G6": {
+    "type": "ground",
+    "x": 480,
+    "y": 440,
+    "rot": 0,
+    "settings": {}
+   },
+   "RI": {
+    "type": "resistor",
+    "x": 360,
+    "y": 390,
+    "rot": 0,
+    "settings": {
+     "R": 1000000000.0
+    }
+   },
+   "CI": {
+    "type": "capacitor",
+    "x": 460,
+    "y": 328,
+    "rot": 0,
+    "settings": {
+     "C": 1e-10
+    }
+   },
+   "RSI": {
+    "type": "resistor",
+    "x": 600,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 10000.0
+    }
+   },
+   "OD": {
+    "type": "opamp",
+    "x": 460,
+    "y": 560,
+    "rot": 0,
+    "settings": {
+     "A": 1000000.0
+    }
+   },
+   "G7": {
+    "type": "ground",
+    "x": 440,
+    "y": 620,
+    "rot": 0,
+    "settings": {}
+   },
+   "G8": {
+    "type": "ground",
+    "x": 480,
+    "y": 620,
+    "rot": 0,
+    "settings": {}
+   },
+   "RDS": {
+    "type": "resistor",
+    "x": 300,
+    "y": 570,
+    "rot": 0,
+    "settings": {
+     "R": 1000.0
+    }
+   },
+   "CD": {
+    "type": "capacitor",
+    "x": 380,
+    "y": 568,
+    "rot": 0,
+    "settings": {
+     "C": 1e-10
+    }
+   },
+   "RD": {
+    "type": "resistor",
+    "x": 460,
+    "y": 510,
+    "rot": 0,
+    "settings": {
+     "R": 0.01
+    }
+   },
+   "RSD": {
+    "type": "resistor",
+    "x": 600,
+    "y": 580,
+    "rot": 0,
+    "settings": {
+     "R": 10000.0
+    }
+   },
+   "SUM": {
+    "type": "opamp",
+    "x": 720,
+    "y": 390,
+    "rot": 0,
+    "settings": {
+     "A": 1000000.0
+    }
+   },
+   "G9": {
+    "type": "ground",
+    "x": 700,
+    "y": 450,
+    "rot": 0,
+    "settings": {}
+   },
+   "G10": {
+    "type": "ground",
+    "x": 740,
+    "y": 450,
+    "rot": 0,
+    "settings": {}
+   },
+   "RSF": {
+    "type": "resistor",
+    "x": 720,
+    "y": 340,
+    "rot": 0,
+    "settings": {
+     "R": 10000.0
+    }
+   },
+   "VD": {
+    "type": "vdc",
+    "x": 850,
+    "y": 390,
+    "rot": 90,
+    "settings": {
+     "V": 0.0,
+     "delay": 3e-05
+    }
+   },
+   "R1": {
+    "type": "resistor",
+    "x": 940,
+    "y": 410,
+    "rot": 0,
+    "settings": {
+     "R": 1000.0
+    }
+   },
+   "C1": {
+    "type": "capacitor",
+    "x": 990,
+    "y": 438,
+    "rot": 90,
+    "settings": {
+     "C": 1e-09
+    }
+   },
+   "G11": {
+    "type": "ground",
+    "x": 1000,
+    "y": 480,
+    "rot": 0,
+    "settings": {}
+   },
+   "B1": {
+    "type": "opamp",
+    "x": 1060,
+    "y": 380,
+    "rot": 0,
+    "settings": {
+     "A": 1.0
+    }
+   },
+   "G12": {
+    "type": "ground",
+    "x": 1040,
+    "y": 350,
+    "rot": 180,
+    "settings": {}
+   },
+   "G13": {
+    "type": "ground",
+    "x": 1080,
+    "y": 440,
+    "rot": 0,
+    "settings": {}
+   },
+   "R2": {
+    "type": "resistor",
+    "x": 1180,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 1000.0
+    }
+   },
+   "C2": {
+    "type": "capacitor",
+    "x": 1230,
+    "y": 428,
+    "rot": 90,
+    "settings": {
+     "C": 1e-09
+    }
+   },
+   "G14": {
+    "type": "ground",
+    "x": 1240,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "B2": {
+    "type": "opamp",
+    "x": 1300,
+    "y": 370,
+    "rot": 0,
+    "settings": {
+     "A": 1.0
+    }
+   },
+   "G15": {
+    "type": "ground",
+    "x": 1280,
+    "y": 340,
+    "rot": 180,
+    "settings": {}
+   },
+   "G16": {
+    "type": "ground",
+    "x": 1320,
+    "y": 430,
+    "rot": 0,
+    "settings": {}
+   },
+   "R3": {
+    "type": "resistor",
+    "x": 1420,
+    "y": 390,
+    "rot": 0,
+    "settings": {
+     "R": 1000.0
+    }
+   },
+   "C3": {
+    "type": "capacitor",
+    "x": 1470,
+    "y": 418,
+    "rot": 90,
+    "settings": {
+     "C": 1e-09
+    }
+   },
+   "G17": {
+    "type": "ground",
+    "x": 1480,
+    "y": 460,
+    "rot": 0,
+    "settings": {}
+   },
+   "VT": {
+    "type": "vdc",
+    "x": 1450,
+    "y": 50,
+    "rot": 270,
+    "settings": {
+     "V": 0.0
+    }
+   },
+   "RF": {
+    "type": "resistor",
+    "x": 160,
+    "y": 70,
+    "rot": 0,
+    "settings": {
+     "R": 10000.0
+    }
+   }
+  },
+  "wires": [
+   {
+    "from": "VREF,p2",
+    "to": "G1,p1"
+   },
+   {
+    "from": "VREF,p1",
+    "to": "ERR,in_p"
+   },
+   {
+    "from": "ERR,out_m",
+    "to": "G2,p1"
+   },
+   {
+    "from": "OP,in_p",
+    "to": "G3,p1"
+   },
+   {
+    "from": "OP,out_m",
+    "to": "G4,p1"
+   },
+   {
+    "from": "ERR,out_p",
+    "to": "RPI,p1"
+   },
+   {
+    "from": "RPI,p2",
+    "to": "OP,in_m"
+   },
+   {
+    "from": "OP,in_m",
+    "to": "RP,p1"
+   },
+   {
+    "from": "RP,p2",
+    "to": "OP,out_p"
+   },
+   {
+    "from": "OP,out_p",
+    "to": "RSP,p1"
+   },
+   {
+    "from": "RSP,p2",
+    "to": "SUM,in_m"
+   },
+   {
+    "from": "OI,in_p",
+    "to": "G5,p1"
+   },
+   {
+    "from": "OI,out_m",
+    "to": "G6,p1"
+   },
+   {
+    "from": "ERR,out_p",
+    "to": "RI,p1"
+   },
+   {
+    "from": "RI,p2",
+    "to": "OI,in_m"
+   },
+   {
+    "from": "OI,in_m",
+    "to": "CI,p1"
+   },
+   {
+    "from": "CI,p2",
+    "to": "OI,out_p"
+   },
+   {
+    "from": "OI,out_p",
+    "to": "RSI,p1"
+   },
+   {
+    "from": "RSI,p2",
+    "to": "SUM,in_m"
+   },
+   {
+    "from": "OD,in_p",
+    "to": "G7,p1"
+   },
+   {
+    "from": "OD,out_m",
+    "to": "G8,p1"
+   },
+   {
+    "from": "RDS,p2",
+    "to": "CD,p1"
+   },
+   {
+    "from": "ERR,out_p",
+    "to": "RDS,p1"
+   },
+   {
+    "from": "CD,p2",
+    "to": "OD,in_m"
+   },
+   {
+    "from": "OD,in_m",
+    "to": "RD,p1"
+   },
+   {
+    "from": "RD,p2",
+    "to": "OD,out_p"
+   },
+   {
+    "from": "OD,out_p",
+    "to": "RSD,p1"
+   },
+   {
+    "from": "RSD,p2",
+    "to": "SUM,in_m"
+   },
+   {
+    "from": "SUM,in_p",
+    "to": "G9,p1"
+   },
+   {
+    "from": "SUM,out_m",
+    "to": "G10,p1"
+   },
+   {
+    "from": "SUM,in_m",
+    "to": "RSF,p1"
+   },
+   {
+    "from": "RSF,p2",
+    "to": "SUM,out_p"
+   },
+   {
+    "from": "SUM,out_p",
+    "to": "VD,p2"
+   },
+   {
+    "from": "VD,p1",
+    "to": "R1,p1"
+   },
+   {
+    "from": "C1,p2",
+    "to": "G11,p1"
+   },
+   {
+    "from": "R1,p2",
+    "to": "C1,p1"
+   },
+   {
+    "from": "C1,p1",
+    "to": "B1,in_p"
+   },
+   {
+    "from": "B1,in_m",
+    "to": "G12,p1"
+   },
+   {
+    "from": "B1,out_m",
+    "to": "G13,p1"
+   },
+   {
+    "from": "B1,out_p",
+    "to": "R2,p1"
+   },
+   {
+    "from": "C2,p2",
+    "to": "G14,p1"
+   },
+   {
+    "from": "R2,p2",
+    "to": "C2,p1"
+   },
+   {
+    "from": "C2,p1",
+    "to": "B2,in_p"
+   },
+   {
+    "from": "B2,in_m",
+    "to": "G15,p1"
+   },
+   {
+    "from": "B2,out_m",
+    "to": "G16,p1"
+   },
+   {
+    "from": "B2,out_p",
+    "to": "R3,p1"
+   },
+   {
+    "from": "C3,p2",
+    "to": "G17,p1"
+   },
+   {
+    "from": "R3,p2",
+    "to": "C3,p1"
+   },
+   {
+    "from": "C3,p1",
+    "to": "VT,p2"
+   },
+   {
+    "from": "VT,p1",
+    "to": "RF,p2"
+   },
+   {
+    "from": "RF,p1",
+    "to": "ERR,in_m"
+   }
+  ],
+  "probes": [
+   {
+    "name": "vref",
+    "at": "VREF,p1",
+    "color": "#6ecbf5",
+    "hide": true
+   },
+   {
+    "name": "vout",
+    "at": "C3,p1",
+    "color": "#e6862c"
+   },
+   {
+    "name": "u",
+    "at": "SUM,out_p",
+    "color": "#8fd18f",
+    "hide": true
+   },
+   {
+    "name": "in_L",
+    "at": "VT,p1",
+    "color": "#f08fb0",
+    "hide": true
+   },
+   {
+    "name": "out_L",
+    "at": "VT,p2",
+    "color": "#f08fb0",
+    "hide": true
+   }
+  ]
+ },
+ "analysis": {
+  "mode": "transient",
+  "solver": "bdf2",
+  "t_stop": 6e-05,
+  "points": 3000,
+  "dtmax": 5e-08
+ }
+}

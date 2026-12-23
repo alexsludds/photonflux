@@ -12,8 +12,8 @@ def check(server, shots=None):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(server)
-        page.click('[data-panel="library"]')
-        page.locator("#library .lab-card", has_text="Beyond the DFE").click()
+        page.click('[data-panel="learn"]')
+        page.locator("#learn .lab-card", has_text="Understanding MLSD").click()
         box = page.locator("#mlsd-lab")
         expect(box).to_be_visible()
         say, following = box.locator(".rl-say"), box.locator(".rl-next")
@@ -40,7 +40,7 @@ def check(server, shots=None):
 
         expect(following).to_be_hidden()
         shot("1-start")
-        slide("gbd", "14 GBd")
+        slide("gbd", "100 GBd")
         page.get_by_role("button", name="Residual ISI").click()
         expect(say).to_contain_text("There is some")
         page.get_by_role("button", name="Noise enhancement in the FFE").click()
@@ -60,6 +60,8 @@ def check(server, shots=None):
         following.click()
 
         slide("detector", "MLSD")
+        expect(say).to_contain_text("Leave more")
+        slide("keep", "60%")
         done()
         shot("4-done")
         following.click()
@@ -71,8 +73,8 @@ def check(server, shots=None):
         shot("5-done")
         following.click()
 
-        slide("loss", "20 dB")
-        slide("gbd", "14 GBd")                    # passes 12.5 and 13 GBd on the way
+        slide("loss", "35 dB")
+        slide("gbd", "100 GBd")                   # passes 80 and 90 GBd on the way
         done()
         shot("6-done")
         page.emulate_media(color_scheme="light")
@@ -87,7 +89,7 @@ def check(server, shots=None):
         box.locator(".rl-edit").click()
         expect(box).to_be_hidden()
         page.wait_for_selector("#run-status.ok", timeout=600000)
-        assert page.evaluate("state.globals.baud") == 14e9
+        assert page.evaluate("state.globals.baud") == 100e9
         shot("7-editor")
         assert not errors, errors
         browser.close()

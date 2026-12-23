@@ -76,3 +76,13 @@ def test_a_parked_ring_settles_where_the_solver_puts_it(bench, mw, target):
     _, temp = longrun.solve_ring({**ring, "lambda_res_nm": res}, mw * 1e-3, cell, table, pattern["ui"])
     settled = temp[-127 * 20:].mean()
     assert ring["dl_dt_pm"] * abs(settled - heat) < 3          # [pm] of a 254 pm linewidth
+
+
+def test_too_many_different_symbols_are_refused_before_they_fill_the_memory(bench):
+    """Four side taps of the TX FFE make 4^7 PAM4 drive cells."""
+    ring, pattern, _ = bench
+    cell, table, _ = longrun.drive_table({**pattern, "mode": "pam4", "order": 15, "ffe_pre2": .02, "ffe_pre": -.1,
+                                          "ffe_post": -.15, "ffe_post2": .03}, 200_000)
+    assert len(table) > 16_000
+    with pytest.raises(ValueError, match="TX FFE"):
+        longrun.solve_ring({**ring, "lambda_res_nm": ring["lambda_nm"]}, 3e-3, cell, table, pattern["ui"])

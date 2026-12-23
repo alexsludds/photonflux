@@ -22,15 +22,15 @@ import wavesrc  # noqa: E402
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
 
 
-@pytest.mark.parametrize("loss, gbd", [(20, 13.5), (16, 20)])
+@pytest.mark.parametrize("loss, gbd", [(35, 100), (25, 82.5)])
 def test_received_waveform_matches_the_circuit_solver(loss, gbd):
     n, osr = 160, 32
     code = "".join((ROOT / "webapp/static" / f).read_text() + "\n"
                    for f in ("lab-stage.js", "eq-lab.js", "mlsd-lab.js", "lab.js"))
     doc = json.loads((ROOT / "webapp/examples/13_ctle_copper_channel.json").read_text())
     script = f"""{code}
-        const d = eqUnpack({(ROOT / "webapp/static/eq-lab.json").read_text()}), p = mlPulse(d, {loss}, {gbd});
-        const design = {{ loss: {loss}, gbd: {gbd}, post: 0, peaking: 0, ffe: 1, dfe: 0, noise_rms: 0 }};
+        const d = eqUnpack({(ROOT / "webapp/static/mlsd-lab.json").read_text()}), p = mlPulse(d, {loss}, {gbd});
+        const design = mlDesign(d, {{ loss: {loss}, gbd: {gbd}, detector: "ffe" }});
         console.log(JSON.stringify([Array.from({{ length: {(n + 1) * osr} }}, (_, i) => p(i / {osr} - 1)),
           labDocument({json.dumps(doc)}, labCases.mlsd, design).schematic]));"""
     out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True)

@@ -30,6 +30,7 @@ import wavesrc
 C0 = 299792458.0
 MAX_SYMBOLS = 2_000_000
 SPS = 32            # solver samples per UI
+MAX_MAPS = 1_000_000    # drive cells x temperatures a ring is tabulated at: about 3 GB
 SLICES = 20         # eye histograms along the record
 FOLD = 128          # eye histogram columns per UI (samples joined by lines)
 ROWS = 160          # eye histogram rows
@@ -57,8 +58,8 @@ def ring_detuning(lambda_nm, lambda_res_nm, shift_pm):
 def drive_table(settings: dict, n: int):
     """(cell, table, symbol): ``table[cell[k]]`` is symbol k's drive voltage at
     the SPS sample midpoints, ``symbol`` its level index. A cell depends only
-    on the levels before, at and after it, so a handful of rows serve the whole
-    record. Same waveform as ``wavesrc.prbs_waveform``, without jitter."""
+    on the levels before, at and after it, so far fewer rows than symbols serve
+    the whole record: 64 for PAM4, 16,384 with all four side taps of the TX FFE. Same waveform as ``wavesrc.prbs_waveform``, without jitter."""
     ui = float(settings["ui"])
     tr = min(max(float(settings["tr"]), 1e-15), 0.6 * ui)
     frac = wavesrc._symbols(settings, n)
@@ -171,6 +172,9 @@ def solve_ring(ring: dict, p_in: float, cell, table, ui: float):
     # tabulate over the whole range of dT, one node per 1% of the linewidth
     width = abs((pole(v0, top) - pole(v0, 0.0)).imag) / decay
     nodes = int(min(max(math.ceil(width / 0.01), 1), 2000)) + 1
+    if len(table) * nodes > MAX_MAPS:
+        raise ValueError("this TX FFE makes too many different symbols for Long pattern at this "
+                         "laser power; set one or more of its side taps to 0, or lower the power")
     temps = np.linspace(0, top, nodes)
     p, q = symbol_maps(pole(table[:, None, :], temps[None, :, None]) * dt, drive, dt)
     pq = (p.conj() * q).mean(-1)
@@ -446,7 +450,10 @@ def run(sch: dict, analysis: dict, log: list) -> dict:
     def one(name):
         ring, laser, pattern = rings[name]
         cell, table, symbol = tables[repr(sorted(pattern.items()))]
-        power, temp = solve_ring(ring, float(laser["power"]), cell, table, ui)
+        try:
+            power, temp = solve_ring(ring, float(laser["power"]), cell, table, ui)
+        except ValueError as e:
+            raise NetlistError(f"{name}: {e}") from e
         ports = {port for _, port in probes[name]}
         out = {"temp": _binned(temp, index, bins)}
         if "pout" in ports:

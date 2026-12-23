@@ -101,6 +101,13 @@ examples and the parts of the open circuit. `E` opens the Library, `L` opens Lea
   probe on a signal node for transimpedance in dBΩ. A voltage source gives
   gain in dB, normalized to the first point for electro-optic response.
   Electrical two-port fixtures report |S21| and |h21|.
+  * *Loop gain*: put a 0 V DC source in series with a feedback path, with
+    `in_<x>` on the terminal that drives onward and `out_<x>` on the terminal
+    the loop comes back to. The source is driven with 1 V AC and the loop stays
+    closed. The analysis plots `-V(out)/V(in)` and reports the crossover, phase
+    margin and gain margin (`fc_<x>`, `pm_<x>`, `gm_<x>`). Place the source where
+    a low impedance drives a high one, such as an op-amp output driving a
+    feedback resistor (example 62).
   * *Fixture-free f_T*: place the `in_<x>`/`out_<x>` probes on the terminals
     of the DC **sources** that bias the device (gate source and drain source,
     connected directly — no bias resistor or choke needed). The analysis then
@@ -129,8 +136,8 @@ examples and the parts of the open circuit. `E` opens the Library, `L` opens Lea
 ## Learn, Library and writing lessons
 
 The left panel has three tabs. **Parts** is the component palette. **Library**
-holds the guided experiments, then every reference testbench in `examples/`, in
-collapsible groups with a search. **Learn** holds the interactive lessons,
+holds every reference testbench in `examples/`, in collapsible groups with a
+search. **Learn** holds the guided experiments, then the interactive lessons,
 grouped into chapters.
 
 A **lesson** is a slide deck tied to a live testbench. Opening one loads its
@@ -143,7 +150,8 @@ circuit into a tab, and each slide can:
   current values, with a dot that follows a knob;
 * ask a multiple-choice **question** (predict-then-run works well);
 * grade a **challenge** against the next run (a statistic of a probe: max,
-  min, peak-to-peak, max/min in dB, crossing point, ...).
+  min, peak-to-peak, max/min in dB, crossing point, ...) or a named result
+  such as the phase margin.
 
 **Present** mode hides the editor chrome and shows big slides beside the live
 circuit, for teaching; arrow keys / PageUp / PageDown page through.
@@ -163,7 +171,7 @@ open lesson rewords its slides in place.
 
 ## Experiments
 
-Open the **Library** tab in the left panel. The guided experiments are at the top.
+Open the **Learn** tab in the left panel. The guided experiments are at the top.
 
 **Can SKY130 drive a ring at 53 GBd?** opens a full-screen challenge in four steps. Start from a
 closed optical eye, find what closes it, size the SKY130 driver, place the laser,
@@ -174,19 +182,21 @@ needs the SKY130 PDK, and a transistor size the machine has not seen before can
 take minutes to compile. After changing example 45 or its device models,
 refresh the saved runs with `python scripts/capture_ring_lab.py`.
 
-**Designing a ring transmitter** has eight steps on example 46's 53 GBd PAM4 ring. Find the
-laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit error rate, and
-see that they differ. The detuning sweep marks the best point of each, and of extinction ratio,
-OMA and OMA − TDECQ, among detunings with 3.5 dB of extinction ratio. Then choose bus coupling,
-ring radius, drop coupling and laser power. Next, rescue a transmitter whose slow driver closes its
-eye: choose the pre- and post-cursor taps of its FFE (the lab finds the values), see that tuning
-them for TDECQ alone gives away too much OMA, balance the two, and leave the rest of the
-intersymbol interference to the receive FFE. Then switch on level correction, which holds RLM at 1, and finish with one design that meets every target. Buttons
-there load the best design for RLM, TDECQ, OMA − TDECQ or bit error rate alone. `mrm-lab.js` solves the ring's field equation for a 256-symbol
-pattern in a few milliseconds. `tests/test_mrm_lab.py` holds the light to the circuit solver
-and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions, listed in
-`MR_MORE`. **Open this design in the editor** solves the transmitter live and shows its eye.
-It sets parameters that any schematic can use: `kappa2_drop` on the ring modulator, and
+**Designing a ring transmitter** has nine steps on example 46's 53 GBd PAM4 ring, with a slower
+driver of 27 GHz. The first shows the testbench: the signal's path, and where each score is read.
+Then find the laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit
+error rate, and see that they differ. The detuning sweep marks the best point of each, and of
+extinction ratio, OMA and OMA − TDECQ, among detunings with 3.5 dB of extinction ratio. Then choose
+bus coupling, ring radius, drop coupling and laser power. Next, rescue a transmitter whose driver sits on a
+ringing bond wire, which closes its eye: choose the pre- and post-cursor taps of its FFE (the lab finds the
+values), balance TDECQ against OMA, see that tuning for TDECQ alone gives away too much OMA, and leave the rest
+of the intersymbol interference to the receive FFE. Then switch on level correction, which holds
+RLM at 1, and finish with one design that meets every target. Buttons there load the best design
+for RLM, TDECQ, OMA − TDECQ or bit error rate alone. `mrm-lab.js` solves the ring's field equation
+for a 256-symbol pattern in milliseconds; finding four transmit taps takes up to two seconds. `tests/test_mrm_lab.py` holds the light to the
+circuit solver and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions,
+listed in `MR_MORE`. **Open this design in the editor** solves the transmitter live and shows its
+eye. It sets parameters that any schematic can use: `kappa2_drop` on the ring modulator, and
 `level1_shift` and `level2_shift` on the pattern source.
 
 **Reopening a PAM4 electrical eye with equalization** has six steps. See why a lossy trace
@@ -202,11 +212,13 @@ decisions.
 solves the circuit live and shows the Link report. After changing example 13
 or its models, run `python scripts/capture_eq_lab.py`.
 
-**Beyond the DFE with MLSD** is its sequel, in six steps. Speed the same link up
-until the FFE's noise breaks it, leave a post-cursor for a DFE, watch one wrong decision cause the
+**Understanding MLSD** is its sequel, in six steps, on a modern link: 100 GBd PAM4 over a trace that
+loses 35 dB at 50 GHz. Speed it up until the FFE's noise breaks it, leave a post-cursor for a DFE, watch one wrong decision cause the
 next, then recover the link with maximum-likelihood sequence detection (MLSD) and see what its
-memory costs. The lab decides 400,000 random symbols per setting and counts the errors. It uses
-the saved responses in `eq-lab.json`, which also give the response at other symbol rates.
+memory costs. The formulas are derived step by step, with the current design's numbers.
+The lab decides 400,000 random symbols per setting and counts the errors. It uses the saved responses in
+`mlsd-lab.json`, which also give the response at other symbol rates. After changing example 13 or its
+models, run `python scripts/capture_mlsd_lab.py`.
 The editor has no MLSD block, so **Open this design in the editor** shows the FFE and DFE receiver.
 
 **Keeping a ring on its laser** has six steps. Watch heat pull example 58's self-heating
@@ -221,7 +233,7 @@ milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
 assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
 where the run ended, without the controller, and runs 1M symbols.
 
-Six more labs go deeper. Each has nine or ten chapters with their own plots, and an equation column
+Nine more labs go deeper. Each has nine to twelve chapters with their own plots, and an equation column
 that follows the sliders with the numbers filled in. They compute everything in the browser from the
 physics named below, and their tests hold the result to an independent calculation.
 
@@ -241,10 +253,16 @@ a baud-rate loop. `tests/test_cdr_lab.py` compares the rest points with the `pf_
 connectors. Error rates come from the exact distribution of the interference, not a Gaussian.
 `tests/mpi-lab.test.cjs` counts errors against it, and `tests/test_mpi_lab.py` compares the fringes with example 60.
 
-**Two lasers and a thousand kilometers** recovers a 16-QAM carrier with a blind phase search, undoes the
+**Coherent link laser impairments** recovers a 16-QAM carrier with a blind phase search, undoes the
 fiber's dispersion, and shows how that turns the local oscillator's phase into noise.
 `tests/test_coh_lab.py` sends independent light through the app's own coherent receiver. The editor's
 fiber model cannot fit this much dispersion, so example 61 shows the link without fiber.
+
+**Dispersion in long fiber** closes a PAM4 eye with fiber, then uses transmitter chirp for and against the
+dispersion. It shows why an FFE behind a photodiode cannot undo 20 km of dispersion, even without noise, and why complex taps
+behind a coherent receiver can. The last chapter designs a 200 Gb/s link over 80 km. `tests/test_disp_lab.py` compares
+the chirped light with the circuit solver and runs example 64, which holds the 80 km in three fiber blocks.
+**FFE taps** on the coherent receiver sets the complex FFE of the coherent report, in any schematic.
 
 **Vernier ring laser** tunes a Vernier laser, makes it hop and narrows its line. The mirror matches
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
@@ -270,6 +288,18 @@ transient, because the stress that matters appears only while the output moves.
 
 **Transistors on a wave** builds a distributed amplifier: artificial lines, velocity match, the best number
 of cells, cascode cells and noise, against a single transistor of the same width and power.
+
+**Line codes and scrambling** starts from a user who sends nothing but zeros. It covers clock drift, baseline wander,
+Manchester, 8b/10b, 64b/66b, scramblers (error multiplication, killer packets), Gray coding and
+precoding, and ends with a link to specify. `lc-lab.js` codes every bit. `tests/lc-lab.test.cjs` decodes all 8b/10b words and
+counts slips and bursts, and `tests/test_lc_lab.py` compares the waveform with the circuit solver.
+The editor plays the lab's line bits from a PWL source.
+
+**Link abstraction/hierarchy** follows an RDMA write down the layers of a 400GBASE-DR4 link and up again: PCIe
+reads, RoCEv2 packets, the MAC, 64b/66b blocks, transcoding, the scrambler, RS(544,514), PCS lanes with deskew, the PMA and
+the PMD. `stack-lab.js` codes and decodes four packets bit for bit, so injected errors travel through the real decoder,
+descrambler and checksums. `tests/test_stack_lab.py` checks the checksums, the scrambler, the codewords, the lane order and
+the error rates with independent code. Example 52 opens as one optical lane. PCIe and the delays are simple rate models.
 
 To add a lab like these, write its chapters for `labBoard` in `lab-kit.js`, an entry in `labCases` (`lab.js`) and a
 solution in `tests/lab-plays.json`. The solution drives both the Node test and `scripts/check_board_labs.py`.

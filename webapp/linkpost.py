@@ -79,7 +79,7 @@ def _tdecq_report(t, values, pattern: dict, ui: float, cfg: dict,
               ser=ref["ser"] if ser in (None, "", "auto") else float(ser),
               strict=False)
     try:
-        raw = tdec.measure_pam4(p, dt, 1.0 / ui, ffe_taps=0, **kw)
+        raw = tdec.measure_pam4(p, dt, 1.0 / ui, ffe_taps=0, symbols=sym, **kw)
         # the raw eye is also the equalizer's OMA reference: analyse it once
         eq = tdec.measure_pam4(p, dt, 1.0 / ui, symbols=sym,
                                oma_reference=oma_families(raw), **kw)

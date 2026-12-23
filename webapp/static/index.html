@@ -316,9 +316,9 @@
       <section class="sec flow-only" id="flow-opt-card" hidden>
         <div class="lbl">Runs again for each evaluation</div>
         <div id="flow-opt-inner" class="flow-inner"></div>
-        <div class="lbl">Vary <span class="dim">variable or INST.param = min : max</span></div>
+        <div class="lbl" title="RING*.param varies the parameter of every instance whose name matches, each on its own. A range in % is relative to the start value.">Vary <span class="dim">variable or INST.param = min : max</span></div>
         <textarea id="flow-opt-params" rows="3" spellcheck="false"
-          placeholder="detune_pm = 1 : 6&#10;WG_A.length_m = 19.9u : 20.5u"></textarea>
+          placeholder="detune_pm = 1 : 6&#10;WG_A.length_m = 19.9u : 20.5u&#10;RING*.kappa1 = -20% : 20%"></textarea>
         <label class="f"><span>Objective</span><input id="flow-opt-obj" type="text" placeholder="rel_oma_db"></label>
         <label class="f"><span>Goal</span><select id="flow-opt-max">
           <option value="1">maximize</option><option value="0">minimize</option></select></label>
@@ -326,13 +326,15 @@
         <textarea id="flow-opt-cons" rows="3" spellcheck="false"
           placeholder="rlm >= 0.96&#10;tdecq_db <= 1.3"></textarea>
         <label class="f"><span>Method</span><select id="flow-opt-method"
-          title="Bayesian: a Gaussian-process model of each min()/max() term and each constraint, the next design chosen by expected improvement (BoTorch), for expensive evaluations. Nelder-Mead: a simplex search, model-free, needs many more evaluations.">
-          <option value="bayes">Bayesian (GP)</option>
-          <option value="nelder-mead">Nelder-Mead</option></select></label>
+          title="Bayesian: a Gaussian-process model of each min()/max() term and each constraint, the next design chosen by expected improvement (BoTorch), for expensive evaluations. Gradient: follows the derivatives by every parameter, which cost about one more evaluation however many there are. Nelder-Mead: a simplex search, model-free, needs many more evaluations.">
+          <option value="bayes">Bayesian (GP), up to 10 parameters</option>
+          <option value="gradient">Gradient, up to 1000 parameters</option>
+          <option value="nelder-mead">Nelder-Mead, up to 10 parameters</option></select></label>
         <label class="f"><span>Evaluations</span><input id="flow-opt-iters" type="text" value="30"></label>
-        <p class="note">Bayesian models each argument of a top-level min()/max() objective
-          separately. A constraint shortfall costs 100&times; its relative size in objective
-          units. The optimum carries into later steps.</p>
+        <p class="note">Bayesian and Gradient take each argument of a min()/max() objective
+          separately. Gradient improves the design it starts from: with few parameters and no
+          good start, run a Bayesian step first. A constraint shortfall costs 100&times; its
+          relative size in objective units. The optimum carries into later steps.</p>
         <div class="flow-err" id="flow-opt-err"></div>
       </section>
       <section class="sec flow-only" id="flow-eval-card" hidden>
@@ -420,7 +422,7 @@
       <section class="sec" id="rp-measure">
         <h3>Measure</h3>
         <div class="an-group fields" data-mode="optimize" hidden>
-          <label class="f" title="expr:<name> (a scalar from the expressions below), eye:<probe> (inner eye opening, needs a PRBS source), ber:<probe> (Q-fit BER, minimized), fom (pulse/COM), tdec:<probe> (IEEE TDEC, minimized) or omatdec:<probe> (OMA - TDEC, maximized)"><span>Objective</span><input id="an-op-obj" type="text" placeholder="eye:vout"></label>
+          <label class="f" title="expr:<name> (a scalar from the expressions below), eye:<probe> (inner eye opening, needs a PRBS source), ber:<probe> (Q-fit BER, minimized), fom (pulse/COM), tdec:<probe> or tdecq:<probe> (IEEE TDEC, TDECQ, minimized), omatdec:<probe> or omatdecq:<probe> (OMA minus it, maximized)"><span>Objective</span><input id="an-op-obj" type="text" placeholder="eye:vout"></label>
           <label class="f" title="With Corner = all: score each design by its worst corner (a guarantee) or the corner mean."><span>Across corners</span>
             <select id="an-op-agg">
               <option value="worst">worst</option>
@@ -453,9 +455,14 @@
         <div class="an-group" data-mode="optimize" hidden>
           <h3>Vary</h3>
           <div class="lbl">Parameters <span class="dim">INST.param = min : max</span></div>
-          <input id="an-op-params" type="text" placeholder="MN1.w_um=0.5:4, R1.R=100:1k">
-          <p class="note">Nelder-Mead over up to 8 parameters. With Corner = all,
-            every design runs at all corners shared by the selected devices.</p>
+          <input id="an-op-params" type="text" placeholder="MN1.w_um=0.5:4, R1.R=100:1k"
+            title="RING*.param varies the parameter of every instance whose name matches, each on its own. A range in % is relative to the start value.">
+          <label class="f"><span>Method</span><select id="an-op-method"
+            title="Nelder-Mead: a simplex search, takes every parameter and objective. Gradient: follows the derivatives by every parameter, which cost about one more run however many there are; not for transistors, and one corner at a time.">
+            <option value="nelder-mead">Nelder-Mead, up to 8 parameters</option>
+            <option value="gradient">Gradient, up to 1000 parameters</option></select></label>
+          <p class="note">With Corner = all, Nelder-Mead runs every design at all corners
+            shared by the selected devices.</p>
         </div>
         <div id="runcfg-panel" class="an-group" data-modes="transient dc ac noise pulse">
           <label class="switch"><h3>Sweep</h3>

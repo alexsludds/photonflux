@@ -657,6 +657,7 @@ pre.modal-body { margin: 0; font: 12px/1.6 var(--mono); tab-size: 4; padding-top
 .fl-table th { text-align: left; color: var(--ink-3); font-weight: 400; font-size: 12px; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); }
 .fl-table td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .fl-table td.mono { font: 12px var(--mono); }
+.fl-more { margin-top: 8px; }
 .fl-check { display: grid; grid-template-columns: 14px 1fr auto; gap: 6px; align-items: baseline; }
 .fl-check code { overflow-wrap: anywhere; }
 .fl-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }

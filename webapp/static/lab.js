@@ -229,6 +229,24 @@ const labCases = {
       return ["plots"];
     },
   },
+  stack: {
+    example: "52_ami_optical_pam4",
+    title: "From one GPU's memory to another's",
+    help: "Follow a tensor down through DMA, packets, PCS, FEC, PMA and PMD, across the fiber, and up into the other GPU.",
+    icon: "M6 8 H38 M6 20 H38 M6 32 H38 M6 44 H38 M62 8 H94 M62 20 H94 M62 32 H94 M62 44 H94 M22 44 V56 H78 V44 M72 50 L78 44 L84 50",
+    init: open => initStackLab(open),
+    name: s => `One DR4 lane, ${s.loss} dB loss`,
+    apply({ instances: i }, s) {
+      i.LAS1.settings.power = s.laser;
+      Object.assign(i.FIB1.settings, { length_km: s.km, atten_db_km: +(s.loss / s.km).toFixed(3) });
+      i.RX1.settings.noise_rms = +(s.noise * Math.sqrt(s.bw) * i.TIA1.settings.gain_ohm).toPrecision(3);
+    },
+    async show() {
+      await runSim();
+      setHint("This is the PMD alone: one of the four lanes, at the loss you chose. The fiber block holds all of the loss. This receiver has an equalizer, so it makes fewer errors than the plain one in the lab.");
+      return ["link"];
+    },
+  },
 };
 
 function labDocument(doc, spec, design) {

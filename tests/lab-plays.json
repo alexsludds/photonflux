@@ -94,5 +94,22 @@
       [{"phi": 60}, {"phi": 100}],
       [{"r2": 104}, {"kappa": 0.05}, {"phi": 60}, {"current": 100}]
     ]
+  },
+  "stack": {
+    "card": "From one GPU's memory to another's",
+    "names": ["SK_CHAPTERS", "skRun", "SK_KNOBS", "skStats"],
+    "moves": [
+      [{"at": 4}, {"at": 9}, {"at": 13}, {"at": 19}],
+      [{"gen": 5}, {"reads": 96}],
+      [{"mtu": 4096}, {"msg": 65536}],
+      [{"code": "64b66b"}, {"code": "256b257b"}],
+      [{"scr": true}],
+      [{"fec": true}, {"ber": 0.001}, {"ber": 0.00024}],
+      [{"buffer": 2048}, {"skew": 180, "cross": true}, {"buffer": 5120}],
+      [{"lanes": 4}, {"pam4": true}, {"gray": true}],
+      [{"loss": 6}, {"loss": 8.5}],
+      [{"hits": 20}, {"hits": 40}],
+      [{"gen": 5, "reads": 128}, {"mtu": 4096}, {"msg": 1048576}, {"loss": 8}]
+    ]
   }
 }

@@ -94,5 +94,24 @@
       [{"phi": 60}, {"phi": 100}],
       [{"r2": 104}, {"kappa": 0.05}, {"phi": 60}, {"current": 100}]
     ]
+  },
+  "lc": {
+    "card": "Line codes and scrambling",
+    "names": ["LC_CHAPTERS", "lcRun", "LC_KNOBS", "lcStats"],
+    "moves": [
+      [{"ppm": 200}, {"run": 500}],
+      [{"run": 66}, {"cap": 1e-9}],
+      [{"man": true}, {"data": "idle"}],
+      [{"byte": 0}, {"byte": 33}],
+      [{"code": "b8"}, {"code": "b64"}],
+      [{"scr": true}],
+      [{"order": 9}, {"order": 15}],
+      [{"stop": 40}, {"stop": 62}],
+      [{"late": true}, {"side": true}],
+      [{"order": 31}, {"order": 58}],
+      [{"gray": true}],
+      [{"pre": true}, {"tap": 0}],
+      [{"code": "b64"}, {"scr": true}, {"order": 58, "cap": 2.2e-9}]
+    ]
   }
 }

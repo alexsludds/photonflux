@@ -229,6 +229,33 @@ const labCases = {
       return ["plots"];
     },
   },
+  lc: {
+    example: "13_ctle_copper_channel",
+    title: "Line codes and scrambling",
+    help: "All zeros can stop a receiver's clock. Build the code and the scrambler that keep any data moving.",
+    icon: "M4 14 H96 M4 50 H10 V32 H22 V50 H28 V32 H34 V50 H52 V32 H58 V50 H64 V32 H82 V50 H96 V32 M50 18 V28 M46 24 L50 28 L54 24",
+    init: open => initLcLab(open),
+    name: s => `10 Gb/s, ${s.name}`,
+    apply(sch, s, { analysis }) {
+      const i = sch.instances, swap = { "EQ1,inp": "CC1,p1", "EQ1,out": "CC1,p2" };
+      i.PAT1 = { ...i.PAT1, type: "vpwl", settings: { data: lcBreakpoints(s) } };
+      // The same trace, stated at half the line rate: the solver fits it up to 3.5 times that.
+      Object.assign(i.CH1.settings, { loss_db: +(s.loss * Math.sqrt(s.rate / LC_RATE)).toFixed(4), f_nyq: s.rate / 2 });
+      i.CC1 = { ...i.EQ1, type: "capacitor", settings: { C: s.cap } };
+      i.RT1.settings.R = LC_OHMS;
+      delete i.EQ1;
+      for (const w of sch.wires) { w.from = swap[w.from] || w.from; w.to = swap[w.to] || w.to; }
+      for (const p of sch.probes) p.at = swap[p.at] || p.at;
+      sch.globals = { ...sch.globals, baud: s.rate };
+      // The solver returns at most 20,000 points. The adaptive one runs out of steps on a Manchester line.
+      Object.assign(analysis, { t_stop: (s.line.length + LC_LEAD) / s.rate, points: 19000, solver: "bdf2" });
+    },
+    async show() {
+      await runSim();
+      setHint("The source plays the lab's own line bits, once. The capacitor starts empty, so the first bits can sit off center.");
+      return ["eye", "vout"];
+    },
+  },
 };
 
 function labDocument(doc, spec, design) {

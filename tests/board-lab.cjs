@@ -19,14 +19,19 @@ function checkMath(html, where) {
 }
 const example = id => JSON.parse(fs.readFileSync(path.join(webapp, "examples", id + ".json"), "utf8"));
 
-// Loads the lab, tests its chapters, and returns its globals for further tests.
-module.exports = function boardLab(id) {
+// The lab's globals, chapters, solver, knobs and statistics.
+function load(id) {
   const { card, names, moves, needs = [] } = JSON.parse(fs.readFileSync(path.join(__dirname, "lab-plays.json"), "utf8"))[id];
   const ctx = vm.createContext({ structuredClone });
   for (const f of ["lab-stage", "lab-kit", "eq-lab", "mrm-lab", ...needs.map(k => k + "-lab"), id + "-lab", "lab"])
     vm.runInContext(fs.readFileSync(path.join(webapp, `static/${f}.js`), "utf8"), ctx);
   const get = code => vm.runInContext(code, ctx), [chapters, run, knobs, stats] = get(`[${names}]`);
+  return { ctx, get, card, moves, chapters, run, knobs, stats };
+}
 
+// Loads the lab, tests its chapters, and returns its globals for further tests.
+module.exports = function boardLab(id) {
+  const { ctx, get, card, moves, chapters, run, knobs, stats } = load(id);
   test(`${id}: every chapter starts open, can be finished, and reads well`, () => {
     assert.ok(get("Object.values(labCases)").some(c => c.title === card));
     assert.equal(moves.length, chapters.length);
@@ -36,12 +41,14 @@ module.exports = function boardLab(id) {
       const go = v => { s.values = { ...s.values, ...v }; s.now = run(s.values); s.base ||= s.now; s.found.add(s.now); s.tried.add(s.now); };
       const read = () => {               // everything the chapter writes for these settings
         const t = [c.goal(s)[1], c.math?.(s), ...(c.spec?.(s) || []).flat(), ...stats(s).flat(), ...(c.answers || []).map(a => a[1](s))].filter(x => typeof x === "string").join(" ");
-        assert.doesNotMatch(t, /NaN|undefined|(?<!the )null|Infinity/, `${c.name} at ${JSON.stringify(s.values)}`);
+        assert.doesNotMatch(t, /NaN|undefined|(?<!\b(?:[Tt]he|[Tt]his|[Aa]|[Nn]o|[Ff]irst) )\bnull\b|Infinity/, `${c.name} at ${JSON.stringify(s.values)}`);
         assert.equal((t.match(/\$/g) || []).length % 2, 0, c.name + " has an odd number of $");
         checkMath(c.math?.(s) || "", `${c.name} at ${JSON.stringify(s.values)}`);
       };
       go(c.start);
       read();
+      checkMath(c.derive || "", c.name + ", derivation");
+      assert.equal(((c.derive || "").match(/\$/g) || []).length % 2, 0, c.name + ": odd number of $ in the derivation");
       assert.ok(!c.goal(s)[0], c.name + " starts finished");
       for (const v of moves[i]) {
         for (const [k, x] of Object.entries(v)) assert.ok(c.knobs.includes(k) && knobs[k].values.includes(x), `${c.name}: no ${k} = ${x}`);
@@ -58,3 +65,4 @@ module.exports = function boardLab(id) {
   const open = (key, design) => get("labDocument")(example(get(`labCases["${key}"]`).example || key), get(`labCases["${key}"]`), design).schematic;
   return { ctx, get, chapters, run, open, example };
 };
+module.exports.load = load;

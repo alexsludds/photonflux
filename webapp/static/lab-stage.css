@@ -31,6 +31,8 @@
 .rl-math b { font-weight:600; color:var(--ink); }
 .rl-math .katex-display { margin:8px 0 12px; padding:2px 0; overflow-x:auto; overflow-y:hidden; }
 .rl-math .katex { font-size:1.08em; }
+.rl-derive { margin-top:16px; padding-top:12px; border-top:1px solid var(--line); } .rl-derive > summary { font-size:13px; }
+.rl-derive h4 { margin:14px 0 4px; font-size:13px; font-weight:600; color:var(--ink); }
 .rl-answers { display:grid; gap:8px; margin-bottom:14px; }
 .lab-stage .rl-answers button { text-align:left; }
 .lab-stage .rl-answers .right { border-color:var(--ok); }

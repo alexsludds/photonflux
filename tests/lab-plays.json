@@ -79,6 +79,24 @@
       [{"win": 33}, {"tx": 3000000}, {"lo": 300000, "pilots": true}]
     ]
   },
+  "disp": {
+    "card": "Dispersion in long fiber",
+    "names": ["DS_CHAPTERS", "dsPlay", "DS_KNOBS", "dsStats"],
+    "moves": [
+      [{"nm": 1331}, {"nm": 1311}],
+      [{"km": 2}, {"km": 2.5}],
+      [{"km": 1}, {"km": 0.6}],
+      [{"km": 10}, {"km": 5}],
+      [{"alpha": 0.5}, {"alpha": -0.5}],
+      [{"alpha": -1}, {"alpha": 0.5}],
+      [{"km": 5}, {"alpha": -1}],
+      [{"taps": 31}, {"km": 5}],
+      [{"taps": 129}, {"quiet": true}],
+      [{"field": true}, {"complex": true}],
+      [{"taps": 65}, {"taps": 81}],
+      [{"qam": 16}, {"rate": 53125000000.0}, {"taps": 65}]
+    ]
+  },
   "vl": {
     "card": "Vernier ring laser",
     "names": ["VL_CHAPTERS", "vlPlay", "VL_KNOBS", "vlStats"],

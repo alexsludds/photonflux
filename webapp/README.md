@@ -233,7 +233,7 @@ milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
 assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
 where the run ended, without the controller, and runs 1M symbols.
 
-Six more labs go deeper. Each has nine or ten chapters with their own plots, and an equation column
+Seven more labs go deeper. Each has nine to twelve chapters with their own plots, and an equation column
 that follows the sliders with the numbers filled in. They compute everything in the browser from the
 physics named below, and their tests hold the result to an independent calculation.
 
@@ -257,6 +257,12 @@ connectors. Error rates come from the exact distribution of the interference, no
 fiber's dispersion, and shows how that turns the local oscillator's phase into noise.
 `tests/test_coh_lab.py` sends independent light through the app's own coherent receiver. The editor's
 fiber model cannot fit this much dispersion, so example 61 shows the link without fiber.
+
+**Dispersion in long fiber** closes a PAM4 eye with fiber, then uses transmitter chirp for and against the
+dispersion. It shows why an FFE behind a photodiode cannot undo 20 km of dispersion, even without noise, and why complex taps
+behind a coherent receiver can. The last chapter designs a 200 Gb/s link over 80 km. `tests/test_disp_lab.py` compares
+the chirped light with the circuit solver and runs example 64, which holds the 80 km in three fiber blocks.
+**FFE taps** on the coherent receiver sets the complex FFE of the coherent report, in any schematic.
 
 **Vernier ring laser** tunes a Vernier laser, makes it hop and narrows its line. The mirror matches
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a

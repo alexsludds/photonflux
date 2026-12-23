@@ -221,6 +221,37 @@ milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
 assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
 where the run ended, without the controller, and runs 1M symbols.
 
+Six more labs go deeper. Each has nine or ten chapters with their own plots, and an equation column
+that follows the sliders with the numbers filled in. They compute everything in the browser from the
+physics named below, and their tests hold the result to an independent calculation.
+
+**Co-designing a traveling-wave modulator** builds a 106 GBd PAM4 electrode: impedance, velocity match,
+skin-effect loss, termination and bias, up to TDECQ. `tw-lab.js` uses telegrapher's equations along the
+line. `tests/test_tw_lab.py` compares the light with example 59 and TDECQ with stateye.
+
+**Cancelling reflections with floating taps** follows echoes twenty symbols late, places groups of movable
+FFE taps on them and shows when adaptation falls short. `tests/test_ft_lab.py` compares the channel and
+its waveform with the network and circuit solvers.
+
+**Designing a clock recovery loop** covers the lock point, gain, integrator, latency and jitter tolerance of
+a baud-rate loop. `tests/test_cdr_lab.py` compares the rest points with the `pf_rx` receiver model.
+
+**Reading an eye through its own echoes** is about multipath interference in PAM4 links with reflecting
+connectors. Error rates come from the exact distribution of the interference, not a Gaussian.
+`tests/mpi-lab.test.cjs` counts errors against it, and `tests/test_mpi_lab.py` compares the fringes with example 60.
+
+**Two lasers and a thousand kilometers** recovers a 16-QAM carrier with a blind phase search, undoes the
+fiber's dispersion, and shows how that turns the local oscillator's phase into noise.
+`tests/test_coh_lab.py` sends independent light through the app's own coherent receiver. The editor's
+fiber model cannot fit this much dispersion, so example 61 shows the link without fiber.
+
+**A laser made of two rings** tunes a Vernier laser, makes it hop and narrows its line. The mirror matches
+example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
+laser simulated in time with noise.
+
+To add a lab like these, write its chapters for `labBoard` in `lab-kit.js`, an entry in `labCases` (`lab.js`) and a
+solution in `tests/lab-plays.json`. The solution drives both the Node test and `scripts/check_board_labs.py`.
+
 ### Compare and export
 
 * **Pin baseline** after a run. Edit and rerun, then choose **Compare** for
@@ -273,6 +304,7 @@ python scripts/check_mrm_lab.py --server http://localhost:8642
 python scripts/check_eq_lab.py --server http://localhost:8642
 python scripts/check_mlsd_lab.py --server http://localhost:8642
 python scripts/check_lock_lab.py --server http://localhost:8642
+python scripts/check_board_labs.py --server http://localhost:8642
 python scripts/check_learn.py --server http://localhost:8642
 ```
 

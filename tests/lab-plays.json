@@ -96,7 +96,7 @@
     ]
   },
   "stack": {
-    "card": "From one GPU's memory to another's",
+    "card": "Link abstraction/hierarchy",
     "names": ["SK_CHAPTERS", "skRun", "SK_KNOBS", "skStats"],
     "moves": [
       [{"at": 4}, {"at": 9}, {"at": 13}, {"at": 19}],

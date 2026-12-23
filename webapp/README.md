@@ -262,7 +262,7 @@ fiber model cannot fit this much dispersion, so example 61 shows the link withou
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
 
-**From one GPU's memory to another's** follows an RDMA write down the layers of a 400GBASE-DR4 link and up again: PCIe
+**Link abstraction/hierarchy** follows an RDMA write down the layers of a 400GBASE-DR4 link and up again: PCIe
 reads, RoCEv2 packets, the MAC, 64b/66b blocks, transcoding, the scrambler, RS(544,514), PCS lanes with deskew, the PMA and
 the PMD. `stack-lab.js` codes and decodes four packets bit for bit, so injected errors travel through the real decoder,
 descrambler and checksums. `tests/test_stack_lab.py` checks the checksums, the scrambler, the codewords, the lane order and

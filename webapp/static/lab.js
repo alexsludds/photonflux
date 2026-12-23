@@ -231,7 +231,7 @@ const labCases = {
   },
   stack: {
     example: "52_ami_optical_pam4",
-    title: "From one GPU's memory to another's",
+    title: "Link abstraction/hierarchy",
     help: "Follow a tensor down through DMA, packets, PCS, FEC, PMA and PMD, across the fiber, and up into the other GPU.",
     icon: "M6 8 H38 M6 20 H38 M6 32 H38 M6 44 H38 M62 8 H94 M62 20 H94 M62 32 H94 M62 44 H94 M22 44 V56 H78 V44 M72 50 L78 44 L84 50",
     init: open => initStackLab(open),

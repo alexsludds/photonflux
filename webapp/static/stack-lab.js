@@ -1,4 +1,4 @@
-// "From one GPU's memory to another's": a full-screen lab on the layers of a link.
+// "Link abstraction/hierarchy": a full-screen lab on the layers of a link.
 //
 // An RDMA write crosses 400GBASE-DR4 Ethernet, bit for bit: RoCEv2 packets, Ethernet frames,
 // 64B/66B blocks, the 257-bit transcoder, the scrambler, two interleaved RS(544,514) codewords,
@@ -868,7 +868,7 @@ function initStackLab(openInEditor) {
   let stage = null;
   return async () => {
     stage ||= labBoard({
-      id: "stack-lab", title: "From one GPU's memory to another's", chapters: SK_CHAPTERS, knobs: SK_KNOBS, stats: skStats, run: skRun,
+      id: "stack-lab", title: "Link abstraction/hierarchy", chapters: SK_CHAPTERS, knobs: SK_KNOBS, stats: skStats, run: skRun,
       about: `An RDMA write over RoCEv2 and 400GBASE-DR4 Ethernet, between two GPUs with their own network cards. Packets, checksums, 64b/66b blocks, transcoding, scrambling, the Reed-Solomon code, the PCS lanes and the PAM4 mapping
         are computed bit for bit in your browser, following IEEE 802.3 clause 119. Four packets stand in for a long message. The markers' lane names are made up, and they are sent in front of the codewords instead of inside. The scrambler's start value is random.
         PCIe is modelled by its bandwidth, with 512-byte reads and a fixed 800 ns round trip; flow control and acknowledgements are left out. The delays in the last chapter are typical values, not measurements. The board's loss (${SK_BOARD} dB at

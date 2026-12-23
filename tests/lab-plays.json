@@ -79,6 +79,24 @@
       [{"win": 33}, {"tx": 3000000}, {"lo": 300000, "pilots": true}]
     ]
   },
+  "disp": {
+    "card": "Dispersion in long fiber",
+    "names": ["DS_CHAPTERS", "dsPlay", "DS_KNOBS", "dsStats"],
+    "moves": [
+      [{"nm": 1331}, {"nm": 1311}],
+      [{"km": 2}, {"km": 2.5}],
+      [{"km": 1}, {"km": 0.6}],
+      [{"km": 10}, {"km": 5}],
+      [{"alpha": 0.5}, {"alpha": -0.5}],
+      [{"alpha": -1}, {"alpha": 0.5}],
+      [{"km": 5}, {"alpha": -1}],
+      [{"taps": 31}, {"km": 5}],
+      [{"taps": 129}, {"quiet": true}],
+      [{"field": true}, {"complex": true}],
+      [{"taps": 65}, {"taps": 81}],
+      [{"qam": 16}, {"rate": 53125000000.0}, {"taps": 65}]
+    ]
+  },
   "vl": {
     "card": "Vernier ring laser",
     "names": ["VL_CHAPTERS", "vlPlay", "VL_KNOBS", "vlStats"],
@@ -110,6 +128,23 @@
       [{"gray": true}],
       [{"pre": true}, {"tap": 0}],
       [{"code": "b64"}, {"scr": true}, {"order": 58, "cap": 2.2e-9}]
+    ]
+  },
+  "stack": {
+    "card": "Link abstraction/hierarchy",
+    "names": ["SK_CHAPTERS", "skRun", "SK_KNOBS", "skStats"],
+    "moves": [
+      [{"at": 4}, {"at": 9}, {"at": 13}, {"at": 19}],
+      [{"gen": 5}, {"reads": 96}],
+      [{"mtu": 4096}, {"msg": 65536}],
+      [{"code": "64b66b"}, {"code": "256b257b"}],
+      [{"scr": true}],
+      [{"fec": true}, {"ber": 0.001}, {"ber": 0.00024}],
+      [{"buffer": 2048}, {"skew": 180, "cross": true}, {"buffer": 5120}],
+      [{"lanes": 4}, {"pam4": true}, {"gray": true}],
+      [{"loss": 6}, {"loss": 8.5}],
+      [{"hits": 20}, {"hits": 40}],
+      [{"gen": 5, "reads": 128}, {"mtu": 4096}, {"msg": 1048576}, {"loss": 8}]
     ]
   }
 }

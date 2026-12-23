@@ -1,0 +1,287 @@
+{
+ "title": "Coherent 16-QAM over 80 km of fiber",
+ "group": "Coherent & laser",
+ "description": "53 GBd 16-QAM, 212 Gb/s, through 80 km of standard fiber at 1550 nm. Dispersion spreads every symbol over about thirty others and hides the constellation. The coherent receiver keeps the phase of the light, so its complex FFE undoes the dispersion. Set FFE taps to 0 on the receiver to see what arrives",
+ "schematic": {
+  "globals": {
+   "baud": 53125000000.0
+  },
+  "notes": [],
+  "instances": {
+   "LTX": {
+    "type": "cw_laser",
+    "x": 40,
+    "y": 120,
+    "rot": 0,
+    "settings": {
+     "power": 0.01,
+     "wavelength_nm": 1550.0
+    }
+   },
+   "G1": {
+    "type": "ground",
+    "x": 40,
+    "y": 210,
+    "rot": 0,
+    "settings": {}
+   },
+   "SI": {
+    "type": "qam_source",
+    "x": 160,
+    "y": 300,
+    "rot": 0,
+    "settings": {
+     "qam_drive": "i",
+     "order": 15,
+     "seed": 1,
+     "v0": -1.0,
+     "v1": 1.0,
+     "rrc_beta": 0.1,
+     "sps": 8,
+     "qam": "qam16"
+    }
+   },
+   "G2": {
+    "type": "ground",
+    "x": 160,
+    "y": 390,
+    "rot": 0,
+    "settings": {}
+   },
+   "SQ": {
+    "type": "qam_source",
+    "x": 290,
+    "y": 300,
+    "rot": 0,
+    "settings": {
+     "qam_drive": "q",
+     "order": 15,
+     "seed": 1,
+     "v0": -1.0,
+     "v1": 1.0,
+     "rrc_beta": 0.1,
+     "sps": 8,
+     "qam": "qam16"
+    }
+   },
+   "G3": {
+    "type": "ground",
+    "x": 290,
+    "y": 390,
+    "rot": 0,
+    "settings": {}
+   },
+   "MOD": {
+    "type": "iq_modulator",
+    "x": 260,
+    "y": 120,
+    "rot": 0,
+    "settings": {
+     "vpi": 3.0,
+     "il_db": 6.0,
+     "cel": 1e-15
+    }
+   },
+   "G4": {
+    "type": "ground",
+    "x": 400,
+    "y": 250,
+    "rot": 0,
+    "settings": {}
+   },
+   "LO": {
+    "type": "cw_laser",
+    "x": 840,
+    "y": 300,
+    "rot": 0,
+    "settings": {
+     "power": 0.01,
+     "wavelength_nm": 1550.0
+    }
+   },
+   "G5": {
+    "type": "ground",
+    "x": 840,
+    "y": 390,
+    "rot": 0,
+    "settings": {}
+   },
+   "RX": {
+    "type": "coherent_rx",
+    "x": 980,
+    "y": 120,
+    "rot": 0,
+    "settings": {
+     "R": 0.8,
+     "ffe_taps": 65
+    }
+   },
+   "RI": {
+    "type": "resistor",
+    "x": 1140,
+    "y": 120,
+    "rot": 0,
+    "settings": {
+     "R": 50.0
+    }
+   },
+   "RQ": {
+    "type": "resistor",
+    "x": 1140,
+    "y": 220,
+    "rot": 0,
+    "settings": {
+     "R": 50.0
+    }
+   },
+   "G6": {
+    "type": "ground",
+    "x": 1140,
+    "y": 320,
+    "rot": 0,
+    "settings": {}
+   },
+   "FIB1": {
+    "type": "fiber_cd",
+    "x": 420,
+    "y": 120,
+    "rot": 0,
+    "settings": {
+     "D_ps": 17.46,
+     "lambda_nm": 1550.0,
+     "atten_db_km": 0.0,
+     "n_poles": 32,
+     "length_km": 26.666666666666668,
+     "fit_bw": 34531250000.0
+    }
+   },
+   "FIB2": {
+    "type": "fiber_cd",
+    "x": 560,
+    "y": 120,
+    "rot": 0,
+    "settings": {
+     "D_ps": 17.46,
+     "lambda_nm": 1550.0,
+     "atten_db_km": 0.0,
+     "n_poles": 32,
+     "length_km": 26.666666666666668,
+     "fit_bw": 34531250000.0
+    }
+   },
+   "FIB3": {
+    "type": "fiber_cd",
+    "x": 700,
+    "y": 120,
+    "rot": 0,
+    "settings": {
+     "D_ps": 17.46,
+     "lambda_nm": 1550.0,
+     "atten_db_km": 0.0,
+     "n_poles": 32,
+     "length_km": 26.666666666666668,
+     "fit_bw": 34531250000.0
+    }
+   }
+  },
+  "wires": [
+   {
+    "from": "LTX,p1",
+    "to": "MOD,pin"
+   },
+   {
+    "from": "LTX,p2",
+    "to": "G1,p1"
+   },
+   {
+    "from": "SI,p1",
+    "to": "MOD,vip"
+   },
+   {
+    "from": "SI,p2",
+    "to": "G2,p1"
+   },
+   {
+    "from": "SQ,p1",
+    "to": "MOD,vqp"
+   },
+   {
+    "from": "SQ,p2",
+    "to": "G3,p1"
+   },
+   {
+    "from": "MOD,vin",
+    "to": "G4,p1"
+   },
+   {
+    "from": "MOD,vqn",
+    "to": "G4,p1"
+   },
+   {
+    "from": "MOD,pout",
+    "to": "FIB1,p1"
+   },
+   {
+    "from": "FIB1,p2",
+    "to": "FIB2,p1"
+   },
+   {
+    "from": "FIB2,p2",
+    "to": "FIB3,p1"
+   },
+   {
+    "from": "FIB3,p2",
+    "to": "RX,sig"
+   },
+   {
+    "from": "LO,p1",
+    "to": "RX,lo"
+   },
+   {
+    "from": "LO,p2",
+    "to": "G5,p1"
+   },
+   {
+    "from": "RX,i_p",
+    "to": "RI,p1"
+   },
+   {
+    "from": "RX,q_p",
+    "to": "RQ,p1"
+   },
+   {
+    "from": "RX,i_n",
+    "to": "G6,p1"
+   },
+   {
+    "from": "RX,q_n",
+    "to": "G6,p1"
+   },
+   {
+    "from": "RI,p2",
+    "to": "G6,p1"
+   },
+   {
+    "from": "RQ,p2",
+    "to": "G6,p1"
+   }
+  ],
+  "probes": [
+   {
+    "name": "i",
+    "at": "RX,i_p",
+    "color": "#6ecbf5"
+   },
+   {
+    "name": "q",
+    "at": "RX,q_p",
+    "color": "#e6862c"
+   }
+  ]
+ },
+ "analysis": {
+  "mode": "transient",
+  "t_stop": 7.710117647058824e-08,
+  "points": 32769
+ }
+}

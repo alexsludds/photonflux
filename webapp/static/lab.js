@@ -206,6 +206,34 @@ const labCases = {
       return ["link"];
     },
   },
+  "64_coherent_long_fiber": {
+    title: "Dispersion in long fiber",
+    help: "Watch fiber close the eye, use chirp for and against it, and find out why only a complex FFE undoes it.",
+    icon: "M2 54 H8 Q14 54 17 10 Q20 54 26 54 H40 Q52 54 68 30 Q84 54 98 54 M34 20 H54 M48 14 L54 20 L48 26",
+    init: open => initDispLab(open),
+    name: d => `${d.qam}-QAM at ${+(d.baud / 1e9).toFixed(1)} GBd, ${d.km} km`,
+    apply(sch, d, analysis) {
+      const i = sch.instances;
+      i.SI.settings.qam = i.SQ.settings.qam = d.qam === 4 ? "qpsk" : "qam" + d.qam;
+      i.RX.settings.ffe_taps = d.taps;
+      // The fiber model holds a limited spread per block. Share the length over enough of them.
+      const spans = Object.keys(i).filter(id => i[id].type === "fiber_cd"), bw = .65 * d.baud, count = Math.ceil(d.km * bw ** 2 / 3.3e22), { FIB1 } = i;
+      for (const id of spans) delete i[id];
+      sch.wires = sch.wires.filter(w => ![w.from, w.to].some(end => spans.includes(end.split(",")[0])));
+      let from = "MOD,pout";
+      for (let n = 1; n <= count; n++) {
+        i["FIB" + n] = { ...FIB1, x: FIB1.x + 140 * (n - 1), settings: { ...FIB1.settings, length_km: d.km / count, fit_bw: bw } };
+        sch.wires.push({ from, to: `FIB${n},p1` });
+        from = `FIB${n},p2`;
+      }
+      sch.wires.push({ from, to: "RX,sig" });
+      for (const id of ["LO", "G5", "RX", "RI", "RQ", "G6"]) i[id].x += 140 * (count - spans.length);
+      sch.globals = { ...sch.globals, baud: d.baud };
+      analysis.t_stop = 4096 / d.baud;
+      analysis.points = 4096 * 8 + 1;
+    },
+    async show() { await runSim(); return ["link"]; },
+  },
   vl: {
     example: "33_vernier_dual_ring",
     title: "Vernier ring laser",
@@ -254,6 +282,24 @@ const labCases = {
       await runSim();
       setHint("The source plays the lab's own line bits, once. The capacitor starts empty, so the first bits can sit off center.");
       return ["eye", "vout"];
+    },
+  },
+  stack: {
+    example: "52_ami_optical_pam4",
+    title: "Link abstraction/hierarchy",
+    help: "Follow a tensor down through DMA, packets, PCS, FEC, PMA and PMD, across the fiber, and up into the other GPU.",
+    icon: "M6 8 H38 M6 20 H38 M6 32 H38 M6 44 H38 M62 8 H94 M62 20 H94 M62 32 H94 M62 44 H94 M22 44 V56 H78 V44 M72 50 L78 44 L84 50",
+    init: open => initStackLab(open),
+    name: s => `One DR4 lane, ${s.loss} dB loss`,
+    apply({ instances: i }, s) {
+      i.LAS1.settings.power = s.laser;
+      Object.assign(i.FIB1.settings, { length_km: s.km, atten_db_km: +(s.loss / s.km).toFixed(3) });
+      i.RX1.settings.noise_rms = +(s.noise * Math.sqrt(s.bw) * i.TIA1.settings.gain_ohm).toPrecision(3);
+    },
+    async show() {
+      await runSim();
+      setHint("This is the PMD alone: one of the four lanes, at the loss you chose. The fiber block holds all of the loss. This receiver has an equalizer, so it makes fewer errors than the plain one in the lab.");
+      return ["link"];
     },
   },
 };

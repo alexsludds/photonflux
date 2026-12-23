@@ -153,6 +153,38 @@ def test_cd_compensation_recovers_qpsk():
     assert counted["ber"] < 1e-3
 
 
+@pytest.mark.parametrize("taps, works", [(65, True), (9, False)])
+def test_least_squares_ffe_undoes_dispersion(taps, works):
+    # 80 km at 32 GBd spreads a symbol over 11 others; the light arrives 40 symbols late
+    tx, sig, base, _ = _qpsk_over_fiber(80.0, 0.0, 18.0)
+    dsp = co.receive(np.roll(sig, 80), w.qam_constellation(4), 4, {**base, "eq": "ls", "eq_taps": taps, "cpr": "none"}, tx=tx)
+    rx, ref, lag, _ = co.sync(dsp["syms"][300:], tx[300:])
+    assert lag == 0
+    got = -20 * np.log10(co.evm(rx * np.sqrt(np.mean(np.abs(ref) ** 2) / np.mean(np.abs(rx) ** 2)), ref))
+    assert (got > 17.0) if works else (got < 14.0), got
+
+
+@pytest.mark.parametrize("n, taps", [(110, 1000), (150, 400), (4096, 65)])
+def test_least_squares_ffe_cannot_fit_noise(n, taps):
+    rng = np.random.default_rng(8)
+    pat = {"mode": "qam", "qam": "qam16", "order": 15, "seed": 1, "ui": 40e-12, "sps": 2, "rrc_beta": 0.1}
+    rx = rng.standard_normal(2 * n) + 1j * rng.standard_normal(2 * n)
+    log = []
+    rep = co.coherent_report(_iq_result(rx, rx, 20e-12), {"patterns": {"src": pat}}, {"probe_i": "I", "probe_q": "Q", "eq": "ls", "eq_taps": taps}, log)
+    assert rep["counted"]["ber"] > 0.3
+    assert any("too many" in m for m in log) == (taps > n // 10)
+    assert any("above -10 dB" in m for m in log)
+
+
+@pytest.mark.parametrize("sps", [1, 5, 8])
+def test_least_squares_ffe_takes_any_sampling(sps):
+    pat = {"mode": "qam", "qam": "qam16", "order": 15, "seed": 1, "ui": 40e-12, "sps": sps, "rrc_beta": 0.1 if sps > 1 else 0.0}
+    tx = w.qam_symbols(pat, 4000)
+    rx = 1e-3 * (co.upsample_shape(tx, sps, 0.1) if sps > 1 else tx)
+    rep = co.coherent_report(_iq_result(rx, rx, 40e-12 / sps), {"patterns": {"src": pat}}, {"probe_i": "I", "probe_q": "Q", "eq": "ls", "eq_taps": 15}, [])
+    assert rep["counted"]["ber"] == 0
+
+
 def test_carrier_phase_recovery_tracks_linewidth():
     # with a real laser linewidth, skipping CPR leaves a rotating cloud
     tx, sig, base, lam = _qpsk_over_fiber(80.0, 500e3, 20.0)

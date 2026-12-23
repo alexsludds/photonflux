@@ -205,7 +205,7 @@ const ftFigRest = (span = .12) => ({ name: "What the slicer still sees", legend:
     labPlot(svg, { x: FT_BY_LAG, y: { from: -span, to: span, name: "Residual interference" }, marks: [{ y: 0 }], bands: r.o.groups ? [r.q.g1, r.q.g2, r.q.g3].slice(0, r.o.groups).map(g => ({ x: [g - r.o.size / 2, g + r.o.size / 2], k: "c" })) : [],
       stems: [{ at: of(r.fixed, -.18), k: "ref" }, { at: of(r.eq, .18), k: "b" }] });
   } });
-const ftFigSweep = (knob, name, xName) => ({ name, legend: [["a", "bit error rate"], ["ink", "now"], ["ok", "target"]], 
+const ftFigSweep = (knob, name, xName) => ({ name, legend: [["a", "bit error rate"], ["ink", "now"], ["ok", "target"]],
   draw(svg, s) {
     const r = s.now, v = FT_KNOBS[knob].values, at = v.map(x => [x, ftRun({ ...r.o, [knob]: x }).eq.ber]);
     labPlot(svg, { x: { from: v[0] - 1, to: v.at(-1) + 1, name: xName }, y: FT_BY_BER, marks: [{ y: FT_GOAL, k: "ok", text: "target" }],

@@ -22,7 +22,7 @@ const dsSpread = o => dsD(o.nm) * 1e-6 * o.km * 1e3 * (o.nm * 1e-9) ** 2 / DS_C 
 const dsTheta = (spread, f) => Math.PI * spread * f * f;
 const dsFade = (spread, f, alpha) => Math.cos(dsTheta(spread, f)) - alpha * Math.sin(dsTheta(spread, f));
 // The first frequency [symbol rates] that the photodiode cannot see.
-const dsHole = (spread, alpha) => Math.sqrt((spread < 0 ? Math.PI / 2 + Math.atan(alpha) : Math.PI / 2 - Math.atan(alpha)) / Math.PI / Math.abs(spread));
+const dsNull = (spread, alpha) => Math.sqrt((spread < 0 ? Math.PI / 2 + Math.atan(alpha) : Math.PI / 2 - Math.atan(alpha)) / Math.PI / Math.abs(spread));
 
 // ---------------- the link ----------------
 const dsData = (() => { const rand = labRandom(5); return [0, 1].map(() => Uint8Array.from({ length: DS_N }, () => Math.floor(rand() * 256))); })();
@@ -250,7 +250,7 @@ const dsPass = r => r.ber <= (r.o.qam ? DS_FEC_QAM : DS_FEC);
 const dsRxAt = (r, change) => dsReceive({ ...r.rx, ...change });
 const dsAtKm = (r, km) => dsRxAt(r, { spread: dsLink({ ...r.o, km }).spread });
 const dsBits = o => Math.log2(o.qam || 4) * o.baud;
-const dsHoleHz = r => dsHole(r.spread, r.rx.alpha) * r.o.baud;
+const dsNullHz = r => dsNull(r.spread, r.rx.alpha) * r.o.baud;
 const dsTexNum = (x, digits) => labSign(x, digits).replace("−", "-");
 const dsTexErr = b => labErr(b).replace("×10", " × 10");
 
@@ -370,17 +370,17 @@ const DS_CHAPTERS = [
       draw(svg, { now: r }) { labPlot(svg, { x: { from: .3, to: 25, log: true, ticks: [.5, 1, 2, 5, 10, 20], name: "Fiber (km)" }, y: DS_ERRORS, marks: [{ y: DS_FEC, k: "ok" }], lines: DS_KNOBS.baud.values.map((baud, i) => ({ at: dsReachKm(r, { baud }).slice(1), k: "cab"[i], wide: true })), dots: r.o.km && r.o.km <= 25 ? [dsNow(r.o.km, r)] : [] }); } }],
   },
   {
-    name: "Holes in the spectrum", start: { ...DS_START, km: 2.5 }, knobs: ["km"],
+    name: "Frequency nulls", start: { ...DS_START, km: 2.5 }, knobs: ["km"],
     text: "The fiber removes nothing, but the photodiode does. It measures power, which comes from the beat of the laser's line with the data on each side of it. The fiber turns the two sides against that line. At some frequency the two beats cancel.",
     math: ({ now: r }) => String.raw`<p>Modulation at $f$ makes sidebands at $\pm f$. Both turn by</p>
       $$\theta=\frac{\pi D L\lambda^2f^2}{c}$$
       <p>The photodiode adds their beats, and for small modulation</p>
       $$\frac{I(f)}{P(f)}=\cos\theta$$
-      <p>At $\theta=90^\circ$ all of the intensity modulation has become phase modulation, which a photodiode cannot see. The first hole is at</p>
-      $$f_0=\sqrt{\frac{c}{2D L\lambda^2}}=${r.o.km ? (dsHoleHz(r) / 1e9).toFixed(1) + "\\ \\text{GHz}" : "\\infty"}$$
+      <p>At $\theta=90^\circ$ all of the intensity modulation has become phase modulation, which a photodiode cannot see. The first null is at</p>
+      $$f_0=\sqrt{\frac{c}{2D L\lambda^2}}=${r.o.km ? (dsNullHz(r) / 1e9).toFixed(1) + "\\ \\text{GHz}" : "\\infty"}$$
       <p>Past it the response is negative: those frequencies arrive upside down.</p>`,
-    ask: "Data at this rate needs the frequencies up to 26.6 GHz, half its symbol rate. How much fiber puts the first hole right there?",
-    goal: ({ now: r, tried }) => [r.o.km === 5, r.o.km === 5 ? `${dsHz(dsHoleHz(r))} at 5 km. The simulated link follows the formula closely. Remember this hole, because every equalizer behind the photodiode will meet it.` : tried.size > 1 && r.o.km ? `The hole is at ${dsHz(dsHoleHz(r))}.` : ""],
+    ask: "Data at this rate needs the frequencies up to 26.6 GHz, half its symbol rate. How much fiber puts the first null right there?",
+    goal: ({ now: r, tried }) => [r.o.km === 5, r.o.km === 5 ? `${dsHz(dsNullHz(r))} at 5 km. The simulated link follows the formula closely. Remember this null, because every equalizer behind the photodiode will meet it.` : tried.size > 1 && r.o.km ? `The null is at ${dsHz(dsNullHz(r))}.` : ""],
     figs: [dsFigFade, dsFigGot],
   },
   {
@@ -391,8 +391,8 @@ const DS_CHAPTERS = [
       $$\alpha=2P\,\frac{d\phi}{dP}=${dsTexNum(r.o.alpha, 2)}$$
       <p>A balanced Mach-Zehnder modulator has $\alpha=0$. Driven on one arm only, it has $+1$ or $-1$. The response behind the photodiode becomes</p>
       $$\begin{aligned}&\cos\theta-\alpha\sin\theta\\&=\sqrt{1+\alpha^2}\,\cos(\theta+\arctan\alpha)\end{aligned}$$
-      <p>The first hole moves from $\theta=90^\circ$ to $${(90 - Math.atan(r.o.alpha) * 180 / Math.PI).toFixed(0)}^\circ$:</p>
-      $$f_0=${(dsHoleHz(r) / 1e9).toFixed(1)}\ \text{GHz}$$`,
+      <p>The first null moves from $\theta=90^\circ$ to $${(90 - Math.atan(r.o.alpha) * 180 / Math.PI).toFixed(0)}^\circ$:</p>
+      $$f_0=${(dsNullHz(r) / 1e9).toFixed(1)}\ \text{GHz}$$`,
     ask: "This link is 4 km long and fails. Leave the receiver alone and repair it with chirp.",
     goal: ({ now: r, tried }) => [dsPass(r), dsPass(r) ? `${labErr(r.ber)}, down from ${labErr(dsRxAt(r, { alpha: 0 }).ber)}. On the way, the fiber turns some of the phase modulation into power, and that fills in what it took.`
       : tried.size > 1 ? r.o.alpha > 0 ? "Worse. This sign stretches the pulses even faster." : r.o.alpha < -.75 ? `${labErr(r.ber)}. That is too much chirp for this distance.` : `${labErr(r.ber)}.` : ""],
@@ -416,7 +416,7 @@ const DS_CHAPTERS = [
   {
     name: "Chirp for one distance", start: { ...DS_START, km: 4, alpha: -.5 }, knobs: ["alpha", "km"],
     text: "Chirp gives the pulses a head start in the opposite direction. It is a fixed amount, while the fiber's dispersion grows with every kilometer. Back at 1550 nm and 53 GBd, see how far chirp can take you.",
-    math: ({ now: r }) => String.raw`<p>With chirp, the first hole comes at</p>
+    math: ({ now: r }) => String.raw`<p>With chirp, the first null comes at</p>
       $$\theta=90^\circ-\arctan\alpha$$
       <p>which never exceeds 180°, so more chirp buys less and less. It also lifts some frequencies by up to</p>
       $$\sqrt{1+\alpha^2}=${Math.hypot(1, r.o.alpha).toFixed(2)}$$
@@ -438,11 +438,11 @@ const DS_CHAPTERS = [
       $$\overline{(y_k-P_k)^2}$$
       <p>To restore the signal, the FFE must amplify what the photodiode lost:</p>
       $$W(f)\approx\frac1{\cos\theta(f)}$$
-      <p>${r.o.km ? `The first hole is at ${dsHz(dsHoleHz(r))}.` : "Without fiber there is no hole."} Beside a hole, $W$ amplifies noise. In the hole itself there is nothing to amplify.</p>`,
+      <p>${r.o.km ? `The first null is at ${dsHz(dsNullHz(r))}.` : "Without fiber there is no null."} Beside a null, $W$ amplifies noise. In the null itself there is nothing to amplify.</p>`,
     ask: "Extend the reach to 4 km with the FFE. Then go to 5 km and try to repair that with 31 taps or more.",
     goal({ now: r, tried }) {
       const four = [...tried].some(t => t.o.km === 4 && dsPass(t)), five = [...tried].some(t => t.o.km === 5 && t.o.taps >= 31);
-      return [four && five, four && five ? `The FFE turned 2.5 km into 4 km. But at 5 km even 129 taps leave ${labErr(dsReceive(dsRxOf({ ...r.o, km: 5, taps: 129 })).ber)}, because the hole sits right at half the symbol rate, the worst place. At 6 km it has moved on and the FFE does better, but the link still fails.` : four ? r.o.km === 5 ? "Give it more taps." : "4 km works. Now try 5 km." : tried.size > 1 ? `${labErr(r.ber)}.` : ""];
+      return [four && five, four && five ? `The FFE turned 2.5 km into 4 km. But at 5 km even 129 taps leave ${labErr(dsReceive(dsRxOf({ ...r.o, km: 5, taps: 129 })).ber)}, because the null sits right at half the symbol rate, the worst place. At 6 km it has moved on and the FFE does better, but the link still fails.` : four ? r.o.km === 5 ? "Give it more taps." : "4 km works. Now try 5 km." : tried.size > 1 ? `${labErr(r.ber)}.` : ""];
     },
     figs: [{ name: "Gain at each frequency", legend: [["b", "fiber and photodiode"], ["a", "FFE"], ["ok", "together"], ["ink", "half the symbol rate"]],
       draw(svg, { now: r }) {
@@ -455,13 +455,13 @@ const DS_CHAPTERS = [
     text: "Now 20 km, still short for a long fiber plant. Give the FFE every advantage: all the taps you have, and a receiver without any noise at all.",
     math: ({ now: r }) => String.raw`<p>Let $E_0$ be the average field and $e$ the data on it. The fiber $h$ acts on the field, and the photodiode squares the result:</p>
       $$\begin{aligned}I&=|E_0+h*e|^2\\&=E_0^2+\underbrace{2E_0\,\text{Re}(h*e)}_{\text{filtered data}}+\underbrace{|h*e|^2}_{\text{products}}\end{aligned}$$
-      <p>The first part has ${Math.floor(Math.abs(r.spread) / 4 + .5)} holes below half the symbol rate. The second part multiplies symbols with each other, and no sum of delayed currents takes a product apart.</p>
+      <p>The first part has ${Math.floor(Math.abs(r.spread) / 4 + .5)} nulls below half the symbol rate. The second part multiplies symbols with each other, and no sum of delayed currents takes a product apart.</p>
       <p>Left at the decisions, relative to the signal:</p>
       $$\begin{aligned}\text{noise}&:\;${(100 * Math.sqrt(r.noise)).toFixed(0)}\%\\\text{interference}&:\;${(100 * Math.sqrt(r.isi)).toFixed(0)}\%\end{aligned}$$`,
     ask: "Use all 129 taps and switch the noise off. Why does the link still fail?",
     answers: [
       ["The FFE needs more taps", ({ now: r }) => r.o.taps < 129 ? "Try the largest number." : `129 taps reach ${dsRxAt(r, { quiet: true }).snr.toFixed(0)} dB without noise, and the link needs 17.5 dB. The curve rises ever more slowly: twice as many would gain about 1 dB.`],
-      ["It amplifies the noise in the holes", ({ now: r }) => r.o.quiet ? "The noise is off, and the errors are still there." : "That is part of it. Switch the noise off and see what remains."],
+      ["It amplifies the noise in the nulls", ({ now: r }) => r.o.quiet ? "The noise is off, and the errors are still there." : "That is part of it. Switch the noise off and see what remains."],
       ["The photodiode discarded the phase", ({ now: r }) => `Yes. The fiber turned phases, and only turning them back undoes that. The photodiode kept nothing but the power, so there is no phase left to turn. ${r.o.quiet && r.o.taps === 129 ? `Even without noise, the error rate is ${labErr(r.ber)}.` : "Now use all taps and switch the noise off, to be sure."}`, true],
     ],
     goal: s => [s.answered && s.now.o.quiet && s.now.o.taps === 129, ""],
@@ -477,7 +477,7 @@ const DS_CHAPTERS = [
       The FFE works on this field, and the receiver takes the power afterwards.`,
     math: () => String.raw`<p>The two currents form one complex number:</p>
       $$r=I+jQ\;\propto\;E\,E_\text{LO}^{*}$$
-      <p>so $r=h*E$ is an ordinary filtered signal without holes, because $|H|=1$. The FFE needs</p>
+      <p>so $r=h*E$ is an ordinary filtered signal without nulls, because $|H|=1$. The FFE needs</p>
       $$W(\omega)=H^{-1}(\omega)=e^{+j\beta_2L\,\omega^2/2}$$
       <p>This turns $+f$ and $-f$ in the same direction. Real taps always turn them in opposite directions. It takes complex ones, which combine both currents:</p>
       $$\begin{aligned}y_I&=w_r*I-w_i*Q\\y_Q&=w_i*I+w_r*Q\end{aligned}$$
@@ -540,7 +540,7 @@ function dsStats({ now: r }) {
     ["Bit error rate", labErr(r.ber), `limit ${r.o.qam ? "2×10⁻²" : "2.4×10⁻⁴"}`],
     ["Signal-to-noise", dsDb(r.snr), "interference counts as noise"],
     ["Spread", labSign(r.spread, Math.abs(r.spread) < 10 ? 2 : 1), "symbols, across the signal's band"],
-    ["First hole", r.o.km && !r.o.field ? dsHz(dsHoleHz(r)) : "none", r.o.field ? "the phase is kept" : `half the symbol rate is ${dsHz(r.o.baud / 2)}`],
+    ["First null", r.o.km && !r.o.field ? dsHz(dsNullHz(r)) : "none", r.o.field ? "the phase is kept" : `half the symbol rate is ${dsHz(r.o.baud / 2)}`],
   ];
 }
 

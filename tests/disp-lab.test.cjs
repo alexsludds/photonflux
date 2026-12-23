@@ -8,7 +8,7 @@ test("the photodiode's response follows the formula, with and without chirp", ()
   for (const [km, alpha] of [[2.5, 0], [5, 0], [4, -.5], [4, .5], [20, 0]]) {
     const { rx, spread } = run({ ...start, km, alpha });
     for (const [f, g] of get("dsSeen")({ spread: rx.spread, alpha }).filter(([f]) => f < .6)) near(g, get("dsFade")(spread, f, alpha), .1, `${km} km, chirp ${alpha}, ${f}`);
-    near(get("dsFade")(spread, get("dsHole")(spread, alpha), alpha), 0, 1e-9, "hole");
+    near(get("dsFade")(spread, get("dsNull")(spread, alpha), alpha), 0, 1e-9, "null");
   }
 });
 

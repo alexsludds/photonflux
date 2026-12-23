@@ -17,7 +17,9 @@ Its steps share *flow variables*::
          "checks": ["notch_db < -3"]},
         {"id": "opt", "kind": "optimize", "inner": ["res", "eye"],
          "params": [{"var": "detune_pm", "min": 1, "max": 6},
-                    {"inst": "WG_A", "param": "length_m", "min": .., "max": ..}],
+                    {"inst": "WG_A", "param": "length_m", "min": .., "max": ..},
+                    {"inst": "RING*", "param": "kappa1",   # one of each ring
+                     "min": "-20%", "max": "20%"}],        # around its start
          "objective": "rel_oma_db", "maximize": true,
          "constraints": ["rlm >= 0.96"], "method": "bayes", "iters": 30},
         {"id": "eval", "kind": "evaluate", "inner": ["res", "eye"],
@@ -31,7 +33,8 @@ overrides), e.g. ``"TX1.ami:tx_tap_m1": "c_m1"``. A transient whose
 ``analysis.link`` probe feeds an IBIS-AMI Rx also gives its outputs
 ``ami_ber`` (statistical) and ``ami_ber_counted``. Optimize re-runs its
 ``inner`` step chain per evaluation -- Bayesian (``"method": "bayes"``, see
-bayesopt.py) or Nelder-Mead (the default for steps saved without a method) --
+bayesopt.py), by gradient (``"gradient"``, for many parameters, see
+gradopt.py) or Nelder-Mead (the default for steps saved without a method) --
 so a resonance found by the first step is re-found for every candidate
 design. Evaluate re-runs the chain at the current design (the optimum, after
 an Optimize step) with the transient stretched over a full PRBS period, then
@@ -54,9 +57,10 @@ import numpy as np
 import exprs
 
 MAX_STEPS = 12
-MAX_ITERS = 120
-MAX_PARAMS = 10        # optimize: knobs per step (Bayes needs ~5-6 evals per knob)
-METHODS = ("bayes", "nelder-mead")     # optimize: Bayesian (GP) or simplex
+MAX_ITERS = {"bayes": 120, "nelder-mead": 120, "gradient": 500}
+# optimize: knobs per step (Bayes needs ~5-6 evals per knob)
+MAX_PARAMS = {"bayes": 10, "nelder-mead": 10, "gradient": 1000}
+METHODS = tuple(MAX_PARAMS)
 SAMPLES_PER_UI = 16    # evaluate: save points per UI of the full-period record
 SETTLE_UI = 16         # figures of merit: start-up dropped before scoring
 _PENALTY = 100.0       # optimize: objective units per 100 % constraint violation
@@ -291,7 +295,6 @@ def _prepare(base: dict, flow: dict, overrides: dict, step_set: dict | None,
 def _set_ami(sch: dict, inst: str, key: str, val: float) -> None:
     """``INST.ami:key = val``: one model parameter of an IBIS-AMI block,
     merged into its ``ami_params`` overrides line (integers stay integers)."""
-    import amilink
     import simulate
 
     node = (sch.get("instances") or {}).get(inst)
@@ -301,11 +304,16 @@ def _set_ami(sch: dict, inst: str, key: str, val: float) -> None:
     if not _IDENT.fullmatch(key.replace(".", "_")):
         raise FlowError(f"set {inst}.ami:{key}: not a parameter name")
     settings = node.setdefault("settings", {})
-    over = amilink.parse_overrides(settings.get("ami_params"))
-    over[key] = float(val)          # the model coerces to the parameter's type
-    settings["ami_params"] = " ".join(
-        f"{k}={v!r}" if isinstance(v, float) else f"{k}={v}"
-        for k, v in over.items())
+    settings["ami_params"] = ami_line(settings.get("ami_params"), {key: float(val)})
+
+
+def ami_line(line: str | None, changes: dict) -> str:
+    """An ``ami_params`` line with some parameters changed (the model coerces
+    each to its type)."""
+    import amilink
+
+    return " ".join(f"{k}={v!r}" if isinstance(v, float) else f"{k}={v}"
+                    for k, v in {**amilink.parse_overrides(line), **changes}.items())
 
 
 def _expand(sch: dict, inst: str, param: str) -> list[str]:
@@ -325,16 +333,110 @@ def _expand(sch: dict, inst: str, param: str) -> list[str]:
     return names
 
 
-def _pattern(sch: dict) -> dict | None:
-    """The first PRBS source's settings with catalog defaults filled in."""
+def _knobs(params: list, vars_: dict, sch: dict) -> tuple:
+    """(keys, lowest, highest, start) of an Optimize step's parameters: arrays,
+    and ("var", name) or ("inst", "INST.param") keys. An instance name with
+    wildcards stands for one parameter of each instance it matches; a bound in %
+    is relative to the start."""
+    import fnmatch
+
+    import amilink
     import simulate
 
-    for inst in (sch.get("instances") or {}).values():
-        if inst.get("type") in ("prbs", "ami_tx"):
-            defs = {p["name"]: p["default"]
-                    for p in simulate.CATALOG[inst["type"]]["params"]}
-            return {**defs, **(inst.get("settings") or {})}
-    return None
+    keys, lo, hi, x0 = [], [], [], []
+
+    def start(name: str, param: str):
+        node = sch["instances"][name]
+        settings = node.get("settings") or {}
+        if param.startswith("ami:"):
+            v = amilink.parse_overrides(settings.get("ami_params")).get(param[4:])
+        else:
+            entry = simulate.CATALOG.get(node.get("type"), {})
+            v = settings.get(param, next((p["default"] for p in entry.get("params", [])
+                                          if p["name"] == param), None))
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+    def bound(text, now, name: str) -> float:
+        s = str(text).strip()
+        try:
+            v = float(s.rstrip("%"))
+        except ValueError:
+            raise FlowError(f"optimize: {name}: {text!r} is not a number") from None
+        if not s.endswith("%"):
+            return v
+        if not now:
+            raise FlowError(f"optimize: {name}: a range in % needs a start value "
+                            "other than 0")
+        return now + abs(now) * v / 100.0
+
+    for p in params:
+        if p.get("var"):
+            found = [(("var", p["var"]), vars_.get(p["var"]))]
+        else:
+            inst, param = str(p["inst"]), str(p["param"])
+            nodes = sch.get("instances") or {}
+            if any(c in inst for c in "*?["):
+                names = [n for n, node in nodes.items() if fnmatch.fnmatchcase(n, inst)
+                         and _has(node, param)]
+                if not names:
+                    raise FlowError(f"optimize: no instance matching {inst!r} has a "
+                                    f"parameter {param!r}")
+            elif inst in nodes:
+                names = [inst]
+            else:
+                raise FlowError(f"optimize: no instance {inst!r}")
+            found = [(("inst", f"{n}.{param}"), start(n, param)) for n in names]
+        for key, now in found:
+            a, b = (bound(p[k], now, key[1]) for k in ("min", "max"))
+            if not b > a:
+                raise FlowError(f"optimize: {key[1]} needs min < max")
+            if key in keys:
+                raise FlowError(f"optimize: {key[1]} is listed twice")
+            keys.append(key)
+            lo.append(a)
+            hi.append(b)
+            x0.append(0.5 * (a + b) if now is None else now)
+    return keys, np.asarray(lo), np.asarray(hi), np.asarray(x0)
+
+
+def _has(node: dict, param: str) -> bool:
+    import simulate
+
+    entry = simulate.CATALOG.get(node.get("type"), {})
+    return bool(entry.get("ami")) if param.startswith("ami:") else \
+        any(p["name"] == param for p in entry.get("params", []))
+
+
+def _patterns(sch: dict) -> list[dict]:
+    """Every PRBS source's settings, with catalog defaults filled in."""
+    import simulate
+
+    return [{**{p["name"]: p["default"] for p in simulate.CATALOG[inst["type"]]["params"]},
+             **(inst.get("settings") or {})}
+            for inst in (sch.get("instances") or {}).values()
+            if inst.get("type") in ("prbs", "ami_tx")]
+
+
+def _pattern(sch: dict) -> dict | None:
+    """The first PRBS source's settings."""
+    return next(iter(_patterns(sch)), None)
+
+
+def driver(patterns: list[dict], t, values) -> dict | None:
+    """Which of several PRBS sources a trace follows (a WDM link has one per
+    lane): the one whose symbols it correlates with most."""
+    import wavesrc
+
+    if len(patterns) < 2:
+        return patterns[0] if patterns else None
+    from photonflux.smooth import latency
+
+    def follows(p: dict) -> float:
+        ui, sps = float(p["ui"]), 8
+        x = np.interp(np.arange(int((t[-1] - t[0]) / ui) * sps) * ui / sps, t, values)
+        return latency(x, wavesrc._symbols(p, len(x) // sps), sps)[2]
+
+    return max(patterns, key=follows)
 
 
 # ---------------------------------------------------------------------------
@@ -484,16 +586,17 @@ def _result_ctx(res: dict, sch: dict, vars_: dict, flow: dict):
         bw = simulate._bw_3db(x, np.asarray(y, float))
         return float("nan") if bw is None else bw
 
-    pattern = _pattern(sch)
+    patterns = _patterns(sch)
     cache: dict[int, tuple] = {}   # id -> (array kept alive, score)
 
     def score(y):
         key = id(y)
         if key not in cache:
-            if pattern is None or res.get("kind") != "transient":
+            if not patterns or res.get("kind") != "transient":
                 raise FlowError("figures of merit need a transient with a "
                                 "PRBS source")
-            cache[key] = (y, score_eye(x, np.asarray(y, float), pattern,
+            v = np.asarray(y, float)
+            cache[key] = (y, score_eye(x, v, driver(patterns, x, v),
                                        flow.get("stateye")))
         return cache[key][1]
 
@@ -502,8 +605,18 @@ def _result_ctx(res: dict, sch: dict, vars_: dict, flow: dict):
         v = np.asarray(v, float)
         if v.ndim == 0:
             return float(v)
-        keep = x >= SETTLE_UI * float(pattern["ui"]) if pattern else slice(None)
+        keep = x >= SETTLE_UI * float(patterns[0]["ui"]) if patterns else slice(None)
         return float(np.mean(v[keep]))
+
+    def opening(y):
+        """The smallest gap between two levels at the best phase (the eye:
+        objective of the Optimize mode)."""
+        import linkpost
+
+        if not patterns or res.get("kind") != "transient":
+            raise FlowError("opening() needs a transient with a PRBS source")
+        p = driver(patterns, x, np.asarray(y, float))
+        return linkpost.eye_height(x, y, float(p["ui"]), 4 if p.get("mode") == "pam4" else 2)
 
     def fom(name):
         def f(y, pin=None):
@@ -519,7 +632,7 @@ def _result_ctx(res: dict, sch: dict, vars_: dict, flow: dict):
         "tdec": fom("tdec_db"), "oma_dbm": fom("oma_dbm"),
         "oma_mw": lambda y: score(y)["oma_mw"],
         "rel_oma": fom("rel_oma"), "rel_oma_db": fom("rel_oma_db"),
-        "il_db": fom("il_db"),
+        "il_db": fom("il_db"), "opening": opening,
     })
     return ctx, funcs
 
@@ -663,52 +776,28 @@ class _Runner:
         from progress import PROGRESS
 
         ids = self.inner_ids(step)
-        params = step.get("params") or []
-        if not params:
+        if not step.get("params"):
             raise FlowError("optimize: add at least one parameter to vary")
-        if len(params) > MAX_PARAMS:
-            raise FlowError(f"optimize: at most {MAX_PARAMS} parameters")
         objective = str(step.get("objective") or "").strip()
         if not objective:
             raise FlowError("optimize: no objective (an output name or an "
                             "expression over the variables)")
         maximize = bool(step.get("maximize", True))
         constraints = list(step.get("constraints") or [])
-        iters = max(4, min(int(step.get("iters", 30)), MAX_ITERS))
         method = str(step.get("method") or "nelder-mead")
         if method not in METHODS:
             raise FlowError(f"optimize: unknown method {method!r} — use "
                             + " or ".join(METHODS))
+        iters = max(4, min(int(step.get("iters", 30)), MAX_ITERS[method]))
         terms, combine = (objective_terms(objective) if method == "bayes"
                           else ([objective], None))
         n_out = len(terms) + len(constraints)
-        keys, lo, hi, x0 = [], [], [], []
         start_sch = _prepare(self.base, self.flow, overrides, None, vars_)
-        for p in params:
-            a, b = float(p["min"]), float(p["max"])
-            if not b > a:
-                raise FlowError(f"optimize: {p} needs min < max")
-            if p.get("var"):
-                key = ("var", p["var"])
-                cur = vars_.get(p["var"])
-            else:
-                key = ("inst", f"{p['inst']}.{p['param']}")
-                node = (start_sch.get("instances") or {}).get(p["inst"])
-                if node is None:
-                    raise FlowError(f"optimize: no instance {p['inst']!r}")
-                settings = node.get("settings") or {}
-                if str(p["param"]).startswith("ami:"):
-                    import amilink
-                    cur = amilink.parse_overrides(
-                        settings.get("ami_params")).get(p["param"][4:])
-                    cur = cur if isinstance(cur, (int, float)) else None
-                else:
-                    cur = settings.get(p["param"])
-            keys.append(key)
-            lo.append(a)
-            hi.append(b)
-            x0.append(0.5 * (a + b) if cur is None else float(cur))
-        lo, hi = np.asarray(lo), np.asarray(hi)
+        keys, lo, hi, x0 = _knobs(step["params"], vars_, start_sch)
+        if len(keys) > MAX_PARAMS[method]:
+            raise FlowError(
+                f"optimize: at most {MAX_PARAMS[method]} parameters with this method"
+                + ("" if method == "gradient" else " (the gradient method takes more)"))
         PROGRESS.flow_step(self.step_id, iters=iters, objective=objective,
                            maximize=maximize, method=method, params=[
                                {"name": name, "min": float(a), "max": float(b)}
@@ -716,16 +805,42 @@ class _Runner:
 
         history: list[dict] = []
         best: dict = {"J": math.inf}
+        many = len(keys) > 20      # then only improvements record their design
         # a long objective expression would swamp every eval's log line
         obj_name = objective if len(objective) <= 28 else "objective"
         first_err: list[str] = []
+
+        def record(x, obj, pen, error=None, **more) -> None:
+            """One evaluation: into the history, the live status and the log."""
+            finite = obj is not None and math.isfinite(obj)
+            J = (-obj if maximize else obj) + pen if finite else math.inf
+            top = min((e["J"] for e in history if e["J"] is not None), default=math.inf)
+            entry = {"obj": obj if finite else None, "J": J if math.isfinite(J) else None,
+                     "feasible": bool(finite and pen == 0) if constraints or error else None,
+                     **more}
+            if not many or J < top:
+                entry["x"] = [float(v) for v in x]
+            if error:
+                entry["error"] = error
+            history.append(entry)
+            PROGRESS.flow_eval(self.step_id, {
+                **entry, "t_s": time.perf_counter() - self.step_t0})
+            n = len(history)
+            if error:
+                if not first_err:
+                    first_err.append(error)
+                self.say(f"  eval {n}: failed — {error}")
+                return
+            self.say(f"  eval {n}" + (f" ({more['by']})" if more.get("by") else "") + ": "
+                     + ("" if many else ", ".join(
+                         f"{nm}={xi:.6g}" for (_, nm), xi in zip(keys, x)) + " -> ")
+                     + f"{obj_name} {obj:.4g}" + ("" if pen == 0 else f", penalty {pen:.3g}"))
 
         def f(x):
             """(J, outcomes): the penalized objective Nelder-Mead minimizes,
             and the objective terms + constraint slacks Bayes models."""
             x = np.clip(x, lo, hi)
-            n = len(history) + 1
-            PROGRESS.set_label(f"{self.step_tag}, eval {n}/{iters}, "
+            PROGRESS.set_label(f"{self.step_tag}, eval {len(history) + 1}/{iters}, "
                                f"{self.step_title}")
             v2, o2 = dict(vars_), dict(overrides)
             for (kind, name), xi in zip(keys, x):
@@ -733,44 +848,45 @@ class _Runner:
                     v2[name] = float(xi)
                 else:
                     o2[name] = float(xi)
-            entry = {"x": [float(v) for v in x]}
             try:
                 v2, res, _ = self.chain(ids, v2, o2)
                 ctx = _var_ctx(v2)
                 obj = _num(objective, ctx)
                 sl = slacks(constraints, v2)
                 pen = _slack_penalty(sl)
-                y = ([_num(t, ctx) for t in terms] + sl
-                     if method == "bayes" else [])
+                y = [_num(t, ctx) for t in terms] + sl
             except FlowError as exc:
-                if not first_err:
-                    first_err.append(str(exc))
-                entry.update(obj=None, J=None, feasible=False, error=str(exc))
-                history.append(entry)
-                PROGRESS.flow_eval(self.step_id, {
-                    **entry, "t_s": time.perf_counter() - self.step_t0})
-                self.say(f"  eval {n}: failed — {exc}")
+                record(x, None, math.inf, str(exc), **mark)
                 return math.inf, np.full(n_out, np.nan)
+            record(x, obj, pen, **mark)
             J = ((-obj if maximize else obj) + pen
                  if math.isfinite(obj) else math.inf)
-            entry.update(obj=obj if math.isfinite(obj) else None,
-                         J=J if math.isfinite(J) else None,
-                         feasible=(bool(pen == 0 and math.isfinite(obj))
-                                   if constraints else None))
-            history.append(entry)
-            PROGRESS.flow_eval(self.step_id, {
-                **entry, "t_s": time.perf_counter() - self.step_t0})
-            self.say(
-                f"  eval {n}: " + ", ".join(
-                    f"{nm}={xi:.6g}" for (_, nm), xi in zip(keys, x))
-                + f" -> {obj_name} {obj:.4g}"
-                + ("" if pen == 0 else f", penalty {pen:.3g}"))
             if J < best["J"]:
                 best.update(J=J, obj=obj, x=np.array(x), vars=v2, overrides=o2,
                             res=res)
             return J, np.asarray(y, float)
 
-        if method == "bayes":
+        slope = None
+        mark: dict = {}
+        if method == "gradient":
+            import gradopt
+
+            # the app's own runs, between those of the C engine
+            mark["by"] = "check"
+            problem = gradopt.Problem(
+                self, ids, vars_, overrides, keys, lo, hi, x0, objective, constraints,
+                maximize, lambda x, obj, sl, error: record(
+                    x, obj, _slack_penalty(sl) if error is None else math.inf, error),
+                lambda: PROGRESS.set_label(f"{self.step_tag}, eval {len(history) + 1}/{iters}, "
+                                           f"{self.step_title}"))
+
+            def own_run(x):
+                J, outcomes = f(x)
+                return J, outcomes[len(terms):]
+
+            slope = gradopt.optimize(problem, x0, iters, penalty=_PENALTY, say=self.say,
+                                     check=own_run)
+        elif method == "bayes":
             import bayesopt
             try:
                 bayesopt.require()
@@ -803,8 +919,11 @@ class _Runner:
                         "maximize": maximize, "method": method, "params": [
                             {"name": name, "kind": kind, "min": float(a),
                              "max": float(b), "start": float(s),
-                             "value": bx[name]}
-                            for (kind, name), a, b, s in zip(keys, lo, hi, x0)],
+                             "value": bx[name],
+                             **({} if slope is None else {
+                                 "slope": float(slope[k]) if math.isfinite(slope[k]) else None})}
+                            for k, ((kind, name), a, b, s) in enumerate(
+                                zip(keys, lo, hi, x0))],
                         "checks": checks}
 
     def run_evaluate(self, step, vars_, overrides):
@@ -843,7 +962,8 @@ class _Runner:
             t = np.asarray(res["x"], float)
             keep = t >= SETTLE_UI * float(pattern["ui"])
             p_in = float(np.mean(np.asarray(traces[in_p]["values"])[keep]))
-        sc = score_eye(res["x"], traces[out_p]["values"], pattern,
+        out = np.asarray(traces[out_p]["values"], float)
+        sc = score_eye(res["x"], out, driver(_patterns(sch), np.asarray(res["x"], float), out),
                        self.flow.get("stateye"))
         for line in sc["log"]:
             self.say(f"  stateye: {line}")

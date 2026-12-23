@@ -1,5 +1,6 @@
-"""Parameter optimization: derivative-free Nelder-Mead over instance
-parameters, with finite-difference sensitivities at the optimum.
+"""Parameter optimization over instance parameters: derivative-free
+Nelder-Mead, with finite-difference sensitivities at the optimum, or (method
+"gradient") a search along derivatives, for up to hundreds of parameters.
 
 The optimizer wraps `simulate.run`: every evaluation patches the parameter
 values into a copy of the schematic and runs the inner analysis, so runtime
@@ -12,6 +13,8 @@ w/l, channel fits) are handled uniformly through the caches. Objectives:
   fom             ISI-limited FOM from the pulse analysis [dB]
   tdec:<probe>    IEEE 802.3 TDEC at an optical probe [dB] (minimize)
   omatdec:<probe> OMA - TDEC at an optical probe [dBm] (maximize)
+  tdecq:<probe>   IEEE 802.3 TDECQ of PAM4 light at a probe [dB] (minimize)
+  omatdecq:<probe> OMA - TDECQ at an optical probe [dBm] (maximize)
 
 Process corners: when the schematic's corner is several SKY130 corners
 (Corner menu = "all"), every evaluation runs the inner analysis once per
@@ -19,17 +22,16 @@ corner and the optimizer maximizes the *worst* corner (``aggregate:
 "worst"``, default) or the corner *mean*. The per-corner objective at the
 optimum is reported, and the final plots are from the worst corner.
 
-Nelder-Mead is bounded by clipping to the user's min/max box. Derivative-
-free beats FD-gradient descent here because eye/BER objectives are noisy
-and several parameters recompile the circuit (no JAX gradient exists
-through a recompile) -- and the TDEC objectives run through stateye's Cython
-histogram, which has no gradient at all. SKY130 FETs are OSDI FFI calls that
-JAX cannot differentiate either, and a worst-case objective is non-smooth
-where the worst corner changes.
+Nelder-Mead is bounded by clipping to the user's min/max box. It needs no
+derivatives, so it takes every parameter and objective: also those that rebuild
+the circuit (transistor sizes) and SKY130 FETs, and it copes with several
+corners, where the worst one changes.
+
+The gradient method solves the circuit with the C engine (``photonflux.engine``)
+and goes back through the solve; it is the Optimize step of a flow with one
+transient (``gradopt.py``), and says what it cannot do.
 """
 from __future__ import annotations
-
-import copy
 
 import numpy as np
 
@@ -40,6 +42,12 @@ import numpy as np
 # needs the optional stateye).
 TDEC_DEFAULTS = {"s_noise_mW": 0.01, "ber": 1e-12,
                  "ref_bw_factor": 0.5, "ref_bw_order": 4}
+
+
+# the objectives the gradient method knows, as outputs of a flow's step
+_AS_OUTPUT = {"expr": "{0}", "eye": "opening({0})", "tdec": "tdec({0})",
+              "omatdec": "oma_dbm({0}) - tdec({0})", "tdecq": "tdecq({0})",
+              "omatdecq": "oma_dbm({0}) - tdecq({0})"}
 
 
 def _tdec_objective(res: dict, probe: str, ui_hint: float | None,
@@ -194,18 +202,8 @@ def nelder_mead(f, x0, lo, hi, iters: int):
     return simplex, fs
 
 
-def _patch(sch: dict, params: list[dict], x: np.ndarray) -> dict:
-    out = copy.deepcopy(sch)
-    for spec, val in zip(params, x):
-        inst = out["instances"].get(spec["inst"])
-        if inst is None:
-            raise ValueError(f"optimize: no instance {spec['inst']!r}")
-        inst.setdefault("settings", {})[spec["param"]] = float(val)
-    return out
-
-
 def _objective(res: dict, spec: str, ui_hint: float | None,
-               tdec_cfg: dict | None = None, nlv: int = 2):
+               tdec_cfg: dict | None = None, nlv: int = 2, sch: dict | None = None):
     import linkpost
 
     kind, _, arg = spec.partition(":")
@@ -213,6 +211,12 @@ def _objective(res: dict, spec: str, ui_hint: float | None,
         return None
     if kind in ("tdec", "omatdec"):
         return _tdec_objective(res, arg, ui_hint, kind, tdec_cfg)
+    if kind in ("tdecq", "omatdecq"):
+        import flow
+
+        out = flow._outputs({"outputs": {"objective": _AS_OUTPUT[kind].format(arg)}},
+                            res, sch or {}, {}, {})
+        return out["objective"]
     if kind == "expr":
         for s in res.get("scalars", []):
             if s["name"] == arg:
@@ -233,8 +237,8 @@ def _objective(res: dict, spec: str, ui_hint: float | None,
         rep = res.get("pulse")
         return float(rep["fom_db"]) if rep else None
     raise ValueError(f"unknown objective {spec!r} — use expr:<name>, "
-                     "eye:<probe>, ber:<probe>, fom, tdec:<probe> or "
-                     "omatdec:<probe>")
+                     "eye:<probe>, ber:<probe>, fom, tdec:<probe>, "
+                     "omatdec:<probe>, tdecq:<probe> or omatdecq:<probe>")
 
 
 def _pattern_hint(sch: dict) -> tuple[float | None, int]:
@@ -254,7 +258,43 @@ def _pattern_hint(sch: dict) -> tuple[float | None, int]:
     return None, 2
 
 
+def by_gradient(f, sch: dict, inner: dict, cfg: dict, spec: str, knobs: tuple, iters: int,
+                ran, log: list) -> tuple[list, list, list]:
+    """The method "gradient": the designs that ``f`` (the app's own solver) was
+    asked for, what it said, and what the objective gains per unit of each
+    parameter at the last. ``ran()`` is called for each run of the engine."""
+    import flow
+    import gradopt
+    from progress import PROGRESS
+
+    kind, _, arg = spec.partition(":")
+    if kind not in _AS_OUTPUT or not arg:
+        raise ValueError(f"{spec} has no gradient. Use " + ", ".join(
+            f"{k}:<{'name' if k == 'expr' else 'probe'}>" for k in _AS_OUTPUT)
+            + ", or the Nelder-Mead method")
+    c = {**TDEC_DEFAULTS, **(cfg.get("tdec") or {})}
+    designs, values = [], []
+
+    def check(x) -> tuple[float, list]:
+        designs.append(np.asarray(x, float))
+        values.append(f(x))
+        return values[-1], []
+
+    problem = gradopt.Problem(
+        flow._Runner(sch, {"stateye": {
+            "s_noise": c["s_noise_mW"], "ber": c["ber"], "rx_bw": c["ref_bw_factor"],
+            "rx_order": c["ref_bw_order"]} if kind in ("tdec", "omatdec") else {},
+            "steps": [{"id": "run", "title": "Transient", "analysis": inner,
+                       "outputs": {"objective": _AS_OUTPUT[kind].format(arg)}}]}, log),
+        ["run"], {}, {}, *knobs, "objective", [], bool(cfg.get("maximize", True)),
+        lambda *_: ran(), lambda: PROGRESS.set_label(f"run {problem.runs + 1} of {iters}"))
+    slope = gradopt.optimize(problem, knobs[3], iters, check=check, penalty=0.0,
+                             say=log.append)
+    return designs, values, [float(v) if np.isfinite(v) else None for v in slope]
+
+
 def run_optimize(payload: dict) -> dict:
+    import flow
     import simulate
 
     sch = payload.get("schematic") or {}
@@ -270,13 +310,20 @@ def run_optimize(payload: dict) -> dict:
     # sizing (W, L)" — P and N width and length — so a full transmitter
     # co-optimization (bus gap, lock point, W, L) needs six, not four.
     # Nelder-Mead cost grows with dimension: budget iters accordingly.
-    if len(params) > 8:
-        return {"ok": False, "error": "optimize: at most 8 parameters"}
+    try:
+        keys, lo, hi, start = flow._knobs(params, {}, sch)
+    except flow.FlowError as exc:
+        return {"ok": False, "error": str(exc)}
+    names = [name for _, name in keys]
+    gradient = str(cfg.get("method") or "nelder-mead") == "gradient"
+    if len(names) > 8 and not gradient:
+        return {"ok": False, "error": "optimize: at most 8 parameters (the gradient "
+                "method takes more)"}
     spec = str(cfg.get("objective", "")).strip()
     if not spec:
         return {"ok": False, "error": "optimize: no objective given"}
     maximize = bool(cfg.get("maximize", True))
-    iters = min(int(cfg.get("iters", 30)), 120)
+    iters = min(int(cfg.get("iters", 30)), 500 if gradient else 120)
     if spec.startswith("ber:") and "link" not in inner:
         inner["link"] = {"probe": spec.split(":", 1)[1],
                          "ffe_taps": 0, "dfe_taps": 0}
@@ -292,7 +339,7 @@ def run_optimize(payload: dict) -> dict:
                 f"{', '.join(AGGREGATES)}, not {agg_mode!r}"}
 
     tdec_cfg = cfg.get("tdec") or {}
-    if spec.startswith(("tdec:", "omatdec:")):
+    if spec.startswith(("tdec", "omatdec")):
         try:
             import photonflux.tdec  # noqa: F401
         except ImportError as exc:
@@ -302,8 +349,10 @@ def run_optimize(payload: dict) -> dict:
                     "the optional extra (pip install -e '.[eye]') or optimize "
                     "eye:<probe> instead."}
 
-    lo = np.array([float(p["min"]) for p in params])
-    hi = np.array([float(p["max"]) for p in params])
+    if gradient and len(corners) > 1:
+        return {"ok": False, "error": "optimize: the gradient method takes one "
+                f"corner at a time, not {', '.join(corners)}"}
+
     ui_hint, nlv = _pattern_hint(sch)
 
     evals = {"n": 0}
@@ -311,14 +360,15 @@ def run_optimize(payload: dict) -> dict:
     per_corner: dict[tuple, dict] = {}   # x -> {corner: objective}
 
     def at_corner(x, corner):
-        sch_c = _patch(sch, params, x)
+        sch_c = flow._prepare(sch, {}, dict(zip(names, x)), None, {})
         sch_c["corner"] = corner
         return sch_c
 
     def corner_objective(x, c):
-        res = simulate.run({"schematic": at_corner(x, c), "analysis": inner})
+        design = at_corner(x, c)
+        res = simulate.run({"schematic": design, "analysis": inner})
         try:
-            return _objective(res, spec, ui_hint, tdec_cfg, nlv)
+            return _objective(res, spec, ui_hint, tdec_cfg, nlv, design)
         except ValueError as exc:
             # a misconfigured objective (wrong probe domain, no UI) fails
             # the same way at every point, so surface it instead of
@@ -347,13 +397,20 @@ def run_optimize(payload: dict) -> dict:
         history.append({"x": [float(v) for v in x], "obj": float(val)})
         return -val if maximize else val
 
-    # start simplex: current values (clipped) + per-axis 15% span steps
-    cur = []
-    for p in params:
-        s = (sch["instances"].get(p["inst"], {}).get("settings") or {})
-        cur.append(float(s.get(p["param"], 0.5 * (float(p["min"])
-                                                  + float(p["max"])))))
-    simplex, fs = nelder_mead(f, np.asarray(cur, float), lo, hi, iters)
+    def ran() -> None:
+        evals["n"] += 1
+
+    log: list[str] = []
+    if gradient:
+        try:
+            simplex, fs, slopes = by_gradient(f, sch, inner, cfg, spec, (keys, lo, hi, start),
+                                            iters, ran, log)
+        except ValueError as exc:
+            return {"ok": False, "error": f"optimize: {str(exc).removeprefix('optimize: ')}",
+                    "log": log}
+    else:
+        # start simplex: current values (clipped) + per-axis 15% span steps
+        simplex, fs = nelder_mead(f, start, lo, hi, iters)
 
     if not history:
         return {"ok": False, "error":
@@ -378,11 +435,12 @@ def run_optimize(payload: dict) -> dict:
     best_f = fs[best_i]
     best_obj = -best_f if maximize else best_f
 
-    # FD sensitivities at the optimum (central, 2% of span). None, not NaN:
-    # json.dumps emits a bare NaN token, which is invalid JSON and makes the
-    # browser's JSON.parse reject the whole response.
-    sens = []
-    for i, p in enumerate(params):
+    # Sensitivities at the optimum: finite differences (central, 2% of span), or
+    # the last slopes of the gradient method. None, not NaN: json.dumps emits a
+    # bare NaN token, which is invalid JSON and makes the browser's JSON.parse
+    # reject the whole response.
+    sens = slopes if gradient and best_i == len(fs) - 1 else [None] * len(names)
+    for i in range(0 if gradient else len(names)):
         h = 0.02 * (hi[i] - lo[i])
         xp, xm = best_x.copy(), best_x.copy()
         xp[i] = min(xp[i] + h, hi[i])
@@ -390,9 +448,7 @@ def run_optimize(payload: dict) -> dict:
         fp, fm = f(xp), f(xm)
         if np.isfinite(fp) and np.isfinite(fm) and xp[i] > xm[i]:
             g = (fp - fm) / (xp[i] - xm[i])
-            sens.append(float(-g if maximize else g))
-        else:
-            sens.append(None)
+            sens[i] = float(-g if maximize else g)
 
     # final run at the optimum: full result for the plots, at the worst
     # corner (also when averaging -- it is the one worth looking at)
@@ -405,8 +461,8 @@ def run_optimize(payload: dict) -> dict:
                           "analysis": inner})
     final["optim"] = {
         "objective": spec, "maximize": maximize, "best_obj": float(best_obj),
-        "best": [{"inst": p["inst"], "param": p["param"],
-                  "value": float(v)} for p, v in zip(params, best_x)],
+        "best": [{"inst": n.partition(".")[0], "param": n.partition(".")[2], "value": float(v)}
+                 for n, v in zip(names, best_x)],
         # f() already counted the FD sensitivity points; +1 is the final run
         "sens": sens, "evals": evals["n"] + 1,
         "history": [h["obj"] for h in history],
@@ -420,7 +476,8 @@ def run_optimize(payload: dict) -> dict:
             f"optimize: {agg_mode} over corners "
             + ", ".join(f"{c} {v:.6g}" for c, v in best_corners.items())
             + f"; plots show the {show} corner")
-    final.setdefault("log", []).append(
+    final.setdefault("log", []).extend(log)
+    final["log"].append(
         f"optimize: {spec} -> {best_obj:.6g} after "
         f"{final['optim']['evals']} evaluations")
     return final

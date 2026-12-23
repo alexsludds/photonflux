@@ -251,3 +251,32 @@ def test_fast_bathtub_matches_stateye():
             out.append((b, raw))
         for a, c in zip(*out):
             np.testing.assert_allclose(c, a, rtol=1e-9, atol=1e-12)
+
+
+def test_802_3cd_main_tap_floor():
+    """At 100G/lane the largest of the first three taps is the main one, and at
+    least 0.8: a low-pass "equalizer" may not average the noise away."""
+    from photonflux.ref_equalizer import project_to_limits, tap_limit_violations
+    lowpass = [0.6, 0.28, 0.09, 0.02, 0.01]
+    assert tap_limit_violations(lowpass, 0, limits="802.3cd")
+    good = project_to_limits(lowpass, 0, limits="802.3cd")
+    assert good[0] == pytest.approx(0.8) and good.sum() == pytest.approx(1)
+    assert tap_limit_violations(good, 0, limits="802.3cd") == []
+    # strong peaking is legal here, and a fourth-tap main is not
+    assert tap_limit_violations([-0.4, 1.8, -0.4], 1, limits="802.3cd") == []
+    assert tap_limit_violations([0, 0, 0, 1, 0], 3, limits="802.3cd")
+    assert tap_limit_violations([0, 1, -1.2, 1.2], 1, limits="802.3cd")   # not the largest
+
+
+def test_tdecq_optimal_searches_with_too_many_pre_cursors():
+    """More pre-cursors than the standard allows are reported, not searched for
+    in vain: the other limits still hold and TDECQ still improves."""
+    from photonflux.ref_equalizer import ffe_tdecq_optimal
+
+    w, sym, sps = _isi_pam4(n=2400, post=0.2)
+    w = w + 0.01 * np.random.default_rng(1).standard_normal(w.size)
+    seen = []
+    _, info = ffe_tdecq_optimal(w, 1e-12, 1e3 / sps, symbols=sym, n_taps=7, n_pre=3, max_evals=12,
+                                limits="802.3cd", progress=lambda *a: seen.append(a[2]))
+    assert len(info["violations"]) == 1 and "pre-cursor" in info["violations"][0]
+    assert info["tdecq"] <= seen[0] < 10

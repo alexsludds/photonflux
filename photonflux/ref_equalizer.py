@@ -51,6 +51,22 @@ DJ_LIMITS = {
     "dfe": (0.0, 0.33),            # b(j)
 }
 
+# IEEE 802.3bs/cd/cu/df (100G/lane and below): the taps sum to 1 and "tap 1, tap
+# 2, or tap 3, has the largest magnitude tap coefficient, which is constrained to
+# be at least 0.8" (quoted in ghiasi_3dj_01_2411). Without that floor the FFE
+# can turn into a low-pass that averages the noise away (C_eq well below 1).
+CD_LIMITS = {
+    "main": (0.8, np.inf), "ratio": {}, "ratio_far": (-1.0, 1.0),
+    "pre_post": np.inf, "max_pre": 2,
+    "dfe": (-np.inf, np.inf),      # those clauses have no DFE to limit
+}
+LIMITS = {"802.3dj": DJ_LIMITS, "802.3cd": CD_LIMITS}
+
+
+def _main_floor(limits, b1):
+    """Least main tap: only 802.3dj lets the DFE take some of its share."""
+    return LIMITS[limits]["main"][0] - (b1 if limits == "802.3dj" else 0.0)
+
 
 def _ratio(w, n_pre, i):
     """w(i)/w(0), zero for a tap the FFE does not have."""
@@ -58,8 +74,11 @@ def _ratio(w, n_pre, i):
     return w[j] / w[n_pre] if 0 <= j < w.size and w[n_pre] != 0 else 0.0
 
 
-def tap_limit_violations(taps, n_pre: int, dfe_b=()) -> list:
-    """802.3dj reference-equalizer limit violations, as ``(what, excess)``.
+def tap_limit_violations(taps, n_pre: int, dfe_b=(),
+                         limits: str = "802.3dj") -> list:
+    """Reference-equalizer limit violations, as ``(what, excess)``.
+
+    ``limits`` names the standard, a key of :data:`LIMITS`.
 
     ``taps`` are the FFE taps (normalized here to sum to 1), pre-cursors
     first; ``dfe_b`` the DFE coefficients in the standard's normalization.
@@ -67,7 +86,7 @@ def tap_limit_violations(taps, n_pre: int, dfe_b=()) -> list:
     """
     w = np.asarray(taps, dtype=float)
     w = w / w.sum()
-    L = DJ_LIMITS
+    L = LIMITS[limits]
     b1 = float(dfe_b[0]) if len(dfe_b) else 0.0
     out = []
 
@@ -80,7 +99,7 @@ def tap_limit_violations(taps, n_pre: int, dfe_b=()) -> list:
     if n_pre > L["max_pre"]:
         out.append((f"{n_pre} pre-cursor taps > {L['max_pre']}", 1.0))
     w0 = w[n_pre]
-    check("main tap w(0)", w0, L["main"][0] - b1, L["main"][1])
+    check("main tap w(0)", w0, _main_floor(limits, b1), L["main"][1])
     for j, wj in enumerate(w):
         i = j - n_pre
         if i == 0 or w0 == 0:
@@ -96,8 +115,8 @@ def tap_limit_violations(taps, n_pre: int, dfe_b=()) -> list:
     return out
 
 
-def project_to_limits(taps, n_pre: int, dfe_b=()):
-    """A legal 802.3dj FFE close to ``taps``, for the DFE ``dfe_b``.
+def project_to_limits(taps, n_pre: int, dfe_b=(), limits: str = "802.3dj"):
+    """A legal FFE close to ``taps``, for the DFE ``dfe_b``.
 
     Clamps every ratio r(i) = w(i)/w(0) into range and r(1) into the
     pre/post window r(-1) + b(1) +- 0.25; the sum-to-1 rule then fixes the
@@ -110,12 +129,12 @@ def project_to_limits(taps, n_pre: int, dfe_b=()):
     """
     w = np.asarray(taps, dtype=float)
     w = w / w.sum()
-    L = DJ_LIMITS
+    L = LIMITS[limits]
     b1 = float(np.clip(dfe_b[0], *L["dfe"])) if len(dfe_b) else 0.0
     idx = [j for j in range(w.size) if j != n_pre]
     r = np.zeros(w.size)
     r[idx] = w[idx] / w[n_pre]
-    lo_m, hi_m = L["main"][0] - b1, L["main"][1]
+    lo_m, hi_m = _main_floor(limits, b1), L["main"][1]
     # allowed sum-of-ratios range, a hair inside so rounding stays legal
     t_max, t_min = (1 / lo_m - 1) - 1e-9, (1 / hi_m - 1) + 1e-9
     for _ in range(50):
@@ -575,15 +594,62 @@ def ffe_lms(wvf, samples_per_symbol: float, n_taps: int = 5, n_pre: int = 1,
                     dfe_b=[float(v / a0) for v in g], decisions=d, span=a0)
 
 
+def _known_oma(eye, wvf, samples_per_symbol: float, symbols) -> None:
+    """Measure the OMAs of stateye's ``eye`` again, on the ``symbols`` sent.
+
+    802.3 takes OMA_outer in the middle 2 UI of runs of 7 threes and 6 zeros.
+    stateye does that, but finds the runs by slicing the waveform: a closed
+    eye holds false runs that have not settled, and its OMA reads low (7 % on
+    a 19 GHz driver at 53 GBd, or 0.3 dB of TDECQ). Here stateye gets the
+    pattern instead. Its slicing stays if ``wvf`` does not follow the pattern.
+    """
+    from stateye.measurements.waveform_analysis import (
+        compute_oma_outer, compute_value_at_crossing)
+
+    x = eye.convert_to_default_units(wvf, "mW")
+    at = np.arange(eye_center_phase(x, samples_per_symbol), x.size,
+                   round(samples_per_symbol))
+    s = _symbol_samples(x, samples_per_symbol, at[0])
+    at = at[:s.size]
+    d = _align(s, symbols).astype(int)
+    follows = float(np.corrcoef(s, d)[0, 1])
+    if not abs(follows) > 0.5:
+        return
+    runs = (7, 6)
+    if follows < 0:                      # an inverting transmitter swaps the runs
+        d, runs = 3 - d, (6, 7)
+    # stateye's own dictionaries, before its histogram analysis reads them
+    m, counts = eye.get_current_measurements(), eye.get_measurement_counts()
+    for (three, zero), suffix in ((runs, "outer"), ((4, 4), "outer4")):
+        compute_oma_outer(s, d, x, at, samples_per_symbol, m, counts,
+                          three_run_length=three, zero_run_length=zero,
+                          suffix=suffix)
+    between = np.interp((at[1:] + at[:-1]) / 2, np.arange(x.size), x)
+    for level, name in enumerate(("zero", "one", "two", "three")):
+        compute_value_at_crossing(between, d, level, f"{name}_level_xp", m, counts)
+    top, bottom = m["three_level_xp"], m["zero_level_xp"]
+    m["oma_xp"] = top - bottom
+    m["extinction_ratio_xp"] = (10 * np.log10(top / bottom)
+                                if min(top, bottom) > 0 else np.nan)
+    if np.isfinite(m["oma_outer"]):
+        for name, side in (("threshold_lower", -1), ("threshold_upper", 1)):
+            m[name] = m["average"] + side * m["oma_outer"] / 3
+            setattr(eye, name, m[name])
+
+
 def eye_tdecq(wvf, dt_sec: float, datarate_gbps: float, *, nx: int = 512,
               ny: int = 2048, s_noise: float = 0.0, ser: float = 4.56e-4,
-              ceq: float = 1.0, oma_reference=None):
+              ceq: float = 1.0, symbols=None, oma_reference=None):
     """stateye's PAM-4 analysis of ``wvf`` [mW] -> ``(eye, measurements)``.
 
     stateye puts the OMA of the eye it is given into the TDECQ formula.
     802.3dj references the OMA at the reference equalizer's *input*, which a
     DFE would otherwise shrink: ``oma_reference`` ({"outer": .., "xp": ..})
     replaces it. TDECQ = 10 log10(OMA / (6 Qt R)), so that is an offset.
+
+    With the transmitted ``symbols`` (as :func:`ffe_mmse` takes them) the OMA
+    is measured on the runs that were sent; without them, on the runs stateye
+    decides, which a closed eye gets wrong.
     """
     from stateye import IdealEye
 
@@ -594,6 +660,8 @@ def eye_tdecq(wvf, dt_sec: float, datarate_gbps: float, *, nx: int = 512,
     eye.set_tdecq_ceq(ceq)
     eye.set_tdecq_ser(ser)
     eye.add_data(wvf, "mW")
+    if symbols is not None:
+        _known_oma(eye, wvf, 1.0 / (datarate_gbps * 1e9 * dt_sec), symbols)
     m = dict(eye.get_measurements())
     for family, oma in (oma_reference or {}).items():
         m[f"tdecq_{family}"] += 10 * np.log10(oma / m[f"oma_{family}"])
@@ -620,7 +688,7 @@ _CLOSED, _ILLEGAL = 1e3, 1e4
 
 def describe_score(v: float) -> str:
     """A search score, as :func:`ffe_tdecq_optimal` reports it, in words."""
-    return ("outside 802.3dj limits" if v >= _ILLEGAL
+    return ("outside the standard's limits" if v >= _ILLEGAL
             else "eye closed" if v >= _CLOSED else f"{v:.3f} dB")
 
 
@@ -640,7 +708,7 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
 
     ``limits="802.3dj"`` (default) confines the search to the legal
     reference equalizer of P802.3dj D3.2 Table 180-16 (see
-    :data:`DJ_LIMITS`): the start is projected into range and any candidate
+    :data:`DJ_LIMITS`), ``"802.3cd"`` to :data:`CD_LIMITS`: the start is projected into range and any candidate
     outside it scores worse than every legal one. Unconstrained
     (``limits=None``) the search finds low-pass "equalizers" with a main tap
     below 0.9 and C_eq < 1 whose noise credit outweighs the ISI they add --
@@ -664,15 +732,15 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
     if oma_reference is None:
         oma_reference = oma_families(eye_tdecq(
             wvf, dt_sec, datarate_gbps, nx=nx, ny=ny, s_noise=tdecq_s_noise,
-            ser=tdecq_ser)[1])
+            ser=tdecq_ser, symbols=symbols)[1])
     c_mmse, info0 = ffe_mmse(wvf, sps, n_taps, n_pre, symbols=symbols,
                              n_dfe=n_dfe, noise_rms=noise_rms)
     c0 = np.asarray(c_mmse if start_taps is None else start_taps, dtype=float)
     c0 = c0 / c0.sum()
     g0 = np.asarray(info0["dfe_taps"], dtype=float)
     span = info0["span"]
-    if limits and tap_limit_violations(c0, n_pre, g0 / span):
-        c0 = project_to_limits(c0, n_pre, g0 / span)
+    if limits and tap_limit_violations(c0, n_pre, g0 / span, limits):
+        c0 = project_to_limits(c0, n_pre, g0 / span, limits)
         g0 = np.asarray(refit_dfe(wvf, sps, c0, info0)["dfe_taps"], float)
     free = [j for j in range(n_taps) if j != n_pre]
     nf = len(free)
@@ -683,13 +751,16 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
         c[n_pre] = 1.0 - np.sum(z[:nf])
         return c, z[nf:]
 
+    # a main tap placed too late is the caller's choice, which no taps can mend:
+    # it is reported in the end, and the search goes by the other limits
+    too_early = float(bool(limits) and n_pre > LIMITS[limits]["max_pre"])
     evals = {"n": 0, "best": (np.inf, c0, g0), "oma": oma}
 
     def tdecq(z):
         c, g = taps_of(z)
         evals["n"] += 1
-        excess = (sum(e for _, e in tap_limit_violations(c, n_pre, g / span))
-                  if limits else 0.0)
+        excess = (sum(e for _, e in tap_limit_violations(
+            c, n_pre, g / span, limits)) - too_early if limits else 0.0)
         if excess > 0:
             v = _ILLEGAL * (1.0 + excess)
         else:
@@ -698,7 +769,8 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
                     equalize(wvf, c, {**info0, "dfe_taps": g}, sps),
                     dt_sec, datarate_gbps, nx=nx, ny=ny,
                     s_noise=tdecq_s_noise, ser=tdecq_ser,
-                    ceq=noise_enhancement(c), oma_reference=oma_reference)
+                    ceq=noise_enhancement(c), symbols=symbols,
+                    oma_reference=oma_reference)
                 if evals["oma"] == "auto":
                     evals["oma"] = common_family(
                         {"oma_outer": oma_reference["outer"]}, m)
@@ -727,4 +799,4 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
                "dfe_b": [float(v / span) for v in g],
                "oma_reference": oma_reference,
                "violations": [w for w, _ in tap_limit_violations(
-                   c, n_pre, np.asarray(g) / span)]}
+                   c, n_pre, np.asarray(g) / span, limits or "802.3dj")]}

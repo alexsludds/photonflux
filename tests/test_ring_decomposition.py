@@ -149,3 +149,16 @@ def test_ring_cmt_rates_match_ring_mod_va():
     assert rates["inv_tau_e"] == pytest.approx(KAPPA2 / (2 * t_rt), rel=1e-12)
     assert rates["inv_tau_i"] == pytest.approx(alpha * v_g / 2, rel=1e-12)
     assert rates["cj"] == pytest.approx(0.5 * 1e-15 * circ * 1e6, rel=1e-12)
+
+
+def test_drop_bus_loads_the_ring_in_both_models():
+    """kappa2_drop acts as round-trip loss: same field in both models, and the
+    null sits where the bus coupling equals the loss plus the drop coupling."""
+    circ = 2 * np.pi * RADIUS_UM * 1e-6
+    critical = LOSS_DB_M * np.log(10) / 10 * circ + 0.02
+    settings = dict(SETTINGS, kappa2=critical, kappa2_drop=0.02)
+    v = np.linspace(-2.0, 2.0, 21)                 # 0 V is on resonance
+    e_dec = _through_field(_decomposed(settings), v)
+    e_mono = _through_field(_monolithic(settings), v)
+    assert np.max(np.abs(e_dec - e_mono)) < 1e-9
+    assert np.abs(e_mono[10]) ** 2 / P_IN < 1e-9

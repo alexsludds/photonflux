@@ -10,8 +10,8 @@ PRBS conventions:
     seed != 0. Same sequences as photonflux.signals.prbs, started at a
     different phase.
   * PAM4 is Gray-coded: bit pairs 00,01,11,10 -> symbol levels 0,1,2,3.
-  * TX FFE is a symbol-spaced 3-tap FIR [pre, main, post]; ``ffe_pre`` and
-    ``ffe_post`` are the side taps relative to the main cursor, linear and
+  * TX FFE is a symbol-spaced FIR [pre2, pre, main, post, post2]; ``ffe_pre``,
+    ``ffe_post``, ``ffe_pre2`` and ``ffe_post2`` are the side taps relative to the main cursor, linear and
     signed (c(-1)/c(0), c(+1)/c(0); negative = de-emphasis, 0 = tap off).
   * Jitter offsets per UI boundary: RJ (Gaussian, sigma in UI), PJ
     (sinusoidal, amplitude in UI), DCD (alternating +-d/2).
@@ -19,7 +19,9 @@ PRBS conventions:
 RLM predistortion: with ``rlm_vpi`` > 0 the level ladder is warped so the
 *optical* eye of a quadrature-biased MZM (T = 0.5 + 0.5*sin(pi*v/vpi)) has
 equally spaced levels: v_k = (vpi/pi) * asin(2*T_k - 1) with T_k linearly
-spaced between the transmissions reached at v0/v1.
+spaced between the transmissions reached at v0/v1. ``level1_shift`` and
+``level2_shift`` move the inner PAM4 levels directly, by a share of the swing,
+for modulators with another curve (a ring).
 """
 from __future__ import annotations
 
@@ -147,6 +149,10 @@ def _levels(settings: dict, frac: np.ndarray) -> np.ndarray:
     """Fractions -> drive levels: RLM warp, then linear map v0..v1."""
     v0 = float(settings.get("v0", -0.5))
     v1 = float(settings.get("v1", 0.5))
+    shift = [float(settings.get(f"level{i}_shift", 0.0)) for i in (1, 2)]
+    if any(shift) and str(settings.get("mode")) == "pam4":
+        thirds = np.arange(4) / 3.0
+        frac = np.interp(frac, thirds, thirds + [0.0, *shift, 0.0])
     rlm_vpi = float(settings.get("rlm_vpi", 0.0))
     if rlm_vpi > 0.0:
         # equal *optical* spacing on T(v) = 0.5 + 0.5 sin(pi v / vpi):
@@ -192,19 +198,19 @@ def _ffe_tap(settings: dict, name: str) -> float:
 
 
 def _tx_ffe(settings: dict, levels: np.ndarray) -> np.ndarray:
-    """Symbol-spaced [pre, main, post] FIR, taps relative to the main cursor."""
-    pre = _ffe_tap(settings, "ffe_pre")
-    post = _ffe_tap(settings, "ffe_post")
-    if pre == 0.0 and post == 0.0:
+    """Symbol-spaced [pre2, pre, main, post, post2] FIR, taps relative to the main cursor."""
+    pre2, pre, post, post2 = (_ffe_tap(settings, "ffe_" + k)
+                              for k in ("pre2", "pre", "post", "post2"))
+    if not any((pre2, pre, post, post2)):
         return levels
     # peak-constrained normalisation: transitions reach full swing, runs of
     # identical symbols sit de-emphasised — the standard TX FFE behaviour
-    taps = np.array([pre, 1.0, post])
+    taps = np.array([pre2, pre, 1.0, post, post2])
     taps = taps / np.abs(taps).sum()
     mid = 0.5 * (levels.min() + levels.max())
     x = levels - mid           # pre-emphasise around the ladder midpoint
-    # y[k] = pre*x[k+1] + main*x[k] + post*x[k-1]
-    y = np.convolve(x, taps, mode="full")[1:1 + len(x)]
+    # y[k] = pre2*x[k+2] + pre*x[k+1] + main*x[k] + post*x[k-1] + post2*x[k-2]
+    y = np.convolve(x, taps, mode="full")[2:2 + len(x)]
     return y + mid
 
 

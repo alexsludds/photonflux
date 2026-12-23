@@ -12,8 +12,8 @@ def check(server, shots=None):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(server)
-        page.click('[data-panel="library"]')
-        page.locator("#library .lab-card", has_text="Reopening a PAM4").click()
+        page.click('[data-panel="learn"]')
+        page.locator("#learn .lab-card", has_text="Reopening a PAM4").click()
         box = page.locator("#eq-lab")
         expect(box).to_be_visible()
         expect(box.locator("h2")).to_have_text("Reopening a PAM4 electrical eye with equalization")
@@ -49,7 +49,7 @@ def check(server, shots=None):
         page.get_by_text("Random noise").click()
         expect(say).to_contain_text("perfectly quiet")
         page.get_by_text("Symbols run into each other").click()
-        passed("inter-symbol interference", "1-trace")
+        passed("intersymbol interference", "1-trace")
         for knob, start, value, text, name in [
             ("post", "−0.20", "−0.40", "squeezes the levels", "2-tx"),
             ("peaking", "5 dB", "11 dB", "lifted both", "3-ctle"),

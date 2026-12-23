@@ -48,3 +48,11 @@ def test_legacy_db_knob_maps_onto_the_linear_tap(db):
     # an explicit linear tap wins over a stale dB value
     np.testing.assert_allclose(_ffe(lv, ffe_post=-0.1, ffe_post_db=db),
                                _ffe(lv, ffe_post=-0.1), atol=1e-12)
+
+
+def test_five_taps_in_time_order():
+    lv = np.array([-1.0, -1, -1, -1, 1, -1, -1, -1, -1])
+    side = dict(ffe_pre2=0.02, ffe_pre=-0.1, ffe_post=-0.2, ffe_post2=0.05)
+    taps = np.array([0.02, -0.1, 1, -0.2, 0.05]) / 1.37
+    y = _ffe(lv, **side)
+    np.testing.assert_allclose(y[2:7] + taps.sum(), 2 * taps, atol=1e-12)

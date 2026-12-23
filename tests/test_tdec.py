@@ -267,6 +267,41 @@ def test_measure_pam4_reference_ffe_recovers_isi():
         eq["tdecq_outer"] < raw["tdecq_outer"]
 
 
+@pytest.mark.parametrize("invert", [False, True])
+def test_oma_outer_of_a_closed_eye_uses_the_runs_that_were_sent(invert):
+    """OMA_outer is the middle 2 UI of 7 threes less that of 6 zeros. A slow
+    transmitter closes the eye, so slicing finds runs that were never sent."""
+    from photonflux.signals import pam4_gray
+
+    sym = np.roll(pam4_gray(np.tile(prbs(13), 2)), 64)
+    drive = np.repeat(PAM4_LEVELS[sym], SPS)
+    p, decay = np.empty(drive.size), np.exp(-1 / (1.2 * SPS))    # RC of 1.2 UI
+    level = drive[0]
+    for i, v in enumerate(drive):
+        level = v + (level - v) * decay
+        p[i] = level
+    if invert:
+        p = PAM4_LEVELS[0] + PAM4_LEVELS[3] - p
+
+    from photonflux.ref_equalizer import eye_center_phase
+    late = eye_center_phase(p, SPS) - SPS / 2            # the eye, after the drive
+
+    def middle(symbol, run):
+        k = next(k for k in range(sym.size) if (sym[k:k + run] == symbol).all())
+        return p[int((k + run / 2 - 1) * SPS + late):int((k + run / 2 + 1) * SPS + late)].mean()
+
+    want = abs(middle(3, 7) - middle(0, 6))
+    kw = dict(ffe_taps=0, strict=False, ref_rx_bw_factor=None)
+    m = tdec.measure_pam4(p, DT, BAUD, symbols=sym, **kw)
+    assert m["oma_outer"] == pytest.approx(want, rel=0.02)
+    decided = tdec.measure_pam4(p, DT, BAUD, **kw)["oma_outer"]
+    assert not decided > 0.95 * want                    # too low, or not found
+    # a pattern that the light does not follow is ignored
+    other = np.random.default_rng(1).integers(0, 4, sym.size)
+    np.testing.assert_equal(
+        tdec.measure_pam4(p, DT, BAUD, symbols=other, **kw)["oma_outer"], decided)
+
+
 def test_tdecq_reference_follows_the_lane_rate():
     """200G/lane takes P802.3dj Clause 180, 100G/lane 802.3cd."""
     dj, cd = tdec.tdecq_reference(106.25e9), tdec.tdecq_reference(53.125e9)
@@ -274,7 +309,7 @@ def test_tdecq_reference_follows_the_lane_rate():
     assert (dj["ser"], dj["ffe_taps"], dj["ffe_pre"], dj["dfe_taps"],
             dj["limits"]) == (4.56e-4, 15, 3, 1, "802.3dj")
     assert (cd["ser"], cd["ffe_taps"], cd["ffe_pre"], cd["dfe_taps"],
-            cd["limits"]) == (4.8e-4, 5, 1, 0, None)
+            cd["limits"]) == (4.8e-4, 5, 1, 0, "802.3cd")
 
 
 def test_measure_pam4_defaults_at_200g_lane():

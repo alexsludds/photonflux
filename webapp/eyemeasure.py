@@ -148,7 +148,7 @@ def measure(payload: dict) -> dict:
         n_taps, n_pre, n_dfe = ref["ffe_taps"], ref["ffe_pre"], ref["dfe_taps"]
         pam = dict(common, ser=ref["ser"])
         _status("unequalized eye")
-        raw = tdec.measure_pam4(p, dt, baud, ffe_taps=0, **pam)
+        raw = tdec.measure_pam4(p, dt, baud, ffe_taps=0, symbols=symbols, **pam)
 
         def progress(i, n, v, best):
             _status(f"TDECQ search: evaluation {i}/{n}, {describe_score(v)}, "
@@ -185,11 +185,11 @@ def measure(payload: dict) -> dict:
         log.append("no PRBS source on the canvas: taps adapted "
                    "decision-directed (reliable only on a mostly open eye)")
     if eq.get("eq_projected"):
-        log.append("MMSE/LMS taps left the 802.3dj reference-equalizer limits; "
+        log.append(f"MMSE/LMS taps left the {ref['standard']} reference-equalizer limits; "
                    "projected back inside them (use TDECQ-optimal for the "
                    "best legal equalizer)")
     for v in eq.get("eq_violations") or []:
-        log.append(f"outside the 802.3dj reference equalizer: {v}")
+        log.append(f"outside the {ref['standard']} reference equalizer: {v}")
     levels = [_num(eq.get(f"{n}_level_xp"))
               for n in ("zero", "one", "two", "three")]
     # transmitter levels (after the reference receiver, before the equalizer):

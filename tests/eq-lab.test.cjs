@@ -25,6 +25,10 @@ test("the normal tail and the linear solver are right", () => {
   near(x[0], 1 / 11, 1e-12); near(x[1], 7 / 11, 1e-12);
 });
 
+test("a bit error rate is rounded up", () => {
+  assert.deepEqual([2.4e-4, 2.41e-4, 9.96e-5, 1, 3e-13].map(ctx.eqBer), ["2.4×10⁻⁴", "2.5×10⁻⁴", "1.0×10⁻⁴", "1.0×10⁰", "under 10⁻¹²"]);
+});
+
 test("noise through the CTLE matches its spectrum", () => {
   const f1 = d.fp1, f2 = d.fp2, n0 = vm.runInContext("EQ_NOISE", ctx) ** 2, df = 2e7, end = 4e12;
   for (const k of [1, 4]) for (const m of [0, 1, 3]) {
@@ -51,7 +55,7 @@ test("each equalizer costs what its chapter says", () => {
   const plain = run({}).noise;
   assert.ok(run({ post: -.35 }).noise > plain && run({ peaking: 10 }).noise > run({ post: -.35 }).noise);
   assert.ok(run({ dfe: 4 }).noise < plain * 1.01);
-  assert.ok(run({ peaking: 14 }).smear > run({ peaking: 12 }).smear);       // over-equalized
+  assert.ok(run({ peaking: 14 }).isi > run({ peaking: 12 }).isi);       // over-equalized
   assert.ok(ctx.eqSymbol(d, run({ peaking: 14 })).shape(1) < -.03);
 });
 

@@ -508,6 +508,7 @@ def ring_cmt_rates(
     n_g: float = 4.0,
     loss_db_m: float = 7000.0,
     kappa2: float = 0.10,
+    kappa2_drop: float = 0.0,
     cj_ff_um: float = 0.5,
 ) -> dict[str, float]:
     """Device geometry -> CMT decay rates, exactly as ring_mod.va derives them.
@@ -516,6 +517,7 @@ def ring_cmt_rates(
 
         circ = 2*pi*R,  v_g = c/n_g,  T_rt = circ/v_g
         1/tau_i = loss*ln(10)/10 * v_g/2      (round-trip loss)
+                  + kappa2_drop/(2*T_rt)      (drop bus, if any)
         1/tau_e = kappa2/(2*T_rt)             (bus coupling)
         cj      = cj_ff_um * (2*pi*R[um]) fF  (junction capacitance)
 
@@ -530,7 +532,7 @@ def ring_cmt_rates(
     alpha = loss_db_m * math.log(10.0) / 10.0
     return {
         "inv_tau_e": kappa2 / (2.0 * t_rt),
-        "inv_tau_i": alpha * v_g / 2.0,
+        "inv_tau_i": alpha * v_g / 2.0 + kappa2_drop / (2.0 * t_rt),
         "cj": cj_ff_um * 1e-15 * 2.0 * math.pi * radius_um,
     }
 
@@ -547,7 +549,7 @@ def ring_modulator(settings: dict | None = None, *,
     ring_mod.va::
 
         lambda_nm, lambda_res_nm, radius_um, n_g, loss_db_m, kappa2,
-        dl_dv_pm, cj_ff_um, rleak
+        kappa2_drop, dl_dv_pm, cj_ff_um, rleak
 
     (``n_eff`` is accepted and ignored, exactly as in the aligned single-mode
     ring_mod.va — the thermal tuner fixes which cold mode is on the grid.)
@@ -561,6 +563,7 @@ def ring_modulator(settings: dict | None = None, *,
         n_g=p.get("n_g", 4.0),
         loss_db_m=p.get("loss_db_m", 7000.0),
         kappa2=p.get("kappa2", 0.10),
+        kappa2_drop=p.get("kappa2_drop", 0.0),
         cj_ff_um=p.get("cj_ff_um", 0.5),
     )
     cpl, ps, cav = f"{prefix}_CPL", f"{prefix}_PS", f"{prefix}_CAV"

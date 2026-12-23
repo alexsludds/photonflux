@@ -138,12 +138,12 @@ const dmFigResponse = (other, name) => ({ name: "What the light sees, per volt o
       lines: [...ref && ref !== s.now ? [{ at: dmCurve(ref), k: "ref", dash: true }] : [], { at: dmCurve(s.now), k: "a", wide: true }], dots: [{ x: DM_NYQ / 1e9, y: s.now.db[DM_AT], k: "ink", r: 5 }] });
   } });
 // The chip from above, light from left to right. A box is a transistor, its height its width in microns.
-const dmFigChip = { name: "The chip from above", wide: true, legend: [["d", "light"], ["a", "electrodes"], ["b", "gate line"], ["ink", "transistors"]],
+const dmFigChip = { name: "The chip from above", wide: true, legend: [["d", "light"], ["a", "electrodes"], ["b", "gate line"], ["ink", "transistors, in µm"]],
   draw(svg, { now: { o, c } }) {
     const { line, res, gnd, dot, text } = fetArt, L = 110, W = 440, R = L + W, mid = 128, arms = [[40, -1], [216, 1]], most = Math.max(...c.ws), d = [];
     const path = (k, p, wide) => `<path class="fa-p lk-${k}" style="stroke-width:${wide}" d="${p}"/>`;
     d.push(path("d", `M10 ${mid}H34C60 ${mid} 60 ${arms[0][0]} 92 ${arms[0][0]}H${R + 18}C${R + 50} ${arms[0][0]} ${R + 50} ${mid} ${R + 76} ${mid}H${R + 100}`, 2), path("d", `M34 ${mid}C60 ${mid} 60 ${arms[1][0]} 92 ${arms[1][0]}H${R + 18}C${R + 50} ${arms[1][0]} ${R + 50} ${mid} ${R + 76} ${mid}`, 2));
-    d.push(path("b", `M${L - 16} ${mid}H${o.n > 1 ? L + W * (o.n - 1) / o.n : L}`, 4), text(L - 14, mid - 9, "in", "b"));
+    d.push(path("b", `M${L - 16} ${mid}H${o.n > 1 ? L + W * (o.n - 1) / o.n : L}`, 4), text(L - 18, mid - 9, "in", "b", "end"), text(o.n > 1 ? L + W * (o.n - 1) / o.n + 14 : L + 14, mid + 5, `${DM.end} Ω`, "b"));
     for (const [y, side] of arms) {
       const e = y - side * 12, tip = e - side * 4;
       d.push(path("a", `M${L} ${e}H${R}`, 5), text(L - 6, e + (side < 0 ? 16 : -8), `${o.rh} Ω`, "a", "end"), text(R + 6, e + (side < 0 ? 16 : -8), `${DM.end} Ω`, "ref"));
@@ -153,8 +153,7 @@ const dmFigChip = { name: "The chip from above", wide: true, legend: [["d", "lig
         if (side < 0) d.push(text(x + 9, at + 4, `${+w.toFixed(w < 10 ? 1 : 0)}`, "ink"));
       });
     }
-    d.push(text(L + W / 2, 14, `${o.len} mm, ${o.w} µm of transistor on each arm`, "ref", "middle"));
-    fetDraw(svg, d, "0 0 660 256");
+    fetDraw(svg, ['<g class="fa-big">', ...d, "</g>"], "0 26 660 204");
   } };
 const dmFigAlong = (other, name) => ({ name: "Junction voltage along the way, at Nyquist", legend: [["a", "now"], ["ref", name]],
   draw(svg, { now: r }) {
@@ -167,7 +166,7 @@ const dmFigArrows = { name: "Each tap's push on the light, at Nyquist", wide: tr
   draw(svg, { now: r }) {
     const walk = q => { const { add } = q.at(DM_NYQ), size = labCx.abs(add[0]), turn = [add[0][0] / size, -add[0][1] / size], path = [[0, 0]]; for (const a of add) path.push(labCx.add(path.at(-1), labCx.mul(a, turn))); return path; };
     const path = walk(r), ref = walk(dmRun({ ...r.o, zg: 100 }));
-    labPlot(svg, { x: { from: -.05, to: .75, name: "In step with the first tap (V per volt of drive)" }, y: { from: -.3, to: .3, name: "Out of step" }, marks: [{ y: 0 }],
+    labPlot(svg, { x: { from: -.02, to: .5, name: "In step with the first tap (V per volt of drive)" }, y: { from: -.2, to: .2, name: "Out of step" }, marks: [{ y: 0 }],
       lines: [{ at: ref, k: "ref", dash: true }, { at: [[0, 0], path.at(-1)], k: "ok", wide: true }, { at: path, k: "a", wide: true }], dots: path.map(([x, y]) => ({ x, y, k: "a", r: 3 })) });
   } };
 const dmFigEdge = { name: "A step of the drive, as the light sees it", wide: true, legend: [["a", "now"], ["ref", "45 Ω at the head"]],
@@ -216,12 +215,12 @@ const DM_CHAPTERS = [
     text: `A Mach-Zehnder modulator splits light into two arms and turns their phases in opposite directions. Each arm has an electrode, a transmission line that the voltage travels along beside the light. Usually a separate driver chip feeds it.
       Here the driver is on the same chip: one NFET pulls on each arm. Both gates share one input, and the junctions of the two arms face opposite ways, so the same voltage advances one arm and delays the other.`,
     math: ({ now: r }) => String.raw`<p>The current of the transistor sees the resistors at both ends of the electrode:</p>
-      $$\frac{V_\text{arm}}{V_\text{gate}}\approx g_m\,(R_H\parallel R_T)=${amTexU(r.c.m.gm * r.o.w, "S")}\cdot${(1 / (1 / r.o.rh + 1 / DM.end)).toFixed(1)}\ \Omega=${(r.c.m.gm * r.o.w / (1 / r.o.rh + 1 / DM.end)).toFixed(2)}$$
+      $$\begin{aligned}\frac{V_\text{arm}}{V_\text{gate}}&\approx g_m\,(R_H\parallel R_T)\\&=${amTexU(r.c.m.gm * r.o.w, "S")}\cdot${(1 / (1 / r.o.rh + 1 / DM.end)).toFixed(1)}\ \Omega=${(r.c.m.gm * r.o.w / (1 / r.o.rh + 1 / DM.end)).toFixed(2)}\end{aligned}$$
       <p>But the input has to charge both gates, through its own resistor and the matching one:</p>
       $$f_\text{gate}=\frac{1}{2\pi\,\frac{R}{2}\,2C_g}=${(1e-9 / (2 * Math.PI * DM.end * r.c.m.cgg * r.o.w)).toFixed(0)}\ \text{GHz}$$
       <p>$g_m$ and $C_g$ both grow with the width. The electrode's own loss lowers the bandwidth further.</p>`,
     ask: `PAM4 at 53 GBd needs response up to 26.6 GHz, the Nyquist frequency. Reach an extinction ratio of ${DM_ER} dB, then read the bandwidth.`,
-    goal(s) { const r = s.now, ok = r.er >= DM_ER; return [ok, ok ? `${r.er.toFixed(1)} dB, with ${dmGhz(r.bw)} of bandwidth. The pair is strong enough and too slow.` : s.tried.size > 1 ? `${labFloor(r.er, 1)} dB so far, at ${dmGhz(r.bw)}.` : ""]; },
+    goal(s) { const r = s.now, ok = r.er >= DM_ER; return [ok, ok ? `${labFloor(r.er, 1)} dB, with ${dmGhz(r.bw)} of bandwidth. The pair is strong enough and too slow.` : s.tried.size > 1 ? `${labFloor(r.er, 1)} dB so far, at ${dmGhz(r.bw)}.` : ""]; },
     figs: [dmFigChip, dmFigTrade, dmFigResponse()],
   },
   {
@@ -264,7 +263,7 @@ const DM_CHAPTERS = [
       return [ok, ok ? `An index of ${r.c.gline.index.toFixed(2)}. The steps line up, and the light sees ${(r.db[DM_AT] - dmRun(DM_CHAPTERS[2].start).db[DM_AT]).toFixed(1)} dB more at Nyquist than at the start. A distributed amplifier on its own needs coils for this. Here the length of the modulator provides the inductance.`
         : s.tried.size > 1 ? `${r.c.gline.index.toFixed(2)}, still too ${off < 0 ? "fast" : "slow"}.` : ""];
     },
-    figs: [dmFigChip, dmFigArrows, dmFigResponse({ zg: 40 }, "40 Ω gate line")],
+    figs: [dmFigChip, dmFigArrows, { ...dmFigResponse({ zg: 40 }, "40 Ω gate line"), wide: true }],
   },
   {
     name: "Half runs backward", start: { ...DM_START, n: 8, zg: 90 }, knobs: ["rh"],
@@ -318,7 +317,7 @@ const DM_CHAPTERS = [
     ask: "Bring TDECQ to 1 dB or less.",
     goal(s) {
       const r = s.now, ok = r.eye.tdecq <= 1, even = dmRun({ ...r.o, taper: 0 });
-      return [ok, ok ? `${dmTdecq(r)}, against ${dmTdecq(even)} with equal taps. The extinction ratio is the same ${r.er.toFixed(1)} dB and so is the power. Light at Nyquist sees ${(r.db[DM_AT] - even.db[DM_AT]).toFixed(1)} dB more.` : s.tried.size > 1 ? `TDECQ: ${dmTdecq(r)}.` : ""];
+      return [ok, ok ? `${dmTdecq(r)}, against ${dmTdecq(even)} with equal taps. The extinction ratio is the same ${labFloor(r.er, 1)} dB and so is the power. Light at Nyquist sees ${(r.db[DM_AT] - even.db[DM_AT]).toFixed(1)} dB more.` : s.tried.size > 1 ? `TDECQ: ${dmTdecq(r)}.` : ""];
     },
     figs: [dmFigChip, dmFigTaper, { ...twFigEye(), name: "Eye before the FFE" }, { ...dmFigAlong({ taper: 0 }, "equal taps"), wide: true }],
   },

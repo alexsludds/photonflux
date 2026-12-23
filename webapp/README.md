@@ -268,7 +268,7 @@ the chirped light with the circuit solver and runs example 64, which holds the 8
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
 
-Five more labs are about transistors, all in SKY130. They read BSIM4 tables of the PDK's own model
+Six more labs are about transistors, all in SKY130. They read BSIM4 tables of the PDK's own model
 (`fet-lab.gz`, made by `python scripts/capture_fet_tables.py`) and solve small circuits in the browser with
 `fet-lab.js`. For each one a Python test solves the design that **Open this design in the editor** makes, and compares
 it with the lab. Flicker noise, mismatch and layout parasitics are not included.
@@ -288,6 +288,10 @@ transient, because the stress that matters appears only while the output moves.
 
 **Transistors on a wave** builds a distributed amplifier: artificial lines, velocity match, the best number
 of cells, cascode cells and noise, against a single transistor of the same width and power.
+
+**A driver inside the modulator** joins that amplifier with the traveling-wave modulator on one chip: a gate line between the
+arms, NFETs tapped along both electrodes, and a head resistor and tapered widths that equalize what the light sees. The final design is example 65.
+`tests/test_dm_lab.py` compares light and drain voltage with a transient of all its transistors, which takes about a minute.
 
 **Line codes and scrambling** starts from a user who sends nothing but zeros. It covers clock drift, baseline wander,
 Manchester, 8b/10b, 64b/66b, scramblers (error multiplication, killer packets), Gray coding and

@@ -224,8 +224,8 @@ const dmFigSteer = { name: "Swing against TDECQ", legend: [["ref", "constant ele
     labPlot(svg, { x: { from: 0, to: 3, name: "TDECQ (dB)" }, y: { from: 2, to: 6.5, name: "Extinction ratio (dB)" }, bands: [{ x: [0, DM_STEER.tdecq], y: [DM_STEER.er, 6.5], k: "ok" }], lines: [{ at: all.map(q => [q.eye.tdecq, q.er]), k: "ref" }],
       dots: [...[...s.tried].map(q => ({ x: at(q), y: q.er, k: "a", r: 3 })), { x: at(s.now), y: s.now.er, k: "ink", r: 6 }] });
   } };
-// OMA is the light that gets through times the share of it that the swing moves, here both in dB.
-const dmFigDoped = { name: "What doping costs and buys", legend: [["a", "light that gets through"], ["b", "share that the swing moves"], ["ok", "both together"]],
+// OMA is the light that gets through times the modulation efficiency, the share of it that the swing moves. Both are in dB here.
+const dmFigDoped = { name: "What doping costs and buys", legend: [["a", "light that gets through"], ["b", "modulation efficiency (relOMA)"], ["ok", "both together"]],
   draw(svg, s) {
     const light = q => -twOptLoss(q.o) * q.o.len / 10, share = q => labDb(Math.sin(q.levels.swing)), all = s.met || s.tried.size > 2 ? DM_KNOBS.dope.values.map(dope => dmRun({ ...s.now.o, dope })) : [];
     const kinds = [["a", light], ["b", share], ["ok", q => light(q) + share(q)]];
@@ -233,7 +233,7 @@ const dmFigDoped = { name: "What doping costs and buys", legend: [["a", "light t
       dots: kinds.map(([k, of]) => ({ x: s.now.o.dope, y: of(s.now), k, r: 6 })) });
   } };
 const DM_DOPE = { net: 1.25, zd: 105 };
-const dmFigNet = { name: "OMA less TDECQ, by doping", legend: [["ref", `${DM.z0} Ω electrode`], ["a", `${DM_DOPE.zd} Ω electrode`], ["ink", "now"], ["ok", "goal"]],
+const dmFigNet = { name: "OMA − TDECQ, by doping", legend: [["ref", `${DM.z0} Ω electrode`], ["a", `${DM_DOPE.zd} Ω electrode`], ["ink", "now"], ["ok", "goal"]],
   draw(svg, s) {
     const at = q => Math.max(-1.45, Number.isFinite(q.eye.net) ? q.eye.net : -9), by = zd => s.met ? [1, 2, 3, 4, 6, 8].map(dope => dmRun({ ...s.now.o, dope, zd })).map(q => [q.o.dope, at(q)]) : [];
     labPlot(svg, { x: { from: 0, to: 8.5, name: "Doping (10¹⁷ per cm³)" }, y: { from: -1.5, to: 2, name: "dBm" }, marks: [{ y: DM_DOPE.net, k: "ok" }], lines: [{ at: by(DM.z0), k: "ref" }, { at: by(DM_DOPE.zd), k: "a" }],
@@ -388,7 +388,7 @@ const DM_CHAPTERS = [
     figs: [dmFigChip, dmFigSteps, dmFigSteer, dmFigResponse({ steer: 1 }, "constant electrode")],
   },
   {
-    name: "Dope it less", start: { ...DM_START, n: 8, w: 240, zg: 90, rh: 20, taper: .75, steer: 3 }, knobs: ["dope", "zd"],
+    name: "Effect of doping", start: { ...DM_START, n: 8, w: 240, zg: 90, rh: 20, taper: .75, steer: 3 }, knobs: ["dope", "zd"],
     predict: ["You halve the doping of the junctions. What gets better?", "The light's loss and the capacitance", "The phase shift per volt"],
     hints: ["Move the doping first. One curve of the second plot rises while the other falls.", "A lighter junction loads the electrode less, so the electrode can have a higher impedance. The same current then makes more volts.", "Try 3 × 10¹⁷ and 105 Ω."],
     takeaway: "Lighter doping trades phase shift per volt for light and for capacitance. It pays off only when the electrode is redrawn to turn the missing capacitance into volts.",
@@ -400,14 +400,14 @@ const DM_CHAPTERS = [
       $$Z<\frac{n}{c\,C_j'}=${dmZmax(o).toFixed(0)}\ \Omega\ \propto\ \frac1{\sqrt N}$$
       <p>The volts follow $Z$, and the phase per volt follows $\sqrt N$. Their product does not depend on $N$: the higher impedance could return all of the lost phase, and the saved light would be free.</p>
       <p>The transistors spoil that. Their drains add ${(c.taps * 1e12).toFixed(0)} fF/mm, which no doping removes. The loaded electrode has ${c.dline.z.toFixed(0)} Ω and an index of ${c.dline.index.toFixed(2)}.</p>`,
-    ask: `Bring OMA less TDECQ to ${DM_DOPE.net} dBm, and keep ${DM_ER} dB of extinction ratio. Start with the doping alone.`,
+    ask: `Bring OMA − TDECQ to ${DM_DOPE.net} dBm, and keep ${DM_ER} dB of extinction ratio. Start with the doping alone.`,
     goal(s) {
       const r = s.now, ok = r.eye.net >= DM_DOPE.net && r.er >= DM_ER, old = dmRun({ ...r.o, dope: 4, zd: DM.z0 }), alone = dmRun({ ...r.o, zd: DM.z0 }), net = q => Number.isFinite(q.eye.net) ? `${labSign(q.eye.net, 2)} dBm` : "a closed eye";
       return [ok, ok ? `${net(r)}, against ${net(old)} before. The doping alone would give ${net(alone)}. The electrode now has ${r.c.dline.z.toFixed(0)} Ω with its load, instead of ${old.c.dline.z.toFixed(0)}. The extinction ratio is ${labFloor(r.er, 1)} dB, from ${labFloor(old.er, 1)}. The price is drains that peak at ${r.eye.peak.toFixed(2)} V instead of ${old.eye.peak.toFixed(2)}${r.eye.peak > DM.most ? `. That is above their limit of ${DM.most} V, which the next chapter enforces` : ""}.`
         : s.tried.size < 2 ? "" : r.er < DM_ER ? `${net(r)}, with only ${labFloor(r.er, 1)} dB of extinction ratio. The volts turn the phase too little.${r.o.zd < DM_DOPE.zd ? " A higher electrode impedance makes more of them." : " Add doping."}`
           : `${net(r)}. ${r.o.dope >= 4 ? "The light loses " + (twOptLoss(r.o) * r.o.len / 10).toFixed(1) + " dB on its way. Lighter doping saves some of it." : r.o.zd < DM_DOPE.zd ? "The lighter junction leaves room for a higher electrode impedance." : "Close. Move the doping by one step."}`];
     },
-    figs: [dmFigChip, dmFigDoped, dmFigNet, { ...dmFigResponse({ dope: 4, zd: DM.z0 }, "4 × 10¹⁷ and 75 Ω"), wide: true }],
+    figs: [dmFigChip, dmFigDoped, dmFigNet, dmFigResponse({ dope: 4, zd: DM.z0 }, "4 × 10¹⁷ and 75 Ω"), { ...twFigEye(), name: "Eye after the transmitter" }],
   },
   {
     name: "Your transmitter", start: { ...DM_START, n: 5, w: 160, len: 2, zg: 70, rh: 25 }, knobs: ["n", "w", "taper", "len", "zg", "steer", "zd", "rh", "dope"],
@@ -442,7 +442,7 @@ const DM_CHAPTERS = [
 function dmStats(s) {
   const r = s.now;
   return [["Bandwidth", dmGhz(r.bw), "of what the light sees"], ["At Nyquist", dmSay(r.nyq), `against low frequency; ${dmSay(r.db[DM_AT])} in absolute terms`], ["Extinction ratio", `${labFloor(r.er, 1)} dB`, `OMA ${labSign(r.omaDbm, 1)} dBm`],
-    s.chapter < 4 ? ["Power", dmMw(r.watts), `${(r.amps * 1e3).toFixed(0)} mA per arm from ${r.vdd.toFixed(2)} V`] : ["TDECQ", Number.isFinite(r.eye.tdecq) ? `${r.eye.tdecq.toFixed(2)} dB` : "none", `OMA less TDECQ ${Number.isFinite(r.eye.net) ? labSign(r.eye.net, 2) + " dBm" : "none"}`]];
+    s.chapter < 4 ? ["Power", dmMw(r.watts), `${(r.amps * 1e3).toFixed(0)} mA per arm from ${r.vdd.toFixed(2)} V`] : ["TDECQ", Number.isFinite(r.eye.tdecq) ? `${r.eye.tdecq.toFixed(2)} dB` : "none", `OMA − TDECQ ${Number.isFinite(r.eye.net) ? labSign(r.eye.net, 2) + " dBm" : "none"}`]];
 }
 
 // ---------------- the design as a schematic ----------------

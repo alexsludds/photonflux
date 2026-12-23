@@ -172,6 +172,7 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 .lk-body { grid-template-columns:320px 310px minmax(0,1fr); }
 .lk-body > .rl-math { margin:0; padding:18px 20px; border-width:0 1px 0 0; border-radius:0; overflow-y:auto; font-size:13.5px; line-height:1.5; }
 .lk-body > .rl-math p { margin:0 0 4px; color:var(--ink-2); }
+.lk-body > .rl-math ul { margin:0 0 8px; padding-left:16px; color:var(--ink-2); }
 .lab-stage:has(.lk-body) header { flex-wrap:nowrap; }
 .lab-stage:has(.lk-body) nav { min-width:0; } .lab-stage:has(.lk-body) nav button { padding:4px 8px; }
 .lab-stage:has(.lk-body) h2 { flex:none; max-width:240px; line-height:1.25; }

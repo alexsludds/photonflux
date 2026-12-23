@@ -115,6 +115,9 @@
     "needs": ["fet", "amp"],
     "names": ["GM_CHAPTERS", "gmRun", "GM_KNOBS", "gmStats"],
     "moves": [
+      [{"vgs": 1.02}, {"vds": 0.45}],
+      [{"wide": 40}, {"wide": 50}],
+      [{"vgs": 0.7}, {"vgs": 0.62}],
       [{"vgs": 0.9}, {"vgs": 0.74}],
       [{"amps": 0.00013}, {"w": 16}],
       [{"gmid": 14}, {"gmid": 10}],
@@ -129,13 +132,13 @@
   "tia": {
     "card": "A quiet receiver front end",
     "needs": ["fet", "amp"],
-    "names": ["TI_CHAPTERS", "tiRun", "TI_KNOBS", "tiStats"],
+    "names": ["TI_CHAPTERS", "tiSet", "TI_KNOBS", "tiStats"],
     "moves": [
       [{"r": 50}, {"r": 200}],
       [{"rf": 400}, {"rf": 600}],
       [{"rf": 1000}],
       [{"w": 60}, {"w": 30}],
-      [{"w": 40}, {"rf": 500}],
+      [{"w": 40}, {"rf": 500}, {"dsp": true}, {"fec": true}, {"fec": false}, {"w": 20, "rf": 3000}],
       [{"gd": 3e-11}, {"gd": 1e-11}],
       [{"lin": 6e-10}, {"lin": 4e-10}],
       [{"rf": 1000}, {"rf": 2000, "w": 30}],

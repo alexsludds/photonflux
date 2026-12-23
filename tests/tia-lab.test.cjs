@@ -36,3 +36,11 @@ test("noise, delay and equalization move the way the text says", () => {
   const best = eq => get("eq => tiLess(tiAll({ r: 0, lin: 0, gd: 0, eq }))")(eq);
   assert.ok(best("ffe5").bw < .7 * best("none").bw && best("ffe5").dbm < best("none").dbm - 2);
 });
+
+test("the best front end depends on the DSP after it and on the error rate", () => {
+  const best = (eq, fec) => get("(eq, fec) => tiLess(tiAll({ r: 0, lin: 0, gd: 0, eq, fec }))")(eq, fec);
+  assert.ok(best("all", false).bw < .5 * best("none", false).bw);
+  // Without interference, the error rate alone would be worth 10 log10(7.03 / 3.49) = 3.0 dB.
+  const gain = best("none", false).dbm - best("none", true).dbm;
+  assert.ok(gain > 3 && gain < 4.5, String(gain));
+});

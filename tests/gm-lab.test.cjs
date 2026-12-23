@@ -21,3 +21,17 @@ test("the last chapter needs every one of its settings", () => {
     return [n, all]; })()`);
   assert.ok(n[0] > 20 && n[0] < .02 * n[1], n.join(" of "));
 });
+
+test("the equations the lab derives describe the device", () => {
+  const off = get(`(() => { const far = (a, b) => Math.abs(Math.log(a / b)), out = { square: 0, id: 0, gmid: 0 };
+    for (const vgs of [.8, 1, 1.2]) for (const vds of [.1, .3, .6, 1.8]) out.square = Math.max(out.square, far(gmSquare(vgs, vds), fetAt("n", vgs, vds, 1).id));
+    for (const len of [1, .15]) for (let v = .4; v < 1.31; v += .05) {
+      const m = fetAt("n", v, GM.vds, len), e = gmEkv(v, len);
+      out.id = Math.max(out.id, far(e.id, m.id));
+      out.gmid = Math.max(out.gmid, far(e.gmid, m.gmid));
+    }
+    return out; })()`);
+  assert.ok(off.square < .16 && off.id < .16 && off.gmid < .2, JSON.stringify(off));
+  const slope = get("(v, len) => (Math.log(gmEkv(v + 1e-5, len).id) - Math.log(gmEkv(v - 1e-5, len).id)) / 2e-5");
+  for (const len of [1, .15]) for (const v of [.5, .7, 1.1]) assert.ok(Math.abs(slope(v, len) / get("gmEkv")(v, len).gmid - 1) < 1e-4);
+});

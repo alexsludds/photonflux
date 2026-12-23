@@ -1,5 +1,6 @@
 // "Sizing by gm/ID": a full-screen lab that sizes a common-source amplifier with a
-// transistor load in SKY130 from device tables, without a square law.
+// transistor load in SKY130. It derives the equations of the transistor, checks them
+// against the device, and then sizes from device tables.
 //
 // tests/test_gm_lab.py holds the finished amplifier to the circuit solver.
 // Needs lab-stage.js, lab-kit.js, fet-lab.js and amp-lab.js (amUnit, amTexU).
@@ -8,6 +9,21 @@ const GM = { gbw: 5e9, cl: 100e-15, vds: FET_VDD / 2, noise: 1e8 };
 const GM_FREQ = labLogRange(1e6, 1e11, 101);
 const gmDevice = (kind, gmid, length, corner = "tt") => fetWithGmid({ kind, gmid, vds: GM.vds, length, corner });
 const gmOverdrive = m => 2 / m.gmid;       // the least drain-source voltage, by the rule of thumb 2 / (gm/ID)
+
+// ---------------- the equations ----------------
+// Constants fitted to the tables with half of the supply from drain to source: K [A/V²], threshold [V], slope factor,
+// channel length modulation [1/V] and velocity saturation [1/V]. One K serves both lengths.
+const GM_UT = .02585;
+const GM_LAW = { 1: { k: 220e-6, vt: .59, n: 1.4, lam: .05, th: 0 }, .15: { k: 220e-6, vt: .68, n: 1.55, lam: .4, th: 1 } };
+const gmI0 = L => 2 * L.n ** 2 * L.k * GM_UT ** 2;
+// The square law for a 1 µm long device, per micron of width.
+const gmSquare = (vgs, vds) => { const L = GM_LAW[1], v = vgs - L.vt; return v <= 0 ? 0 : L.k * (vds < v ? v * vds - vds * vds / 2 : v * v / 2) * (1 + L.lam * vds); };
+// Every region: ln²(1 + e^x) in place of the square, less what velocity saturation takes. Per micron of width.
+function gmEkv(vgs, len) {
+  const L = GM_LAW[len], u = 2 * L.n * GM_UT, v = u * Math.log1p(Math.exp((vgs - L.vt) / u));
+  return { id: L.k / 2 / len * v * v / (1 + L.th * v) * (1 + L.lam * GM.vds), gmid: (1 - Math.exp(-v / u)) * (2 / v - L.th / (1 + L.th * v)) };
+}
+const gmInv = r => r.id / r.w / (gmI0(GM_LAW[1]) * (1 + GM_LAW[1].lam * GM.vds));    // inversion coefficient, 1 µm long
 
 // The amplifier: an NFET at gm/ID = `gmid`, a PFET at `gp` as its load. `self` sizes it for its own
 // output capacitance as well as for the load. Null when no width is enough.
@@ -34,6 +50,9 @@ const gmOne = labMemo(({ vgs, len, w, amps, corner }) => {
   return { m, w, id: m.id * w, gm: m.gm * w };
 });
 const gmRun = labMemo(o => {
+  if (o.view === "curve") { const m = fetAt("n", o.vgs, o.vds, 1); return { o, m, w: 10, id: m.id * 10, gm: m.gm * 10 }; }
+  if (o.view === "slope") return { o, ...gmOne({ len: 1, w: o.wide, amps: 100e-6 }) };
+  if (o.view === "weak") return { o, ...gmOne({ vgs: o.vgs, len: 1, w: 10 }) };
   if (o.view === "bias") return { o, ...gmOne({ vgs: o.vgs, len: o.len, w: 10 }) };
   if (o.view === "size") return { o, ...gmOne({ len: o.len, w: o.w, amps: o.amps }) };
   if (o.view === "speed") { const m = gmDevice("n", o.gmid, o.len); return { o, m, w: 10, id: m.id * 10, gm: m.gm * 10 }; }
@@ -51,6 +70,8 @@ const gmCorner = (corner, byCurrent) => {
 const gmLen = v => `${v} µm`;
 const GM_KNOBS = {
   vgs: { label: "Gate voltage", values: labRange(.3, 1.3, 51).map(v => +v.toFixed(2)), show: v => `${v.toFixed(2)} V` },
+  vds: { label: "Drain voltage", values: labRange(.05, 1.8, 36).map(v => +v.toFixed(2)), show: v => `${v.toFixed(2)} V` },
+  wide: { label: "Width", values: [5, 8, 10, 13, 16, 20, 25, 32, 40, 50, 65, 80, 100, 130, 160, 200], show: gmLen },
   amps: { label: "Drain current", values: [50, 65, 80, 100, 130, 160, 200, 250, 320, 400].map(x => x * 1e-6), show: v => amUnit(v, "A") },
   w: { label: "Width", values: [2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 32, 40, 50], show: gmLen },
   gmid: { label: "Amplifier gm/ID", values: labRange(5, 22, 18), show: v => `${v} /V` },
@@ -61,7 +82,7 @@ const GM_KNOBS = {
   byCurrent: { label: "Hold the current, not the voltage", values: [false, true] },
   corner: { label: "Process corner", values: ["ss", "tt", "ff"], show: v => ({ ss: "slow", tt: "typical", ff: "fast" })[v] },
 };
-const GM_START = { view: "bias", vgs: 1.2, amps: 100e-6, w: 5, gmid: 18, len: .15, gp: 8, lenp: .15, self: true, byCurrent: false, corner: "tt" };
+const GM_START = { view: "bias", vgs: 1.2, vds: 1.8, wide: 10, amps: 100e-6, w: 5, gmid: 18, len: .15, gp: 8, lenp: .15, self: true, byCurrent: false, corner: "tt" };
 const GM_PART = .32;
 const GM_LAST = { gain: 25, noise: 2.4e-9, swing: 1.35, amps: 320e-6 };
 const gmV = (x, d = 1) => `${x.toFixed(d)} /V`, gmA = x => amUnit(x, "A"), gmNv = x => `${(x * 1e9).toFixed(2)} nV/√Hz`;
@@ -77,6 +98,42 @@ const gmFigEff = { name: "Transconductance per ampere", wide: true, legend: [["a
     labPlot(svg, { x: GM_BY_V, y: { from: 0, to: 32, name: "gm/ID (1/V)" }, marks: [{ y: 15, k: "ok", text: "15" }],
       lines: [{ at: gmGrid.map(v => [v, v > .69 ? 2 / (v - .63) : NaN]), k: "ref", dash: true }, { at: gmGrid.map(v => [v, fetAt("n", v, GM.vds, r.o.len).gmid]), k: "a", wide: true }], dots: [{ x: r.m.vgs, y: r.m.gmid, k: "ink", r: 6 }],
       notes: [{ x: .3, y: 28, text: "weak inversion" }, { x: .76, y: 22, text: "moderate", anchor: "start" }, { x: 1.2, y: 7, text: "strong inversion" }] });
+  } };
+const gmFigOutput = { name: "Current against drain voltage", wide: true, legend: [["a", "BSIM4 tables"], ["ref", "the equations"], ["ok", "VDS = Vov"], ["ink", "now"]],
+  draw(svg, { now: r }) {
+    const v = labRange(.05, 1.8, 71), L = GM_LAW[1], uA = 1e7, gates = [.8, .9, 1, 1.1, 1.2];      // 10 µm wide, in µA
+    labPlot(svg, { x: { from: 0, to: 1.8, name: "Drain voltage (V)" }, y: { from: 0, to: 450, name: "ID (µA)" },
+      lines: [...gates.map(g => ({ at: [[0, 0], ...v.map(d => [d, fetAt("n", g, d, 1).id * uA])], k: "a", thin: true })),
+        { at: [[0, 0], ...v.map(d => [d, fetAt("n", r.m.vgs, d, 1).id * uA])], k: "a", wide: true }, { at: [[0, 0], ...v.map(d => [d, gmSquare(r.m.vgs, d) * uA])], k: "ref", dash: true },
+        { at: labRange(0, .7, 30).map(d => [d, gmSquare(L.vt + d, d) * uA]), k: "ok", dash: true }],
+      dots: [{ x: r.m.vds, y: r.id * 1e6, k: "ink", r: 6 }], notes: gates.map(g => ({ x: 1.5, y: fetAt("n", g, 1.5, 1).id * uA + 9, text: `VGS ${g.toFixed(1)} V` })) });
+  } };
+const gmFigTransfer = { name: "Current against gate voltage", wide: true, legend: [["a", "BSIM4 tables"], ["ref", "the equations"], ["ink", "now"]],
+  draw(svg, { now: r }) {
+    labPlot(svg, { x: GM_BY_V, y: { from: 0, to: 450, name: "ID (µA)" }, marks: [{ x: GM_LAW[1].vt, text: "VT" }],
+      lines: [{ at: gmGrid.map(v => [v, fetAt("n", v, r.m.vds, 1).id * 1e7]), k: "a", wide: true }, { at: gmGrid.map(v => [v, gmSquare(v, r.m.vds) * 1e7]), k: "ref", dash: true }], dots: [{ x: r.m.vgs, y: r.id * 1e6, k: "ink", r: 6 }] });
+  } };
+const gmFigWide = { name: "gm from 100 µA", wide: true, legend: [["ref", "√(2K·W/L·ID)"], ["a", "tried on the device"], ["ink", "now"]],
+  draw(svg, s) {
+    const r = s.now, w = labLogRange(5, 200, 40), L = GM_LAW[1];
+    labPlot(svg, { x: { from: 5, to: 200, log: true, ticks: [5, 10, 20, 50, 100, 200], name: "Width (µm)" }, y: { from: 0, to: 3, name: "gm (mS)" }, marks: [{ y: 1.31, k: "ok", text: "twice the start" }],
+      lines: [{ at: w.map(x => [x, 1e3 * Math.sqrt(2 * L.k * (1 + L.lam * GM.vds) * x * r.id)]), k: "ref", dash: true }, { at: s.tried.size > 3 || s.met ? w.map(x => [x, gmOne({ len: 1, w: x, amps: r.id }).gm * 1e3]) : [], k: "a" }],
+      dots: [...[...s.tried].map(x => ({ x: x.w, y: x.gm * 1e3, k: "a", r: 3 })), { x: r.w, y: r.gm * 1e3, k: "ink", r: 6 }] });
+  } };
+const gmEffPlot = (svg, r, len, lines, notes) => labPlot(svg, { x: GM_BY_V, y: { from: 0, to: 32, name: "gm/ID (1/V)" },
+  lines: [{ at: gmGrid.map(v => [v, fetAt("n", v, GM.vds, len).gmid]), k: "a", wide: true }, ...lines], dots: [{ x: r.m.vgs, y: r.m.gmid, k: "ink", r: 6 }], notes });
+const gmSquareEff = len => ({ at: gmGrid.map(v => [v, v > GM_LAW[len].vt + .06 ? 2 / (v - GM_LAW[len].vt) : NaN]), k: "ref", dash: true });
+const gmEkvEff = len => ({ at: gmGrid.map(v => [v, gmEkv(v, len).gmid]), k: "b", dash: true });
+const gmFigSlope = { name: "gm/ID against gate voltage", wide: true, legend: [["a", "BSIM4 tables"], ["ref", "2/Vov"], ["ink", "now"]], draw(svg, { now: r }) { gmEffPlot(svg, r, 1, [gmSquareEff(1)]); } };
+const gmFigEkv = { name: "gm/ID in every region", wide: true, legend: [["a", "BSIM4 tables"], ["ref", "2/Vov"], ["b", "one equation"], ["ink", "now"]],
+  draw(svg, { now: r }) { gmEffPlot(svg, r, 1, [gmSquareEff(1), gmEkvEff(1)], [{ x: .3, y: 29.5, text: "weak inversion" }, { x: .8, y: 20, text: "moderate", anchor: "start" }, { x: 1.2, y: 6, text: "strong inversion" }]); } };
+const gmFigShort = { name: "gm/ID of a 0.15 µm device", wide: true, legend: [["a", "BSIM4 tables"], ["ref", "2/Vov"], ["b", "full equation"], ["ink", "now"]],
+  draw(svg, { now: r }) { gmEffPlot(svg, r, .15, [gmSquareEff(.15), gmEkvEff(.15)]); } };
+const gmFigRegions = { name: "Current, 10 µm wide", wide: true, legend: [["a", "BSIM4 tables"], ["ref", "square law"], ["b", "one equation"], ["ink", "now"]],
+  draw(svg, { now: r }) {
+    labPlot(svg, { x: GM_BY_V, y: { from: 1e-10, to: 1e-2, log: true, ticks: [[1e-9, "1 nA"], [1e-6, "1 µA"], [1e-3, "1 mA"]], name: "ID" }, marks: [{ x: GM_LAW[1].vt, text: "VT" }],
+      lines: [{ at: gmGrid.map(v => [v, fetAt("n", v, GM.vds, 1).id * 10]), k: "a", wide: true }, { at: gmGrid.map(v => [v, gmSquare(v, GM.vds) * 10 || NaN]), k: "ref", dash: true }, { at: gmGrid.map(v => [v, gmEkv(v, 1).id * 10]), k: "b", dash: true }],
+      dots: [{ x: r.m.vgs, y: r.id, k: "ink", r: 6 }] });
   } };
 const gmFigDensity = { name: "gm/ID against current per width", wide: true, legend: [["a", "0.15 µm, any width"], ["ref", "tried"], ["ink", "now"]],
   draw(svg, s) {
@@ -116,7 +173,7 @@ const gmFigCaps = { name: "What the output has to charge", legend: [["a", "the l
 const gmFigCost = { name: "Current for 5 GHz into 100 fF", legend: [["ref", "load only"], ["a", "with its own capacitance"], ["ink", "now"]],
   draw(svg, s) {
     const r = s.now, at = self => GM_SWEEP.map(gmid => [gmid, (gmSize({ ...r.o, gmid, self }).amps || NaN) * 1e6]);
-    labPlot(svg, { x: GM_BY_GMID, y: { from: 0, to: 900, name: "Current (µA)" }, lines: [{ at: at(false), k: "ref", dash: true }, { at: s.tried.size > 4 || s.met || s.chapter > 4 ? at(true) : [], k: "a" }],
+    labPlot(svg, { x: GM_BY_GMID, y: { from: 0, to: 900, name: "Current (µA)" }, lines: [{ at: at(false), k: "ref", dash: true }, { at: s.tried.size > 4 || s.met || s.chapter > 7 ? at(true) : [], k: "a" }],
       dots: [...[...s.tried].filter(x => x.amps).map(x => ({ x: x.o.gmid, y: x.amps * 1e6, k: "a", r: 3 })), ...r.amps ? [{ x: r.o.gmid, y: r.amps * 1e6, k: "ink", r: 6 }] : []] });
   } };
 const gmFigWidth = { name: "Width it takes", legend: [["b", "amplifier"], ["ink", "now"]],
@@ -159,19 +216,85 @@ const gmLeast = o => Math.min(...GM_KNOBS.gmid.values.map(gmid => gmSize({ ...o,
 const gmStuck = "No width can do this. Every micron adds more capacitance than its gm can drive at 5 GHz.";
 const GM_CHAPTERS = [
   {
-    name: "Beyond the square law", start: GM_START, knobs: ["vgs"],
-    text: `Textbooks size transistors with the square law. A 0.15 µm device follows it nowhere. Yet one number still says how well a transistor uses its current: gm per ampere. Move the gate voltage and
-      watch it.`,
-    math: ({ now: r }) => String.raw`<p>What you want from a transistor is $g_m$. What you pay is $I_D$. Their ratio now:</p>
-      $$\frac{g_m}{I_D}=\frac{${(r.gm * 1e3).toPrecision(3)}\ \text{mS}}{${(r.id * 1e3).toPrecision(3)}\ \text{mA}}=${r.m.gmid.toFixed(1)}\ \text{V}^{-1}$$
-      <p>The square law says it can grow without limit as the overdrive shrinks:</p>
-      $$\frac{g_m}{I_D}=\frac2{V_{GS}-V_T}$$
-      <p>In truth the channel turns into a barrier that carriers climb by heat, and the current becomes exponential. That sets a ceiling:</p>
-      $$\frac{g_m}{I_D}\le\frac{q}{nkT}\approx\frac{38.7}{n}\ \text{V}^{-1}$$
-      <p>This device tops out near 24, so $n\approx1.6$.</p>`,
+    name: "From charge to current", start: { ...GM_START, view: "curve", vgs: .8, vds: 1.8 }, knobs: ["vgs", "vds"],
+    text: `Start with the equations. A gate and a channel are the two plates of a capacitor. The gate sets how much charge there is, and the drain pulls it along. Here is a long transistor, 10 µm wide and
+      1 µm long, with its source and body grounded.`,
+    math: ({ now: r }) => { const L = GM_LAW[1], ov = r.m.vgs - L.vt; return String.raw`<p>Where the channel sits at $V(x)$, the charge per area is what the gate has beyond threshold:</p>
+      $$Q=C_{ox}\,(V_{GS}-V_T-V(x))$$
+      <p>It drifts at $\mu\,dV/dx$. Charge times width times speed is the current:</p>
+      $$I_D=\mu C_{ox}W\,(V_{GS}-V_T-V)\,\frac{dV}{dx}$$
+      <p>$I_D$ is the same all along the channel. Integrate from source to drain, with $K=\mu C_{ox}$ and $V_{ov}=V_{GS}-V_T$:</p>
+      $$I_D=K\frac WL\left(V_{ov}V_{DS}-\frac{V_{DS}^2}2\right)$$
+      <p>This is the <b>triode</b> region. At $V_{DS}=V_{ov}$ the charge at the drain runs out, and the current stops growing. That is <b>saturation</b>:</p>
+      $$I_D=\frac K2\frac WL\,V_{ov}^2\,(1+\lambda V_{DS})$$
+      <p>The small $\lambda$ stands for the channel getting shorter as the drain pulls harder. A fit to this device gives $K=220\ \mu\text{A/V}^2$, $V_T=${L.vt}$ V and $\lambda=${L.lam}\ \text{V}^{-1}$. Now:</p>
+      ${ov <= 0 ? `$$V_{ov}=${ov.toFixed(2)}\\ \\text{V}$$<p>Below threshold these equations give no current at all.</p>`
+        : `$$V_{ov}=${ov.toFixed(2)}\\ \\text{V},\\quad I_D=${amTexU(gmSquare(r.m.vgs, r.m.vds) * 10, "A")}$$<p>from the ${r.m.vds < ov ? "triode" : "saturation"} equation. The device model says $${amTexU(r.id, "A")}$.</p>`}
+      <p>A PFET obeys the same equations with every sign flipped and a smaller $\mu$.</p>`; },
+    ask: "Carry 200 µA, within 5%, in saturation with as little drain voltage as possible. Work out both voltages first.",
+    goal({ now: r, tried }) {
+      const ov = r.m.vgs - GM_LAW[1].vt, right = Math.abs(r.id / 200e-6 - 1) <= .05, ok = right && r.m.vds >= ov && r.m.vds <= ov + .1;
+      return [ok, ok ? `${gmA(r.id)} at an overdrive of ${ov.toFixed(2)} V. By hand: Vov = √(2 · 200 µA / (220 µA/V² · 10)) = 0.43 V, so VGS = 1.02 V, and VDS must be at least the same 0.43 V. Overdrive sets the current, and it is also the voltage you must give up.`
+        : tried.size < 2 ? "" : !right ? `${gmA(r.id)}. ${r.id < 200e-6 ? "Too little." : "Too much."}` : r.m.vds < ov ? "In triode. Any change at the drain now changes the current." : `Saturated, but the drain has ${((r.m.vds - ov) * 1e3).toFixed(0)} mV more than it needs.`];
+    },
+    figs: [gmFigOutput, gmFigTransfer],
+  },
+  {
+    name: "Slopes: gm and gds", start: { ...GM_START, view: "slope", wide: 10 }, knobs: ["wide"],
+    text: "An amplifier lives on small changes, so differentiate the current. The same gm comes out in three forms, and each answers a different question. The current is held at 100 µA here, and only the width moves.",
+    math: ({ now: r }) => { const L = GM_LAW[1], ov = Math.sqrt(2 * r.id / (L.k * r.w * (1 + L.lam * GM.vds))); return String.raw`<p>In saturation, leaving out the small $\lambda$ term, the gate's slope is</p>
+      $$g_m=\frac{\partial I_D}{\partial V_{GS}}=K\frac WL V_{ov}$$
+      <p>Put $I_D=\frac K2\frac WLV_{ov}^2$ back in, to remove $V_{ov}$ or to remove $W/L$:</p>
+      $$g_m=\sqrt{2K\tfrac WL I_D}=\frac{2I_D}{V_{ov}}$$
+      <p>The drain's slope is an unwanted one. It limits the gain:</p>
+      $$g_{ds}=\frac{\partial I_D}{\partial V_{DS}}\approx\lambda I_D,\quad \frac{g_m}{g_{ds}}\approx\frac2{\lambda V_{ov}}$$
+      <p>Divide the last form of $g_m$ by the current:</p>
+      $$\boxed{\frac{g_m}{I_D}=\frac2{V_{ov}}}$$
+      <p>So gm/ID is overdrive by another name: how much transconductance each ampere buys. Now:</p>
+      $$\begin{array}{l|cc}&\text{equation}&\text{device}\\\hline V_{GS}-V_T\ (\text{V})&${ov.toFixed(3)}&${(r.m.vgs - L.vt).toFixed(3)}\\g_m\ (\text{mS})&${(2e3 * r.id / ov).toFixed(2)}&${(r.gm * 1e3).toFixed(2)}\\g_m/I_D\ (\text{V}^{-1})&${(2 / ov).toFixed(1)}&${r.m.gmid.toFixed(1)}\end{array}$$`; },
+    ask: "Double gm to at least 1.31 mS at the same current, in the least width. Which form of gm tells you the width?",
+    goal({ now: r, tried }) {
+      const ok = r.gm >= 1.31e-3 && r.w <= 50;
+      return [ok, ok ? `The square root says 4 times the width, 40 µm. The real device needs ${r.w} µm. Its overdrive is down to ${((r.m.vgs - GM_LAW[1].vt) * 1e3).toFixed(0)} mV, and there the square law promises more gm than you get. The next chapter says why.`
+        : tried.size < 2 ? "" : r.gm < 1.31e-3 ? `${(r.gm * 1e3).toFixed(2)} mS.${r.w === 40 ? " The equation promised twice the gm here, and the device falls short." : ""}` : `${(r.gm * 1e3).toFixed(2)} mS, but wider than it has to be.`];
+    },
+    figs: [gmFigWide, gmFigSlope],
+  },
+  {
+    name: "Below threshold", start: { ...GM_START, view: "weak", vgs: .9 }, knobs: ["vgs"],
+    text: "As overdrive goes to zero, 2/Vov goes to infinity. No device does that. Near threshold a second kind of current takes over, and one more equation joins the two.",
+    math: ({ now: r }) => { const L = GM_LAW[1], ic = gmInv(r), root = Math.sqrt(ic); return String.raw`<p>Below threshold the channel is a barrier. Carriers climb it by heat and diffuse across, so the current is exponential, as in a bipolar transistor. With $U_T=kT/q=25.9$ mV,</p>
+      $$I_D\propto\frac WL\,e^{(V_{GS}-V_T)/nU_T}$$
+      <p>The gate moves the barrier through a divider of oxide and depletion capacitance, $n=1+C_{dep}/C_{ox}\approx${L.n}$. Differentiate, and the current drops out:</p>
+      $$\frac{g_m}{I_D}=\frac1{nU_T}=${(1 / (L.n * GM_UT)).toFixed(1)}\ \text{V}^{-1}$$
+      <p>That is the ceiling. One expression holds on both sides (the EKV form, without $\lambda$):</p>
+      $$I_D=I_0\frac WL\ln^2\!\left(1+e^{(V_{GS}-V_T)/2nU_T}\right)$$
+      <p>with $I_0=2n^2KU_T^2=${(gmI0(L) * 1e6).toFixed(2)}\ \mu\text{A}$. Far above threshold it is the square law, far below the exponential. Measure the current in units of $I_0W/L$, the <b>inversion coefficient</b>:</p>
+      $$IC=\frac{I_D}{I_0\,W/L}=${ic < .01 ? labTex(ic) : ic.toFixed(ic < 10 ? 2 : 0)}$$
+      <p>and the voltages disappear altogether:</p>
+      $$\boxed{\frac{g_m}{I_D}=\frac1{nU_T}\,\frac{1-e^{-\sqrt{IC}}}{\sqrt{IC}}}=${((1 - Math.exp(-root)) / root / (L.n * GM_UT)).toFixed(1)}\ \text{V}^{-1}$$
+      <p>The device model says ${r.m.gmid.toFixed(1)}.</p>`; },
+    ask: "Bias the transistor in the middle of moderate inversion: IC = 1, within 20%.",
+    goal({ now: r, tried }) {
+      const ic = gmInv(r), ok = Math.abs(ic - 1) <= .2;
+      return [ok, ok ? `gm/ID is ${r.m.gmid.toFixed(0)}, about two thirds of the ceiling. Overdrive is only ${labSign((r.m.vgs - GM_LAW[1].vt) * 1e3)} mV here and says little. IC, or gm/ID itself, describes the bias in every region. That is why designers use gm/ID as the knob.`
+        : tried.size < 2 ? "" : ic > 1 ? `IC is ${ic.toFixed(ic < 10 ? 1 : 0)}, ${ic > 10 ? "strong inversion" : "still on the strong side"}.` : `IC is ${ic < .01 ? "under 0.01" : ic.toFixed(2)}, ${ic < .1 ? "weak inversion" : "a little too weak"}.`];
+    },
+    figs: [gmFigRegions, gmFigEkv],
+  },
+  {
+    name: "A short transistor", start: GM_START, knobs: ["vgs"],
+    text: "Fast circuits use the shortest length, 0.15 µm. The same K still holds, but the field along the channel is almost seven times higher, and carriers stop getting faster. One more factor repairs the equation.",
+    math: ({ now: r }) => String.raw`<p>Velocity levels off near $v_{sat}$, so strong inversion loses current as overdrive grows:</p>
+      $$I_D=\frac K2\frac WL\,\frac{V_{ov}^2}{1+\theta V_{ov}},\quad\theta\approx\frac{\mu}{2v_{sat}L}$$
+      <p>At high overdrive the current grows with $V_{ov}$ rather than its square, and $g_m$ stops growing. Differentiate:</p>
+      $$\frac{g_m}{I_D}=\frac2{V_{ov}}-\frac{\theta}{1+\theta V_{ov}}$$
+      <p>A fit gives $\theta=${GM_LAW[.15].th}\ \text{V}^{-1}$, and other constants moved too: $V_T=${GM_LAW[.15].vt}$ V, $n=${GM_LAW[.15].n}$, and $\lambda=${GM_LAW[.15].lam}\ \text{V}^{-1}$, eight times larger. Joined to weak inversion as before:</p>
+      $$\begin{array}{l|c}&g_m/I_D\ (\text{V}^{-1})\\\hline 2/V_{ov}&${r.m.vgs > GM_LAW[.15].vt + .01 ? (2 / (r.m.vgs - GM_LAW[.15].vt)).toFixed(1) : "-"}\\\text{full equation}&${gmEkv(r.m.vgs, .15).gmid.toFixed(1)}\\\text{device}&${r.m.gmid.toFixed(1)}\end{array}$$
+      <p>So the equations explain the shape. But every length, drain voltage and process corner needs its own constants, and the capacitances need more. From here on, read the numbers from tables, and use the equations to know what to expect.</p>`,
     ask: "Bias the transistor at a gm/ID of 15, within half a unit.",
-    goal: ({ now: r, tried }) => { const ok = Math.abs(r.m.gmid - 15) <= .55; return [ok, ok ? `${r.m.gmid.toFixed(1)} at ${r.m.vgs.toFixed(2)} V. This is moderate inversion, in between the two laws. Neither formula works here, and most good analog designs sit here. So read it from a table.` : tried.size > 1 ? `${r.m.gmid.toFixed(1)}. ${r.m.gmid < 15 ? "Less gate voltage makes it more efficient." : "Too close to weak inversion."}` : ""]; },
-    figs: [gmFigCurrent, gmFigEff],
+    goal: ({ now: r, tried }) => { const ok = Math.abs(r.m.gmid - 15) <= .55; return [ok, ok ? `${r.m.gmid.toFixed(1)} at ${r.m.vgs.toFixed(2)} V, only ${((r.m.vgs - GM_LAW[.15].vt) * 1e3).toFixed(0)} mV above threshold. This is moderate inversion, where 2/Vov is far off and many good analog designs sit.` : tried.size > 1 ? `${r.m.gmid.toFixed(1)}. ${r.m.gmid < 15 ? "Less gate voltage makes it more efficient." : "Too close to weak inversion."}` : ""]; },
+    figs: [gmFigCurrent, gmFigShort],
   },
   {
     name: "Width drops out", start: { ...GM_START, view: "size", amps: 100e-6, w: 5 }, knobs: ["amps", "w"],
@@ -194,7 +317,7 @@ const GM_CHAPTERS = [
     text: "Then why not always sit in weak inversion? Because a transistor that carries little current per micron still has all the capacitance of that micron.",
     math: ({ now: r }) => String.raw`<p>The transit frequency says how fast a transistor can drive another one like itself:</p>
       $$f_T=\frac{g_m}{2\pi C_{gg}}=${amTexU(r.m.ft, "Hz")}$$
-      <p>For a square law, in terms of overdrive,</p>
+      <p>In the square law $g_m=\mu C_{ox}\frac WLV_{ov}$ and $C_{gg}\approx\frac23WLC_{ox}$, so</p>
       $$\frac{g_m}{I_D}=\frac2{V_{ov}},\quad f_T=\frac{3\mu V_{ov}}{4\pi L^2}$$
       <p>One falls as the other rises, and their product would be constant. Real devices do worse at both ends: weak inversion loses speed exponentially, and strong inversion runs into velocity saturation.</p>
       $$\frac{g_m}{I_D}f_T=${(gmProduct(r) / 1e9).toFixed(0)}\ \text{GHz/V}$$`,
@@ -297,6 +420,11 @@ const GM_CHAPTERS = [
 ];
 
 function gmStats({ now: r }) {
+  if (r.o.view === "curve") {
+    const v = r.m.vgs - GM_LAW[1].vt;
+    return [["Drain current", gmA(r.id), "10 µm wide, 1 µm long"], ["By the equation", gmA(gmSquare(r.m.vgs, r.m.vds) * 10), "square law"],
+      ["Overdrive", `${labSign(v, 2)} V`, "gate voltage beyond threshold"], ["Region", v <= 0 ? "Off" : r.m.vds < v ? "Triode" : "Saturation", `drain at ${r.m.vds.toFixed(2)} V`]];
+  }
   if (r.o.view !== "amp") return [
     ["gm/ID", gmV(r.m.gmid), `at a gate voltage of ${r.m.vgs.toFixed(2)} V`], ["gm", amUnit(r.gm, "S"), `${r.w} µm wide`],
     ["Drain current", gmA(r.id), `${amUnit(r.id / r.w, "A")} per µm`], ["Transit frequency", amUnit(r.m.ft, "Hz"), "gm over 2π times gate capacitance"]];
@@ -323,7 +451,7 @@ function initGmLab(openInEditor) {
     await fetLoad();
     stage ||= labBoard({
       id: "gm-lab", title: "Sizing by gm/ID", chapters: GM_CHAPTERS, knobs: GM_KNOBS, stats: gmStats, run: gmRun,
-      about: `SKY130 nfet_01v8 and pfet_01v8 at 27 °C with half of the 1.8 V supply across each, from tables of the PDK's own BSIM4 model at seven lengths and three process corners. Widths are multiples of a 5 µm finger,
+      about: `SKY130 nfet_01v8 and pfet_01v8 at 27 °C with half of the 1.8 V supply across each, from tables of the PDK's own BSIM4 model at seven lengths and three process corners. The constants in the equations are fits to those tables. Widths are multiples of a 5 µm finger,
         fractions allowed. The finished amplifier is solved with all of its device capacitances and an ideal voltage at its input, so its input capacitance is a cost for the stage before it. The noise is thermal
         channel noise, without flicker noise, which would favour longer devices. Overdrive uses the rule 2/(gm/ID). Drain junctions are the PDK model's defaults, so a real layout adds capacitance.`,
       edit: ({ now }) => openInEditor(gmDesign(now)),

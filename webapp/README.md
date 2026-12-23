@@ -258,11 +258,11 @@ it with the lab. Flicker noise, mismatch and layout parasitics are not included.
 **One transistor, three amplifiers** puts the common source, gate and drain through the same jobs, then
 adds degeneration and the cascode.
 
-**Sizing by gm/ID** sizes an amplifier from tables instead of a square law, for speed, gain, noise and
-swing, and shows why bias is distributed as a current.
+**Sizing by gm/ID** derives the equations of the transistor, from triode to weak inversion, and checks them
+against the device. It then sizes an amplifier from tables for speed, gain, noise and swing, and shows why bias is distributed as a current.
 
 **A quiet receiver front end** maps noise against bandwidth for a transimpedance amplifier at 25 Gb/s, judged by
-the light it needs. It then adds group delay variation and compares a CTLE, an FFE and a DFE.
+receiver sensitivity. It then adds group delay variation and compares a CTLE, an FFE and a DFE.
 
 **Twice the supply** stacks 1.8 V transistors to drive a ring modulator at 16 Gb/s. Every setting is a
 transient, because the stress that matters appears only while the output moves.

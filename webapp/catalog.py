@@ -1741,7 +1741,7 @@ CATALOG: dict[str, dict] = {
         "category": "Sources",
         "doc": "Serial-data pattern source: PRBS7/9/11/15/23/31 (LFSR), NRZ "
                "or Gray-coded PAM4 levels between v0/v1, raised-cosine edges. "
-               "Optional 3-tap TX FFE: pre/post-cursor taps relative to the "
+               "Optional 5-tap TX FFE: two pre- and two post-cursor taps relative to the "
                "main cursor, linear and signed (-0.2 = a side tap at -20% of "
                "the main; negative de-emphasizes, 0 = off; the taps are "
                "scaled so the peak swing stays v0..v1), RLM "

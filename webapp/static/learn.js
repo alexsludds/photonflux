@@ -109,7 +109,8 @@ function renderLearn() {
         title="Edit this lesson" aria-label="Edit this lesson">${icon("edit")}</button>` : ""}</div>`;
   };
   const last = progress._last;
-  let html = last && lessons[last.id] && !progress[last.id]?.done
+  let html = `<section class="learn-chap"><h3>Guided experiments</h3>${Object.keys(labCases).map(labCard).join("")}</section>`;
+  html += last && lessons[last.id] && !progress[last.id]?.done
     ? `<button type="button" class="learn-resume" data-lesson="${escapeHtml(last.id)}">
         <span>Continue at slide ${last.slide + 1} of ${lessons[last.id].slides}</span>
         <b>${escapeHtml(lessons[last.id].title)}</b></button>` : "";
@@ -118,7 +119,6 @@ function renderLearn() {
     if (ids.length) html += `<section class="learn-chap" data-chap="${escapeHtml(tr.id || tr.title)}">
       <h3>${escapeHtml(tr.title.replace(/^Chapter \d+\.\s*/, ""))}</h3>${ids.map(row).join("")}</section>`;
   }
-  html += `<section class="learn-chap"><h3>Guided experiments</h3>${Object.keys(labCases).map(labCard).join("")}</section>`;
   html += window.pfEditor ? window.pfEditor.catalogHtml() : "";
   pane.innerHTML = html;
   pane.querySelectorAll("[data-lesson]").forEach((b) =>

@@ -3562,7 +3562,7 @@ async function measureEye() {
   const q = (x) => (x === null || x === undefined) ? "—" : fmtQty(x, tr.unit || "");
   const f = (x, d = 2) => (x === null || x === undefined) ? "—" : x.toFixed(d);
   const notes = (r.log || []).map((l) => `<div class="${
-    l.startsWith("outside the 802.3dj") ? "tq-err" : "tq-dim"}">${escapeHtml(l)}</div>`).join("");
+    l.startsWith("outside the 802.3") ? "tq-err" : "tq-dim"}">${escapeHtml(l)}</div>`).join("");
   const oma = `OMA<sub>${escapeHtml(r.family)}</sub>`;
   const kv = (rows) => `<table class="kv">${rows.filter(Boolean).map(([k, v]) =>
     `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>`;

@@ -1,4 +1,4 @@
-// The guided experiments listed in the library and the Learn panel. Each opens a full-screen
+// The guided experiments at the top of the Learn panel. Each opens a full-screen
 // lab (ring-lab.js, eq-lab.js, ...) built on a Library example, which is the key here unless
 // `example` names it. "Open this design in the editor" applies the chosen design to that
 // example and solves it live.
@@ -26,11 +26,17 @@ const labCases = {
     icon: "M0 56 H100 M50 8 A20 20 0 1 1 49.9 8 M18 4 H82 M12 20 V44 M6 38 L12 44 L18 38 M88 44 V20 M82 26 L88 20 L94 26",
     init: open => initMrmLab(open),
     name: s => `PAM4 ring, ${s.radius} µm, ${s.detune_pm} pm`,
-    apply({ instances: i }, s) {
+    apply({ instances: i, wires }, s) {
       Object.assign(i.RING1.settings, { radius_um: s.radius, kappa2: s.kb, kappa2_drop: s.kd, loss_db_m: s.loss_db_m });
       i.RING1.settings.lambda_nm = i.LAS1.settings.wavelength_nm = i.RING1.settings.lambda_res_nm + s.detune_pm / 1000;
       i.LAS1.settings.power = s.mw / 1000;
       i.RD1.settings.R = s.ohms;
+      if (s.wire) {                      // between the driver and the ring, a bond wire and its pad
+        i.LB1 = { type: "inductor", x: 230, y: 10, rot: 0, settings: { L: s.wire.nh * 1e-9 } };
+        i.CP1 = { type: "capacitor", x: 320, y: 38, rot: 90, settings: { C: s.wire.pad_ff * 1e-15 } };
+        i.GND4 = { type: "ground", x: 330, y: 90, rot: 0, settings: {} };
+        wires.splice(wires.findIndex(w => w.from === "RD1,p2"), 1, ...[["RD1,p2", "LB1,p1"], ["LB1,p2", "RING1,vp"], ["LB1,p2", "CP1,p1"], ["CP1,p2", "GND4,p1"]].map(([from, to]) => ({ from, to })));
+      }
       Object.assign(i.PRBS1.settings, { ffe_pre2: s.ffe[0], ffe_pre: s.ffe[1], ffe_post: s.ffe[2], ffe_post2: s.ffe[3], level1_shift: s.shifts[0], level2_shift: s.shifts[1], rj_ui: 0, sj_ui: 0, dj_ui: 0 });
     },
     async show() { await runSim(); return ["eye", "popt"]; },
@@ -67,19 +73,21 @@ const labCases = {
   },
   mlsd: {
     example: "13_ctle_copper_channel",
-    title: "Beyond the DFE with MLSD",
+    title: "Understanding MLSD",
     help: "Push a link past its DFE, then rescue it with maximum-likelihood sequence detection (MLSD).",
     icon: "M4 8 L27 24 L50 40 L73 24 L96 56 M4 40 L27 56 L50 40 M27 24 L50 8 L73 24 M50 40 L73 56 L96 40",
     init: open => initMlsdLab(open),
     name: s => `PAM4 link, ${s.loss} dB trace, ${s.gbd} GBd`,
-    apply(sch, s) {
+    apply(sch, s, doc) {
+      for (const [id, settings] of Object.entries(s.parts)) Object.assign(sch.instances[id].settings, settings);
       labCases["13_ctle_copper_channel"].apply(sch, s);
       sch.instances.PAT1.settings.ui = 1e-9 / s.gbd;
       sch.globals = { ...sch.globals, baud: s.gbd * 1e9 };
+      Object.assign(doc.analysis, { t_stop: 2048e-9 / s.gbd, points: 2048 * 9 });   // the solver returns at most 20,000 points
     },
     async show() {
       const shown = await labCases["13_ctle_copper_channel"].show();
-      setHint("The editor has no MLSD block, so this shows the FFE, with the DFE if the design needs more.");
+      setHint("The editor has no MLSD block, so this shows the FFE, with the DFE if the design needs more. The run starts from rest, and this trace takes hundreds of symbols to settle, so its bit error rate reads higher than the lab's.");
       return shown;
     },
   },
@@ -107,7 +115,7 @@ const labCases = {
     icon: "M4 52 H96 M10 52 V14 M18 52 V30 M26 52 V42 M34 52 V47 M66 52 V44 M74 52 V60 M82 52 V46 M58 26 V20 H90 V26",
     init: open => initFtLab(open),
     name: s => `PAM4 link, pads ${s.gap} mm apart`,
-    apply(sch, s, analysis) {
+    apply(sch, s, { analysis }) {
       labCases["13_ctle_copper_channel"].apply(sch, { loss: 0, post: 0, peaking: s.peaking, noise_rms: s.noise_rms, ffe: s.taps, dfe: 0 });
       const i = sch.instances;
       Object.assign(i.PAT1.settings, { ui: s.ui, v0: -2 * s.volts, v1: 2 * s.volts, tr: s.ui * .5 });
@@ -129,7 +137,7 @@ const labCases = {
     icon: "M4 44 H16 V20 H28 V44 H40 V20 H52 V44 H64 V20 H76 V44 H88 V20 H96 M22 56 V50 M46 56 V50 M70 56 V50 M14 8 H86 M78 2 L86 8 L78 14",
     init: open => initCdrLab(open),
     name: s => `PAM4 receiver, Kp ${s.kp}`,
-    apply(sch, s, analysis) {
+    apply(sch, s, { analysis }) {
       const i = sch.instances;
       Object.assign(i.TX1.settings, { mode: "pam4", ui: s.ui, tr: s.ui / 2, ami_params: "", v0: -.4, v1: .4, rj_ui: 0, sj_ui: 0, dj_ui: 0 });
       Object.assign(i.CH1.settings, { loss_db: +s.loss.toFixed(2), f_nyq: .5 / s.ui });
@@ -167,7 +175,7 @@ const labCases = {
     icon: "M0 32 H100 M28 14 V50 M72 14 V50 M66 24 H34 L42 18 M34 24 L42 30 M34 42 H94 L86 36 M94 42 L86 48",
     init: open => initMpiLab(open),
     name: d => `Two connectors at ${d.refl} dB, ${d.metres} m apart`,
-    apply({ instances: i }, d, analysis) {
+    apply({ instances: i }, d, { analysis }) {
       const span = 4 * (MP_LAMBDA * 1e9) ** 2 * 1e-9 / (2 * MP_N * d.metres);       // four fringes [nm]
       i.C1.settings.R = i.C2.settings.R = +(10 ** (d.refl / 10)).toPrecision(4);
       i.FIB.settings.length_m = d.metres;
@@ -185,7 +193,7 @@ const labCases = {
     icon: "M11 12 h6 M14 9 v6 M35 12 h6 M38 9 v6 M59 12 h6 M62 9 v6 M11 32 h6 M14 29 v6 M35 32 h6 M38 29 v6 M59 32 h6 M62 29 v6 M11 52 h6 M14 49 v6 M35 52 h6 M38 49 v6 M59 52 h6 M62 49 v6 M76 14 A26 26 0 0 1 80 48 M90 44 L80 48 L78 37",
     init: open => initCohLab(open),
     name: d => `${d.baud / 1e9} GBd 16-QAM, two lasers`,
-    apply(sch, d, analysis) {
+    apply(sch, d, { analysis }) {
       sch.instances.LTX.settings.linewidth_hz = d.tx;
       sch.instances.LO.settings.linewidth_hz = d.lo;
       sch.globals = { ...sch.globals, baud: d.baud };
@@ -205,7 +213,7 @@ const labCases = {
     icon: "M4 54 H96 M30 34 m-17 0 a17 17 0 1 0 34 0 a17 17 0 1 0 -34 0 M68 32 m-19 0 a19 19 0 1 0 38 0 a19 19 0 1 0 -38 0 M4 12 H96",
     init: open => initVlLab(open),
     name: d => `Rings of ${VL_R1} and ${d.r2} µm`,
-    apply({ instances: i }, d, analysis) {
+    apply({ instances: i }, d, { analysis }) {
       for (const [ring, radius] of [["R1", VL_R1], ["R2", d.r2]]) {
         const half = Math.PI * radius * 1e-6, waves = Math.round(2 * half * 2.4 / VL_LAMBDA);
         for (const id of ["C1", "C2"]) i[ring + id].settings.coupling = d.kappa;
@@ -225,7 +233,7 @@ const labCases = {
 
 function labDocument(doc, spec, design) {
   const d = structuredClone(doc);
-  spec.apply(d.schematic, design, d.analysis);
+  spec.apply(d.schematic, design, d);
   d.schematic.notes = [];                // they describe the unmodified example
   return d;
 }

@@ -2885,7 +2885,8 @@ function startProgressPoll(onSnap, token) {
       fill.style.width = `${pct.toFixed(1)}%`;
       if (label) label.textContent = `${stage}${pct.toFixed(0)}%`;
     } else if (label) {
-      label.textContent = `${stage}Compiling…`;
+      label.textContent = p.phase === "loading" ? "Loading the simulator…"
+        : `${stage}Compiling…`;                  // (loading: in the browser version)
     }
   }, 200);
   return {

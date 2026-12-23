@@ -54,7 +54,8 @@ PYODIDE_FILES = ("pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_s
 SCRIPTS = ("page.js", "worker.js", "runtime.js", "engine.js")
 # as the server sends it
 CSP = "script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'"
-NEEDS_TRANSISTORS = re.compile(r'"type":\s*"(sky130_[np]fet|pdk_)')
+DESKTOP = "Desktop app only (transistors, IBIS-AMI)"
+NEEDS_DESKTOP = re.compile(r'"type":\s*"(sky130_[np]fet|pdk_|ami_)')
 
 
 def download(folder: Path) -> None:
@@ -123,9 +124,9 @@ def write_answers(out: Path) -> None:
     examples = json.loads((out / "examples.json").read_text())
     for e in examples:
         save(f"examples/{e['id']}.json", f"/api/examples/{e['id']}")
-        if NEEDS_TRANSISTORS.search((out / f"examples/{e['id']}.json").read_text()):
-            e["group"] = "Transistors (desktop app only)"
-    examples.sort(key=lambda e: e["group"].startswith("Transistors ("))
+        if NEEDS_DESKTOP.search((out / f"examples/{e['id']}.json").read_text()):
+            e["group"] = DESKTOP
+    examples.sort(key=lambda e: e["group"] == DESKTOP)
     (out / "examples.json").write_text(json.dumps(examples))
 
 

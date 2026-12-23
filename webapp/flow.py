@@ -50,6 +50,7 @@ import ast
 import copy
 import math
 import re
+import sys
 import time
 
 import numpy as np
@@ -788,6 +789,10 @@ class _Runner:
         if method not in METHODS:
             raise FlowError(f"optimize: unknown method {method!r} — use "
                             + " or ".join(METHODS))
+        if method == "bayes" and sys.platform == "emscripten":
+            self.say("optimize: BoTorch does not run in a browser, so this step "
+                     "searches by gradient instead of Bayesian optimization")
+            method = "gradient"
         iters = max(4, min(int(step.get("iters", 30)), MAX_ITERS[method]))
         terms, combine = (objective_terms(objective) if method == "bayes"
                           else ([objective], None))

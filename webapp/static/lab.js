@@ -251,6 +251,13 @@ Object.assign(labCases, {
     icon: "M34 14 L70 32 L34 50 Z M6 32 H34 M70 32 H96 M22 32 V6 H82 V32 M44 6 l3 -4 l5 8 l5 -8 l5 8 l3 -4 M14 32 V44 M8 44 H20 M8 49 H20 M14 49 V58",
     init: open => initTiaLab(open),
   },
+  drv: {
+    ...labFets(() => drBuild, d => `Stacked driver, ${d.vh.toFixed(1)} V`),
+    title: "Twice the supply",
+    help: "Stack transistors to drive a ring modulator beyond the 1.8 V they can hold, and find the stress that a DC check misses.",
+    icon: "M50 2 V8 H40 V20 H50 V24 H40 V36 H50 V28 M34 8 V20 M34 24 V36 M50 32 H72 M50 36 V40 H40 V52 H50 V60 M34 40 V52 M44 60 H56 M10 14 H34 M10 46 H34 M84 32 m-12 0 a12 12 0 1 0 24 0 a12 12 0 1 0 -24 0",
+    init: open => initDrvLab(open),
+  },
 });
 
 function labDocument(doc, spec, design) {

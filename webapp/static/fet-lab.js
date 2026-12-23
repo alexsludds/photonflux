@@ -135,7 +135,7 @@ function fetTransient({ free, source, fets, parts = [], start = {}, h, steps }) 
         r[i] /= J[i * n + i];
         worst = max(worst, abs(r[i]));
       }
-      const cut = worst > .3 ? .3 / worst : 1;
+      const cut = (worst > .3 ? .3 / worst : 1) * (turn > 15 ? .5 : 1);    // half steps settle a cycle between two cells of the tables
       for (let i = 0; i < n; i++) V[i] += r[i] * cut;
       if (worst < 1e-5) return true;
     }

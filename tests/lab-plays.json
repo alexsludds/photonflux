@@ -143,5 +143,20 @@
       [{"eq": "ffe5"}, {"eq": "all"}, {"rf": 2000}],
       [{"w": 30, "rf": 2000}, {"eq": "both"}, {"lin": 5e-10}]
     ]
+  },
+  "drv": {
+    "card": "Twice the supply",
+    "needs": ["fet", "amp"],
+    "names": ["DR_CHAPTERS", "drGo", "DR_KNOBS", "drStats"],
+    "moves": [
+      [{"one": 2.2}, {"one": 2.7}],
+      [{"bit": true}, {"vc": 0.3}],
+      [{"w": 60}, {"w": 10}],
+      [{"vc": 0.2}, {"kc": 1.5}],
+      [{"w": 30}, {"w": 15, "fan": 3}],
+      [{"late": 0.2}, {"late": 0}],
+      [{"vh": 2.6}, {"vh": 2.9}],
+      [{"vh": 2.8}, {"vc": 0.2}, {"w": 20, "fan": 3}]
+    ]
   }
 }

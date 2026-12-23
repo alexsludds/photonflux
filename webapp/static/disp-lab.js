@@ -269,12 +269,13 @@ const dsFigReach = (legend, lines) => ({ name: "Error rate by length", wide: tru
   } });
 const dsFigEye = (name, change = {}, k = "a") => ({ name, canvas: true, draw(canvas, { now }) { const rx = { ...now.rx, ...change }; labDrawEye(canvas, dsEye(rx), dsReceive(rx).lag * LAB_OSR / DS_OSR, [-.12, 1.3], LAB_INKS[k], [], .16); } });
 const dsFigGot = dsFigEye("Eye after the fiber"), dsFigSent = dsFigEye("Eye without fiber", { spread: 0 }, "ref"), dsFigPlain = dsFigEye("Eye without chirp", { alpha: 0 }, "ref"), dsFigChirped = dsFigEye("Eye with your chirp"), dsFigFfe = dsFigEye("Eye after the FFE"), dsFigPower = dsFigEye("Eye of the restored power");
-const dsFigFade = { name: "What the photodiode sees of each frequency", legend: [["a", "simulated"], ["b", "formula"], ["ref", "without chirp"], ["ink", "half the symbol rate"]],
+const dsFigFade = { name: "What the photodiode sees of each frequency", legend: [["a", "simulated"], ["b", "formula"], ["ink", "half the symbol rate"]],
   draw(svg, { now: r }) {
     const { alpha } = r.rx, giga = r.o.baud / 1e9, f = labRange(0, .84, 170), line = a => f.map(x => [x * giga, Math.abs(dsFade(r.spread, x, a))]);
     labPlot(svg, { x: { from: 0, to: .84 * giga, name: "Frequency (GHz)" }, y: { from: 0, to: Math.max(1.3, Math.hypot(1, alpha) * 1.1), name: "Response" }, marks: [{ x: giga / 2, k: "ink" }],
       lines: [...alpha ? [{ at: line(0), k: "ref", dash: true }] : [], { at: line(alpha), k: "b", wide: true }], dots: dsSeen({ spread: r.rx.spread, alpha }).map(([x, g]) => ({ x: x * giga, y: Math.abs(g), k: "a", r: 2.5 })) });
   } };
+const dsFigFadeChirp = { ...dsFigFade, legend: [...dsFigFade.legend, ["ref", "without chirp"]] };
 // Light at the other sign of dispersion behaves like light with the other sign of chirp, so one sweep draws both.
 const dsFigChirp = { name: "Error rate by chirp", legend: [["a", "this fiber"], ["ref", "dispersion of the other sign"], ["ok", "error limit"], ["ink", "now"]],
   draw(svg, { now: r }) {
@@ -398,7 +399,7 @@ const DS_CHAPTERS = [
     ask: "This link is 4 km long and fails. Leave the receiver alone and repair it with chirp.",
     goal: ({ now: r, tried }) => [dsPass(r), dsPass(r) ? `${labErr(r.ber)}, down from ${labErr(dsRxAt(r, { alpha: 0 }).ber)}. On the way, the fiber turns some of the phase modulation into power, and that fills in what it took.`
       : tried.size > 1 ? r.o.alpha > 0 ? "Worse. This sign stretches the pulses even faster." : r.o.alpha < -.75 ? `${labErr(r.ber)}. That is too much chirp for this distance.` : `${labErr(r.ber)}.` : ""],
-    figs: [dsFigPlain, dsFigChirped, dsFigFade, dsFigChirp],
+    figs: [dsFigPlain, dsFigChirped, dsFigFadeChirp, dsFigChirp],
   },
   {
     name: "Chirp that hurts", start: { ...DS_START, nm: 1271, baud: 106.25e9, km: 6, alpha: -.5 }, knobs: ["alpha"],
@@ -413,7 +414,7 @@ const DS_CHAPTERS = [
       <p>Directly modulated lasers have $\alpha$ of about $+2$ to $+5$. That is why they struggle at 1550 nm.</p>`,
     ask: "Find the chirp that this wavelength needs.",
     goal: ({ now: r, tried }) => [dsPass(r), dsPass(r) ? `${labErr(r.ber)}. With α = −0.5 it was ${labErr(dsRxAt(r, { alpha: -.5 }).ber)}, worse than the ${labErr(dsRxAt(r, { alpha: 0 }).ber)} without chirp. A link with lanes on both sides of 1310 nm wants a different chirp in each.` : tried.size > 1 ? `${labErr(r.ber)}.` + (r.o.alpha < 0 ? " Still the wrong direction." : "") : ""],
-    figs: [dsFigPlain, dsFigChirped, dsFigFade, dsFigChirp],
+    figs: [dsFigPlain, dsFigChirped, dsFigFadeChirp, dsFigChirp],
   },
   {
     name: "Chirp for one distance", start: { ...DS_START, km: 4, alpha: -.5 }, knobs: ["alpha", "km"],
@@ -423,13 +424,13 @@ const DS_CHAPTERS = [
       <p>which never exceeds 180°, so more chirp buys less and less. It also lifts some frequencies by up to</p>
       $$\sqrt{1+\alpha^2}=${Math.hypot(1, r.o.alpha).toFixed(2)}$$
       <p>After a short fiber that peak lies in the signal's band and distorts it.</p>
-      <p>This transmitter makes ${dsTexErr(dsAtKm(r, 2).ber)} errors at 2 km and ${dsTexErr(dsAtKm(r, 5).ber)} at 5 km.</p>`,
+      <p>The error rate of this transmitter is ${dsTexErr(dsAtKm(r, 2).ber)} at 2 km and ${dsTexErr(dsAtKm(r, 5).ber)} at 5 km.</p>`,
     ask: "Find the longest fiber that any chirp can carry below the error limit.",
     goal({ now: r, tried }) {
       const ok = dsPass(r) && r.o.km >= 5;
       return [ok, ok ? `${r.o.km} km with α = ${labSign(r.o.alpha, 0)}, twice the reach without chirp. But the same transmitter fails at 2 km, with ${labErr(dsAtKm(r, 2).ber)}. Chirp has to be matched to the distance, and it cannot remove the dispersion.` : tried.size > 1 ? dsPass(r) ? "That works. Go further." : `${labErr(r.ber)}.` : ""];
     },
-    figs: [dsFigFade, dsFigGot, dsFigReach([["ref", "α = 0"], ["a", "α = −0.5"], ["b", "α = −1"]], () => [["ref", { alpha: 0 }], ["a", { alpha: -.5 }], ["b", { alpha: -1 }]])],
+    figs: [dsFigFadeChirp, dsFigGot, dsFigReach([["ref", "α = 0"], ["a", "α = −0.5"], ["b", "α = −1"]], () => [["ref", { alpha: 0 }], ["a", { alpha: -.5 }], ["b", { alpha: -1 }]])],
   },
   {
     name: "Equalize the current", start: { ...DS_START, km: 4 }, knobs: ["taps", "km"],

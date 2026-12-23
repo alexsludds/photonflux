@@ -4052,7 +4052,7 @@ function renderCoherent(holder, coh) {
         <tr><th>Modulation</th><td>${coh.name}, ${coh.pattern}, UI ${fmtQty(coh.ui, "s")}</td></tr>
         <tr><th>EVM per cluster</th><td>${clTxt}</td></tr>
         <tr><th>Symbol errors</th><td>${c.sym_errors} of ${c.symbols}</td></tr>
-        <tr><th>Equalizer</th><td>${coh.eq}</td></tr>
+        <tr><th>Equalizer</th><td>${coh.eq === "ls" ? "complex FFE, least squares" : coh.eq}</td></tr>
         <tr><th>Carrier recovery</th><td>${coh.cpr}, frequency offset ${cfo}, lag ${coh.lag}</td></tr>
       </table>
       <div id="link-plot"><canvas></canvas></div>

@@ -14,10 +14,10 @@ import numpy as np
 
 from ..native import Unavailable, compiler
 
-__all__ = ["HERE", "Library", "library", "source"]
+__all__ = ["Library", "core_files", "flags", "library", "run_compiler", "source"]
 
 HERE = Path(__file__).resolve().parent
-_PARTS = ("core.h", "lu.h", "core.c")
+_PARTS = ("core.h", "lu.h", "core.c", "ami.h", "ami.c")
 
 
 @functools.cache
@@ -47,7 +47,7 @@ def flags(native: bool = True) -> list[str]:
             "-fno-trapping-math", "-w"]
 
 
-def _run(command: list[str]) -> None:
+def run_compiler(command: list[str]) -> None:
     try:
         done = subprocess.run(command, capture_output=True, text=True, check=False,
                               timeout=600)
@@ -97,7 +97,7 @@ def _compile(text: str, name: str, extra: tuple[str, ...] = ()) -> Path:
     cc = compiler()
     if cc is None:
         raise Unavailable("no C compiler (install one, or pip install ziglang)")
-    files = core_files()
+    files = {k: v for k, v in core_files().items() if not k.startswith("ami")}
     options = [*flags(), "-fPIC", *extra]
 
     def make(out: Path) -> None:
@@ -106,7 +106,7 @@ def _compile(text: str, name: str, extra: tuple[str, ...] = ()) -> Path:
                 Path(tmp, part).write_text(body)
             main = Path(tmp, "main_.c")
             main.write_text(text)
-            _run([*cc, *options, "-c", str(main), "-o", str(out)])
+            run_compiler([*cc, *options, "-c", str(main), "-o", str(out)])
 
     return _kept(f"{name}-{_key(text, *files.values(), *cc, *options)}.o", make)
 
@@ -158,13 +158,13 @@ def library(kinds: list) -> Library:
     """The engine compiled with these kinds (each compiled once and cached)."""
     kinds = sorted({k.id: k for k in kinds}.values(), key=lambda k: k.id)
     text = source(kinds)
-    key = _key(text, *core_files().values())
+    key = _key(text, *(v for k, v in core_files().items() if not k.startswith("ami")))
     if key not in _LOADED:
         cc = compiler()
         parts = [_compile('#include "core.c"\n', "core"), _compile(text, "kinds")]
 
         def link(out: Path) -> None:
-            _run([*cc, "-shared", *map(str, parts), "-o", str(out), "-lm"])
+            run_compiler([*cc, "-shared", *map(str, parts), "-o", str(out), "-lm"])
 
         path = _kept(f"engine-{_key(key, *map(str, parts))}{os.extsep}so", link)
         _LOADED[key] = Library(path, kinds)

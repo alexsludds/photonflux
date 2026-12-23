@@ -1082,6 +1082,31 @@ def _progress_save_fn(t, y, args):
 _PROGRESS_POINTS = 200
 
 
+def _waveform_step(meta: dict) -> float | None:
+    """The longest step that still visits every UI and PWL segment.
+
+    Pattern/PWL sources are exogenous waveforms: in a lightly-reactive circuit
+    the error controller sees nothing and leaps whole symbols, and the dense
+    output then interpolates across them."""
+    import numpy as np
+
+    cands = [float(p.get("ui", 100e-12)) / 8.0
+             for p in meta.get("patterns", {}).values()]
+    cands += [2.0 * float(np.median(np.diff(wt)))
+              for key, (wt, _wv) in meta.get("waveforms", {}).items()
+              if key.startswith("pwl") and len(wt) > 1]
+    return min(cands, default=None)
+
+
+def bdf2_step(analysis: dict, meta: dict) -> float:
+    """The fixed step a BDF2 transient of this analysis takes."""
+    if analysis.get("dtmax"):
+        return float(analysis["dtmax"])
+    t_stop = float(analysis.get("t_stop", 4e-9))
+    points = max(16, min(int(analysis.get("points", 800)), MAX_FLOW_POINTS))
+    return min(_waveform_step(meta) or 1e9, t_stop / max(points * 4, 2000))
+
+
 def _run_transient(circuit, meta, analysis, log) -> dict:
     import diffrax
     import jax.numpy as jnp
@@ -1113,19 +1138,7 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
     atol = float(analysis.get("atol", 1e-7))
     dtmax_user = analysis.get("dtmax")
     dtmax_user = float(dtmax_user) if dtmax_user else None
-    dtmax = dtmax_user
-    if dtmax is None:
-        # Pattern/PWL sources are exogenous waveforms: in a lightly-reactive
-        # circuit the error controller sees nothing and leaps whole symbols,
-        # and the dense output then interpolates across them. Cap the step
-        # so every UI (and PWL segment) is actually visited.
-        cands = [float(p.get("ui", 100e-12)) / 8.0
-                 for p in meta.get("patterns", {}).values()]
-        cands += [2.0 * float(np.median(np.diff(wt)))
-                  for key, (wt, _wv) in meta.get("waveforms", {}).items()
-                  if key.startswith("pwl") and len(wt) > 1]
-        if cands:
-            dtmax = min(cands)
+    dtmax = dtmax_user or _waveform_step(meta)
 
     # transient noise: N seeds re-run the same compiled circuit, selecting
     # each component's noise-bank row through its seed_idx runtime param

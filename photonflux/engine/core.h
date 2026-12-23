@@ -40,16 +40,19 @@ typedef struct pf_circuit pf_circuit;
    group; every device's unknowns (-1: ground); rows then columns of the linear
    entries; (equation, points) of each table; the nw tables each device reads.
    reals: every device's parameters; G then C of the linear entries; the offset
-   of each equation; per table k0, k1, times, values.
-   A table is a waveform w(t), interpolated; one with no points takes w from
-   pf_feed. It drives its equation, unless that is -1, with -(k0 + k1 w(t)). */
+   of each equation; per table k0, k1, period, times, values.
+   A table is a waveform w(t), interpolated, repeating if it has a period; one
+   with no points takes w from pf_feed. It drives its equation, unless that is
+   -1, with -(k0 + k1 w(t)). */
 pf_circuit *pf_new(const int32_t *ints, const double *reals);
 void pf_free(pf_circuit *c);
 void pf_params(pf_circuit *c, const double *reals);
 int pf_dc(pf_circuit *c, double *y, double t, int most, double tol);
 int pf_start(pf_circuit *c, const double *y0, double h);
 void pf_feed(pf_circuit *c, const double *w);
+int pf_rescue(pf_circuit *c, const double *before);
 int pf_run(pf_circuit *c, int count, const int32_t *save, int nsave, double *out);
+void pf_last(const pf_circuit *c, const int32_t *save, int nsave, double *out);
 void pf_state(const pf_circuit *c, double *y, int64_t *counts);
 void pf_back(pf_circuit *c, double h);
 int pf_backward(pf_circuit *c, int64_t last, int count, const double *y,

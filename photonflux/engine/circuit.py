@@ -52,6 +52,7 @@ class Source:
     v: np.ndarray | None
     k0: float = 0.0
     k1: float = 1.0
+    period: float = 0.0      # repeats after this time (0: holds its last value)
 
 
 @dataclass
@@ -80,6 +81,10 @@ class Circuit:
     ``ports`` maps a name to its (real, imaginary) unknowns: -1 where that part
     is always zero, and None for the imaginary part in a real circuit.
     """
+
+    # of a circuit from circulax: which of its unknowns these are, of how many
+    kept: np.ndarray | None = None
+    total: int = 0
 
     def __init__(self, n: int, groups: list[Group], linear: tuple, offsets: np.ndarray,
                  sources: list[Source], ports: dict[str, tuple[int, int | None]],
@@ -117,7 +122,8 @@ class Circuit:
         _, _, g, c = self.linear
         out = [self.params if params is None else params, g, c, self.offsets]
         for s in self.sources:
-            out += [np.array([s.k0, s.k1])] + ([] if s.t is None else [s.t, s.v])
+            out += [np.array([s.k0, s.k1, s.period])]
+            out += [] if s.t is None else [s.t, s.v]
         return np.ascontiguousarray(np.concatenate([*out, np.zeros(1)]), dtype=float)
 
     # -- parameters ----------------------------------------------------------
@@ -129,6 +135,32 @@ class Circuit:
         if p.size != 1:
             raise ValueError(f"{path} is an array")
         return at
+
+    def source(self, name: str) -> int:
+        """Position in :attr:`sources` of the source ``name``."""
+        if name not in self._sources:
+            raise KeyError(f"no waveform source {name!r}")
+        return self._sources[name]
+
+    def place(self, path: str) -> int:
+        """Position in :meth:`reals` of a parameter, or of a source's offset
+        or gain (``"PAT1.offset"``)."""
+        name, _, leaf = path.rpartition(".")
+        if name in self._sources and leaf in ("offset", "gain"):
+            at = len(self.params) + 2 * len(self.linear[0]) + self.n
+            for s in self.sources[:self._sources[name]]:
+                at += 3 + (0 if s.t is None else 2 * len(s.t))
+            return at + (leaf == "gain")
+        return self.where(path)
+
+    def with_sources(self, sources: list[Source]) -> "Circuit":
+        """The same circuit with its waveform sources (in the same order)
+        exchanged."""
+        out = Circuit(self.n, self.groups, self.linear, self.offsets, sources,
+                      self.ports, self.lib)
+        out.params[:] = self.params
+        out.refresh()
+        return out
 
     def update(self, values: dict[str, float]) -> None:
         """Change parameters in place (``"R1.R"``; a source's ``offset`` and

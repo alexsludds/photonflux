@@ -932,6 +932,11 @@ def compiler() -> tuple[str, ...] | None:
                 return (path,)
         except (OSError, subprocess.TimeoutExpired):
             pass
+    return zig()
+
+
+def zig() -> tuple[str, ...] | None:
+    """The ``ziglang`` package's C compiler, which targets any platform."""
     if importlib.util.find_spec("ziglang"):
         return (sys.executable, "-m", "ziglang", "cc")
     return None

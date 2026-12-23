@@ -45,7 +45,7 @@ typedef struct {
 
 typedef struct {          /* w(t), piecewise linear */
   int row, n, at;         /* row -1: only devices read it */
-  double k0, k1, now;
+  double k0, k1, period, now;
   const double *t, *v;
 } table;
 
@@ -78,7 +78,7 @@ struct pf_circuit {
   int32_t *ustore, *wstore;
   matrix dc, tr;
   /* transient */
-  double t, h, *y, *y1, *qc, *qc1, *qd, *qd1, *r, *w, *w2, rate;
+  double t, t0, h, *y, *y1, *qc, *qc1, *qd, *qd1, *r, *w, *w2, rate;
   int64_t step;
   int64_t iterations, factored, chosen;
   /* adjoint */
@@ -218,7 +218,7 @@ pf_circuit *pf_new(const int32_t *ints, const double *reals) {
   const double *from = reals + c->np + 2 * nl + n;
   for (int e = 0; e < c->ntab; e++) {
     table *a = &c->tab[e];
-    from += 2;
+    from += 3;
     memcpy(own, from, 2 * a->n * sizeof(double));
     a->t = own;
     a->v = own + a->n;
@@ -276,7 +276,8 @@ void pf_params(pf_circuit *c, const double *R) {
   for (int e = 0; e < c->ntab; e++) {
     c->tab[e].k0 = R[0];
     c->tab[e].k1 = R[1];
-    R += 2 + 2 * c->tab[e].n;
+    c->tab[e].period = R[2];
+    R += 3 + 2 * c->tab[e].n;
   }
   c->dc.alpha = c->tr.alpha = -1.0;       /* factors are out of date */
 }
@@ -310,6 +311,7 @@ void pf_free(pf_circuit *c) {
 static double look_up(table *a, double t) {
   const int n = a->n;
   int i = a->at;
+  if (a->period > 0.0) t -= a->period * floor(t / a->period);
   if (n == 1 || t <= a->t[0]) return a->v[0];
   if (t >= a->t[n - 1]) return a->v[n - 1];
   if (!(a->t[i] <= t && t < a->t[i + 1])) {
@@ -583,6 +585,7 @@ int pf_start(pf_circuit *c, const double *y0, double h) {
   devices(c, c->y, 1);
   memcpy(c->qd, c->q, c->nn * sizeof(double));
   memcpy(c->qd1, c->q, c->nn * sizeof(double));
+  c->t0 = 0.0;
   c->h = h;
   c->step = 0;
   c->rate = 0.1;
@@ -596,7 +599,7 @@ void pf_feed(pf_circuit *c, const double *w) { c->feed = w; }
 /* One step. Returns 0 if its iteration does not converge. */
 static int advance(pf_circuit *c, int64_t ahead) {
   const int n = c->n, first = c->step == 0;
-  const double h = c->h, t = (c->step + 1) * h;
+  const double h = c->h, t = c->t0 + (c->step + 1) * h;
   const double a0 = (first ? 1.0 : 1.5) / h, a1 = (first ? -1.0 : -2.0) / h,
                a2 = first ? 0.0 : 0.5 / h;
   matrix *M = &c->tr;
@@ -716,6 +719,50 @@ int pf_run(pf_circuit *c, int count, const int32_t *save, int nsave, double *out
     else for (int e = 0; e < nsave; e++) *out++ = c->y[save[e]];
   }
   return i;
+}
+
+/* Take the step that did not converge in ever smaller ones, each a backward
+   Euler step from the last solution, then go on as before. The fed waveforms
+   go from ``before`` to their current value. Returns 0 if that fails too. */
+int pf_rescue(pf_circuit *c, const double *before) {
+  const int n = c->n;
+  const double h = c->h, t0 = c->t0 + c->step * h;
+  const double *now = c->feed;
+  int fed = 0, ok = 0;
+  for (int e = 0; e < c->ntab; e++) fed += c->tab[e].n == 0;
+  double *start = NEW(n, double), *w = NEW(fed, double);
+  memcpy(start, c->y, n * sizeof(double));
+  c->feed = now ? w : NULL;
+  for (int parts = 4; parts <= 256 && !ok; parts *= 4) {
+    memcpy(c->y, start, n * sizeof(double));
+    ok = 1;
+    for (int i = 0; i < parts && ok; i++) {
+      double *from = NEW(n, double);
+      memcpy(from, c->y, n * sizeof(double));
+      for (int e = 0; now && e < fed; e++) w[e] = before[e] + (now[e] - before[e]) * i / parts;
+      const double at = t0 + i * h / parts;
+      ok = pf_start(c, from, h / parts);
+      c->t0 = at;
+      for (int e = 0; now && e < fed; e++) w[e] = before[e] + (now[e] - before[e]) * (i + 1) / parts;
+      ok = ok && advance(c, 0);
+      free(from);
+    }
+  }
+  if (ok) {
+    memcpy(start, c->y, n * sizeof(double));
+    c->feed = now;
+    ok = pf_start(c, start, h);
+    c->t0 = t0 + h;
+  }
+  c->feed = now;
+  free(start);
+  free(w);
+  return ok;
+}
+
+/* The unknowns ``save`` after the last step. */
+void pf_last(const pf_circuit *c, const int32_t *save, int nsave, double *out) {
+  for (int e = 0; e < nsave; e++) out[e] = c->y[save[e]];
 }
 
 void pf_state(const pf_circuit *c, double *y, int64_t *counts) {

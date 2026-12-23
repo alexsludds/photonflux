@@ -323,14 +323,14 @@ const TW_CHAPTERS = [
         $$\lvert H\rvert=\frac1L\int_0^Le^{-\alpha z}dz=\frac{1-e^{-\alpha L}}{\alpha L}$$
         <p>Set that to $1/\sqrt2$ and solve for $\alpha L$, in nepers. Notice that $\alpha$ and $L$ only appear together. With $\alpha\propto f^2$ the bandwidth then goes as</p>
         $$f_{3\text{dB}}\propto\frac{1}{C_j'\sqrt{r_s\,L}}$$
-        <p>until the electrode is so short that the junction's own RC takes over. That has no length in it:</p>
-        $$\left|\frac{V_j}{V}\right|=\frac1{\sqrt{1+(\omega r_sC_j')^2}}=${twJunction(o, r.bw).toFixed(1)}\ \text{dB at}\ ${r.bw.toFixed(0)}\ \text{GHz}$$`;
+        <p>until the electrode is so short that the junction's own RC takes over. That has no length in it. At ${r.bw.toFixed(0)} GHz:</p>
+        $$\left|\frac{V_j}{V}\right|=\frac1{\sqrt{1+(\omega r_sC_j')^2}}=${twJunction(o, r.bw).toFixed(1)}\ \text{dB}$$`;
     },
     ask: "Get past 50 GHz. How much of the drive has the electrode lost by its far end, at the −3 dB frequency?",
     answers: [
       ["3 dB", ({ now: r }) => `Too little. The light averages over the whole length, and most of it sees more voltage than the end does. Read the loss plot at ${twGhz(r.bw)}.`],
       ["6.4 dB", ({ now: r }) => `Yes, where loss alone sets the bandwidth: αL = 0.738 neper solves the equation. That is how a modulator's bandwidth is read from an electrical measurement. ${r.bw < 110
-        ? `This one has lost ${r.lossAt(r.bw * 1e9).toFixed(1)} dB there, because the junction's own RC already took ${labSign(-twJunction(r.o, r.bw), 1)} dB of the 3. A longer one comes closer to 6.4.` : "This one is faster than the plot is wide."}`, true],
+        ? `This one has lost ${r.lossAt(r.bw * 1e9).toFixed(1)} dB there, mostly because the junction's own RC already took ${labSign(-twJunction(r.o, r.bw), 1)} dB of the 3. A longer one comes closer to 6.4.` : "This one is faster than the plot is wide."}`, true],
       ["It depends on the length", () => "The frequency does. The loss there hardly moves from 1.5 mm up. Only on a short electrode does the junction's own RC get there first."],
     ],
     goal: s => [s.answered && s.now.bw >= 50, s.answered && s.now.bw < 50 ? `6.4 dB, yes. Now reach 50 GHz. It is at ${twGhz(s.now.bw)}.` : ""],

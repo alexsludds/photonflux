@@ -24,6 +24,16 @@ test("the drawn pulse matches a pulse sent through the simulated fiber", () => {
   }
 });
 
+test("the derivations' closed forms agree with the lab", () => {
+  for (const alpha of [0, -1, .5]) near(get("dsNull")(2 - 4 / Math.PI * Math.atan(alpha), alpha), .5, 1e-9, "null at half the symbol rate");
+  // BER = 3/4 Q(sqrt(SNR / 5)) for PAM4. It takes the little interference left for Gaussian noise, so allow a tenth of a decade.
+  for (const snr of [10, 14]) { const r = run({ ...start, taps: 9, snr }); near(Math.log10(.75 * get("eqTail")(Math.sqrt(10 ** (r.snr / 10) / 5)) / r.ber), 0, .1, `PAM4 at ${snr} dB`); }
+  for (const qam of [4, 16, 64]) {
+    const r = run({ ...start, taps: 31, field: true, complex: true, qam, rate: start.baud, snr: 14 }), tail = get("eqTail")(Math.sqrt(3 * 10 ** (r.snr / 10) / (qam - 1)));
+    near(Math.log10(4 * (1 - 1 / Math.sqrt(qam)) / Math.log2(qam) * tail / r.ber), 0, .05, `${qam} points`);
+  }
+});
+
 test("dispersion of the other sign acts like chirp of the other sign", () => {
   const at = (spread, alpha) => get("dsReceive")({ ...run(start).rx, spread, alpha }).ber;
   for (const [s, a] of [[1.2, -.5], [1.2, .5], [.8, 1]]) near(Math.log10(at(-s, -a) / at(s, a)), 0, 1e-6, `${s} ${a}`);

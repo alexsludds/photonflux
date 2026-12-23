@@ -330,6 +330,36 @@ const DS_CHAPTERS = [
       <p>and its edges drift apart by $D L\,\Delta\lambda$. In symbols, that is the spread</p>
       $$S=\frac{D L\lambda^2}{c}R_s^2=${dsTexNum(r.spread, 2)}$$
       <p>The whole lab turns on this number.</p>`,
+    derive: String.raw`<h4>The curve D(λ)</h4>
+      <p>Fit the delay per length with a standard form, and differentiate:</p>
+      $$\begin{aligned}\tau(\lambda)&=A+B\lambda^2+C\lambda^{-2}\\D=\tfrac{d\tau}{d\lambda}&=2B\lambda-2C\lambda^{-3}\end{aligned}$$
+      <p>$D=0$ at $\lambda_0$ gives $C=B\lambda_0^4$. The slope there is $S_0=2B+6B=8B$. Put both in:</p>
+      $$D=\tfrac{S_0}{4}\Big(\lambda-\tfrac{\lambda_0^4}{\lambda^3}\Big)$$
+      <h4>The fiber as a filter</h4>
+      <p>Light at $\omega$ from the carrier collects the phase $-\beta(\omega)L$, with</p>
+      $$\beta=\beta_0+\beta_1\omega+\tfrac12\beta_2\omega^2$$
+      <p>$\beta_0$ is a constant phase and $\beta_1$ a plain delay. Drop both:</p>
+      $$H=e^{-j\beta_2L\omega^2/2}$$
+      <p>The delay per length is $d\beta/d\omega$, and $\omega=2\pi c/\lambda$, so</p>
+      $$D=\beta_2\frac{d\omega}{d\lambda}=-\frac{2\pi c}{\lambda^2}\beta_2$$
+      <p>Solve for $\beta_2$, and count frequency in symbol rates, $\omega=2\pi fR_s$:</p>
+      $$\begin{aligned}-\tfrac12\beta_2L\omega^2&=\frac{D\lambda^2L}{4\pi c}\,4\pi^2f^2R_s^2\\&=\pi S f^2\end{aligned}$$
+      $$H(f)=e^{j\pi Sf^2},\quad S=\frac{DL\lambda^2}{c}R_s^2$$
+      <h4>Why S is the spread</h4>
+      <p>A phase $\varphi(f)$ delays by $-\varphi'/2\pi$, in symbols:</p>
+      $$\tau(f)=-\frac{1}{2\pi}\frac{d(\pi Sf^2)}{df}=-Sf$$
+      <p>Frequencies one symbol rate apart arrive $|S|$ symbols apart.</p>
+      <h4>The pulse in the plot</h4>
+      <p>Send $E=e^{-at^2}$. Its power has half its peak at $t=\pm w/2$ if</p>
+      $$a=\frac{2\ln2}{w^2},\quad w=0.6$$
+      <p>Its spectrum, times the fiber, is still a Gaussian:</p>
+      $$e^{-\pi^2f^2/a}\,e^{j\pi Sf^2}=e^{-\pi^2f^2/a'}$$
+      $$\frac1{a'}=\frac1a-\frac{jS}{\pi}$$
+      <p>Transform back:</p>
+      $$E=\sqrt{\tfrac{a'}{a}}\,e^{-a't^2},\quad\frac{a'}{a}=\frac{1}{1-jaS/\pi}$$
+      <p>With $G=1+(aS/\pi)^2$, $|a'/a|=1/\sqrt G$ and $\text{Re}\,a'=a/G$:</p>
+      $$|E|^2=\frac{1}{\sqrt G}\,e^{-2at^2/G}$$
+      <p>The pulse gets $\sqrt G$ times wider and lower. Its energy stays.</p>`,
     ask: "Find a wavelength that carries 53 GBd over 10 km or more without smearing its symbols.",
     goal({ now: r, tried }) {
       const ok = r.o.km >= 10 && Math.abs(r.spread) < .15;
@@ -350,6 +380,21 @@ const DS_CHAPTERS = [
       $$S=${dsTexNum(r.spread, 2)}\ \text{symbols}$$
       <p>At the decisions, interference is ${(100 * Math.sqrt(r.isi)).toFixed(0)}% of the signal and noise is ${(100 * Math.sqrt(r.noise)).toFixed(0)}%.</p>
       <p>More light lowers the noise but not the interference, which grows with it. From 4 km on, interference alone breaks this link.</p>`,
+    derive: String.raw`<h4>No power is lost</h4>
+      <p>Power is the same in time and in frequency, and $|H|=1$:</p>
+      $$\int|E_\text{out}|^2dt=\int|H\hat E|^2df=\int|E|^2dt$$
+      <h4>From samples to errors</h4>
+      <p>A sample is the sent level $P_k$, interference $e_k$ and noise $n_k$:</p>
+      $$y_k=g\,P_k+e_k+n_k$$
+      $$\text{SNR}=\frac{g^2\,\overline{(P_k-\bar P)^2}}{\overline{e_k^2}+\sigma^2}$$
+      <p>Gaussian noise crosses a threshold at distance $d$ with probability</p>
+      $$Q\Big(\frac d\sigma\Big)=\int_{d/\sigma}^\infty\frac{e^{-x^2/2}}{\sqrt{2\pi}}\,dx$$
+      <p>The lab adds this up for every simulated symbol and each threshold $c$ next to its level. With Gray coding, one wrong step is one wrong bit of two:</p>
+      $$\text{BER}=\frac{1}{2N}\sum_k\sum_{c}Q\Big(\frac{|y_k-c|}{\sigma}\Big)$$
+      <h4>The SNR that this needs</h4>
+      <p>Take four levels at $\pm d$ and $\pm3d$. Their power is $5d^2$, and a symbol has $\tfrac32$ thresholds beside it on average:</p>
+      $$\text{BER}\approx\tfrac34\,Q\Big(\sqrt{\text{SNR}/5}\Big)$$
+      <p>For $2.4\times10^{-4}$ that is 17.7 dB. The simulated links need about 17.5 dB, because their interference is bounded and Gaussian noise is not.</p>`,
     ask: "Find the longest fiber that keeps the error rate below 2.4×10⁻⁴, the limit of the usual error correction.",
     goal: ({ now: r, tried }) => [r.o.km === 2.5, r.o.km === 2.5 ? `${labErr(r.ber)} at 2.5 km. One step further it is ${labErr(dsAtKm(r, 3).ber)}, and at 4 km ${labErr(dsAtKm(r, 4).ber)}. Dispersion does not fade a link out. It is a wall.` : tried.size > 1 ? dsPass(r) ? "That works. It can go further." : `${labErr(r.ber)} is too many.` : ""],
     figs: [dsFigSent, dsFigGot, dsFigReach([["a", "simulated"]], () => [["a"]])],
@@ -362,6 +407,19 @@ const DS_CHAPTERS = [
       <p>Links with equal $S$ suffer equally. This one, PAM4 without help, tolerates about $S=1$, so</p>
       $$L_\text{max}\approx\frac{c}{D\lambda^2R_s^2}=${(1 / dsSpread({ ...r.o, km: 1 })).toFixed(1)}\ \text{km}$$
       <p>With each doubling, a 10 km link becomes a 2.5 km link and then a 600 m link.</p>`,
+    derive: String.raw`<h4>One factor from the band</h4>
+      <p>From $f=c/\lambda$, a band of $R_s$ covers</p>
+      $$\Delta\lambda=\frac{\lambda^2}{c}R_s$$
+      <p>Its edges drift apart by</p>
+      $$\Delta t=DL\,\Delta\lambda=\frac{DL\lambda^2}{c}R_s$$
+      <h4>One from the symbol</h4>
+      <p>A symbol lasts $T=1/R_s$. Counted in symbols:</p>
+      $$S=\frac{\Delta t}{T}=\frac{DL\lambda^2}{c}R_s^2$$
+      <h4>Why only S counts</h4>
+      <p>Measure time in symbols and frequency in symbol rates. The data then look the same at any rate, and the fiber is</p>
+      $$H(f)=e^{j\pi Sf^2}$$
+      <p>The receiver's bandwidth here grows with the symbol rate, and its signal-to-noise ratio is fixed. So $S$ is all that is left, and one $S_\text{max}$ gives</p>
+      $$L_\text{max}=\frac{c\,S_\text{max}}{D\lambda^2R_s^2}\;\propto\;\frac1{R_s^2}$$`,
     ask: "How far does 106 GBd reach? Find its longest fiber.",
     goal({ now: r, tried }) {
       const ok = r.o.baud === 106.25e9 && r.o.km === .6;
@@ -382,6 +440,22 @@ const DS_CHAPTERS = [
       <p>At $\theta=90^\circ$ all of the intensity modulation has become phase modulation, which a photodiode cannot see. The first null is at</p>
       $$f_0=\sqrt{\frac{c}{2D L\lambda^2}}=${r.o.km ? (dsNullHz(r) / 1e9).toFixed(1) + "\\ \\text{GHz}" : "\\infty"}$$
       <p>Past it the response is negative: those frequencies arrive upside down.</p>`,
+    derive: String.raw`<h4>Two sidebands</h4>
+      <p>Modulate the power weakly, by $m$ at frequency $f$:</p>
+      $$P=P_0\,(1+m\cos2\pi ft)$$
+      <p>The field is its square root, a carrier and two sidebands:</p>
+      $$\begin{aligned}E&\approx\sqrt{P_0}\,\big(1+\tfrac m2\cos2\pi ft\big)\\&=\sqrt{P_0}\,\big(1+\tfrac m4e^{j2\pi ft}+\tfrac m4e^{-j2\pi ft}\big)\end{aligned}$$
+      <h4>Through the fiber</h4>
+      <p>$H=e^{j\pi Sf^2}$ is the same at $+f$ and $-f$. Both turn by $\theta=\pi Sf^2$, and the carrier does not:</p>
+      $$E\to\sqrt{P_0}\,\big(1+\tfrac m2e^{j\theta}\cos2\pi ft\big)$$
+      <h4>In the photodiode</h4>
+      <p>Use $|1+z|^2\approx1+2\,\text{Re}\,z$ for small $z$:</p>
+      $$I\approx P_0\,\big(1+m\cos\theta\cos2\pi ft\big)$$
+      <p>The modulation is multiplied by $\cos\theta$.</p>
+      <h4>The first null</h4>
+      <p>$\cos\theta=0$ first at $\theta=\pi/2$:</p>
+      $$\pi|S|f^2=\tfrac\pi2\;\Rightarrow\;f=\frac{1}{\sqrt{2|S|}}$$
+      <p>Times $R_s$, with $S$ written out, this is $f_0$. The symbol rate cancels. The null is at half of it when $S=2$.</p>`,
     ask: "Data at this rate needs the frequencies up to 26.6 GHz, half its symbol rate. How much fiber puts the first null right there?",
     goal: ({ now: r, tried }) => [r.o.km === 5, r.o.km === 5 ? `${dsHz(dsNullHz(r))} at 5 km. The simulated link follows the formula closely. Remember this null, because every equalizer behind the photodiode will meet it.` : tried.size > 1 && r.o.km ? `The null is at ${dsHz(dsNullHz(r))}.` : ""],
     figs: [dsFigFade, dsFigGot],
@@ -396,6 +470,25 @@ const DS_CHAPTERS = [
       $$\begin{aligned}&\cos\theta-\alpha\sin\theta\\&=\sqrt{1+\alpha^2}\,\cos(\theta+\arctan\alpha)\end{aligned}$$
       <p>The first null moves from $\theta=90^\circ$ to $${(90 - Math.atan(r.o.alpha) * 180 / Math.PI).toFixed(0)}^\circ$:</p>
       $$f_0=${(dsNullHz(r) / 1e9).toFixed(1)}\ \text{GHz}$$`,
+    derive: String.raw`<h4>Where α = ±1 comes from</h4>
+      <p>A Mach-Zehnder modulator adds two arms with phases $\phi_1$ and $\phi_2$:</p>
+      $$\tfrac12\big(e^{j\phi_1}+e^{j\phi_2}\big)=\cos\tfrac{\phi_1-\phi_2}{2}\;e^{j(\phi_1+\phi_2)/2}$$
+      <p>Driven in opposite directions, the phase stays and $\alpha=0$. Drive only $\phi_1=2u$:</p>
+      $$P=\cos^2u,\quad\phi=u$$
+      <p>At half power, $u=\pi/4$ and $dP/du=-\sin2u=-1$:</p>
+      $$\alpha=2P\frac{d\phi/du}{dP/du}=2\cdot\tfrac12\cdot\frac{1}{-1}=-1$$
+      <p>On the other slope it is $+1$.</p>
+      <h4>The response with chirp</h4>
+      <p>For weak modulation, $d\phi=\tfrac\alpha2\,dP/P$ gives</p>
+      $$\phi=\tfrac\alpha2\,m\cos2\pi ft$$
+      <p>Power and phase together:</p>
+      $$E\approx\sqrt{P_0}\,\big(1+\tfrac m2(1+j\alpha)\cos2\pi ft\big)$$
+      <p>The fiber turns the sidebands by $\theta$, and the photodiode keeps the real part:</p>
+      $$\begin{aligned}\frac{I(f)}{P(f)}&=\text{Re}\big[(1+j\alpha)\,e^{j\theta}\big]\\&=\cos\theta-\alpha\sin\theta\end{aligned}$$
+      <h4>The null moves</h4>
+      <p>Write $1+j\alpha=\sqrt{1+\alpha^2}\,e^{j\arctan\alpha}$:</p>
+      $$\sqrt{1+\alpha^2}\,\cos(\theta+\arctan\alpha)$$
+      <p>This is zero at $\theta=90^\circ-\arctan\alpha$. A negative $\alpha$ moves the null to a higher frequency.</p>`,
     ask: "This link is 4 km long and fails. Leave the receiver alone and repair it with chirp.",
     goal: ({ now: r, tried }) => [dsPass(r), dsPass(r) ? `${labErr(r.ber)}, down from ${labErr(dsRxAt(r, { alpha: 0 }).ber)}. On the way, the fiber turns some of the phase modulation into power, and that fills in what it took.`
       : tried.size > 1 ? r.o.alpha > 0 ? "Worse. This sign stretches the pulses even faster." : r.o.alpha < -.75 ? `${labErr(r.ber)}. That is too much chirp for this distance.` : `${labErr(r.ber)}.` : ""],
@@ -412,6 +505,19 @@ const DS_CHAPTERS = [
       $$\begin{aligned}\alpha\,D&\lt0\quad\text{can help}\\\alpha\,D&\gt0\quad\text{hurts}\end{aligned}$$
       <p>Here $\alpha D=${dsTexNum(r.o.alpha * dsD(r.o.nm), 1)}$.</p>
       <p>Directly modulated lasers have $\alpha$ of about $+2$ to $+5$. That is why they struggle at 1550 nm.</p>`,
+    derive: String.raw`<h4>Why only the product counts</h4>
+      <p>Take the complex conjugate of the light everywhere. The power is the same, but each phase changes sign:</p>
+      $$|E^*|^2=|E|^2,\quad\alpha\to-\alpha$$
+      <p>The spectrum of $E^*$ is $\hat E^*(-f)$. After the fiber:</p>
+      $$\big[H(-f)\,\hat E(-f)\big]^*=e^{-j\pi Sf^2}\,\hat E^*(-f)$$
+      <p>That is the light with $-\alpha$ after a fiber with $-S$. Both give the same current:</p>
+      $$I(S,\alpha)=I(-S,-\alpha)$$
+      <p>This holds for any modulation, not only for a weak one. So 1271 nm with $\alpha$ acts like a longer wavelength with $-\alpha$.</p>
+      <h4>The null below 1310 nm</h4>
+      <p>With $\theta=-|\theta|$:</p>
+      $$\cos|\theta|+\alpha\sin|\theta|=0$$
+      $$|\theta|=90^\circ+\arctan\alpha$$
+      <p>Now a positive $\alpha$ moves the null up.</p>`,
     ask: "Find the chirp that this wavelength needs.",
     goal: ({ now: r, tried }) => [dsPass(r), dsPass(r) ? `${labErr(r.ber)}. With α = −0.5 it was ${labErr(dsRxAt(r, { alpha: -.5 }).ber)}, worse than the ${labErr(dsRxAt(r, { alpha: 0 }).ber)} without chirp. A link with lanes on both sides of 1310 nm wants a different chirp in each.` : tried.size > 1 ? `${labErr(r.ber)}.` + (r.o.alpha < 0 ? " Still the wrong direction." : "") : ""],
     figs: [dsFigPlain, dsFigChirped, dsFigFadeChirp, dsFigChirp],
@@ -425,6 +531,17 @@ const DS_CHAPTERS = [
       $$\sqrt{1+\alpha^2}=${Math.hypot(1, r.o.alpha).toFixed(2)}$$
       <p>After a short fiber that peak lies in the signal's band and distorts it.</p>
       <p>The error rate of this transmitter is ${dsTexErr(dsAtKm(r, 2).ber)} at 2 km and ${dsTexErr(dsAtKm(r, 5).ber)} at 5 km.</p>`,
+    derive: String.raw`<h4>The length for a given null</h4>
+      <p>Put the null at half the symbol rate, $f=\tfrac12$:</p>
+      $$\theta=\pi S\big(\tfrac12\big)^2=\tfrac\pi2-\arctan\alpha$$
+      $$S=2-\frac4\pi\arctan\alpha$$
+      <p>This gives $S=2$ for $\alpha=0$ and $S=3$ for $\alpha=-1$. No chirp gets beyond $S=4$.</p>
+      <h4>The peak before it</h4>
+      <p>The response is largest where its slope is zero:</p>
+      $$\frac{d}{d\theta}(\cos\theta-\alpha\sin\theta)=0\;\Rightarrow\;\tan\theta=-\alpha$$
+      <p>There it is $\sqrt{1+\alpha^2}$. For $\alpha\lt0$ this lies at</p>
+      $$f=\sqrt{\frac{\arctan|\alpha|}{\pi S}}$$
+      <p>A shorter fiber moves the peak up in frequency. The whole band is flat only without fiber, where $\theta=0$.</p>`,
     ask: "Find the longest fiber that any chirp can carry below the error limit.",
     goal({ now: r, tried }) {
       const ok = dsPass(r) && r.o.km >= 5;
@@ -443,6 +560,21 @@ const DS_CHAPTERS = [
       $$W(f)\approx\frac1{\cos\theta(f)}$$
       <p>Above that $W$ repeats, because one sample per UI cannot tell $f$ from $R_s-f$.</p>
       <p>${r.o.km ? `The first null is at ${dsHz(dsNullHz(r))}.` : "Without fiber there is no null."} Beside a null, $W$ amplifies noise. In the null itself there is nothing to amplify.</p>`,
+    derive: String.raw`<h4>The best weights</h4>
+      <p>Collect the current at the $M$ taps in a vector $\mathbf x_k$, with the averages removed. Noise of covariance $\mathbf N$ comes on top. The mean squared error is</p>
+      $$J=\overline{(\mathbf w^T\mathbf x_k-P_k)^2}+\mathbf w^T\mathbf N\mathbf w$$
+      <p>Set its derivative to zero:</p>
+      $$\tfrac12\frac{\partial J}{\partial\mathbf w}=\overline{\mathbf x_k(\mathbf x_k^T\mathbf w-P_k)}+\mathbf N\mathbf w=0$$
+      $$\big(\overline{\mathbf x_k\mathbf x_k^T}+\mathbf N\big)\,\mathbf w=\overline{\mathbf x_kP_k}$$
+      <p>The lab solves these $M$ equations.</p>
+      <h4>The same per frequency</h4>
+      <p>Samples one UI apart add up all frequencies that differ by $R_s$. In symbol rates, with $G$ for the pulse and the receiver:</p>
+      $$C(f)=\sum_n G(f-n)\cos\theta(f-n)$$
+      <p>With many taps, each frequency has its own error:</p>
+      $$|WC-1|^2\,\sigma_P^2+|W|^2\,\sigma_n^2$$
+      <p>It is smallest for</p>
+      $$W=\frac{C^*}{|C|^2+\sigma_n^2/\sigma_P^2}$$
+      <p>With little noise and little overlap, $W\approx1/C\approx1/\cos\theta$ where $G\approx1$. In a null, $C=0$ and so $W=0$: amplifying would only add noise.</p>`,
     ask: "Extend the reach to 3.5 km with the FFE. Then go to 5 km and try to repair that with 31 taps or more.",
     goal({ now: r, tried }) {
       const near = [...tried].some(t => t.o.km === 3.5 && dsPass(t)), five = [...tried].some(t => t.o.km === 5 && t.o.taps >= 31);
@@ -462,6 +594,21 @@ const DS_CHAPTERS = [
       <p>The first part has ${Math.floor(Math.abs(r.spread) / 4 + .5)} nulls below half the symbol rate. The second part multiplies symbols with each other, and no sum of delayed currents takes a product apart.</p>
       <p>Left at the decisions, relative to the signal:</p>
       $$\begin{aligned}\text{noise}&:\;${(100 * Math.sqrt(r.noise)).toFixed(0)}\%\\\text{interference}&:\;${(100 * Math.sqrt(r.isi)).toFixed(0)}\%\end{aligned}$$`,
+    derive: String.raw`<h4>The current's spectrum</h4>
+      <p>$I=EE^*$ pairs all frequencies of the field that differ by $f$. Without fiber:</p>
+      $$\hat I(f)=\int\hat E(\nu+f)\,\hat E^*(\nu)\,d\nu$$
+      <p>The fiber multiplies each pair by</p>
+      $$H(\nu+f)H^*(\nu)=e^{j\pi S[(\nu+f)^2-\nu^2]}$$
+      <p>The square expands to $f^2+2f\nu$:</p>
+      $$\begin{aligned}\hat I(f)=\;&e^{j\pi Sf^2}\int\hat E(\nu+f)\\&\cdot\hat E^*(\nu)\,e^{j2\pi Sf\nu}\,d\nu\end{aligned}$$
+      <h4>Why no filter undoes this</h4>
+      <p>The last factor depends on $\nu$. It stays inside the integral and weights each pair differently. An FFE only multiplies the finished sum:</p>
+      $$W(f)\,\hat I(f)$$
+      <p>No $W(f)$ reaches inside. That is why the error stays without noise.</p>
+      <h4>The part that acts like a filter</h4>
+      <p>The laser's line sits at $\nu=0$. The pairs that contain it, $\nu=0$ and $\nu=-f$, have the factors</p>
+      $$e^{j\pi Sf^2}\quad\text{and}\quad e^{-j\pi Sf^2}$$
+      <p>For $\alpha=0$ they weigh the same and add up to $2\cos\pi Sf^2$, the fade with its nulls. All other pairs are the products.</p>`,
     ask: "Use all 129 taps and switch the noise off. Why does the link still fail?",
     answers: [
       ["The FFE needs more taps", ({ now: r }) => r.o.taps < 129 ? "Try the largest number." : `129 taps reach ${dsRxAt(r, { quiet: true }).snr.toFixed(0)} dB without noise, and the link needs 17.5 dB. The curve has flattened: twice as many would gain about 0.1 dB.`],
@@ -486,6 +633,21 @@ const DS_CHAPTERS = [
       <p>This turns $+f$ and $-f$ in the same direction. Real taps always turn them in opposite directions. It takes complex ones, which combine both currents:</p>
       $$\begin{aligned}y_I&=w_r*I-w_i*Q\\y_Q&=w_i*I+w_r*Q\end{aligned}$$
       <p>The order matters. Before: square, then filter. Now: filter, then square.</p>`,
+    derive: String.raw`<h4>The inverse</h4>
+      <p>The field passes an ordinary filter, so the FFE has to undo $H$ alone:</p>
+      $$W(f)=\frac{1}{H(f)}=e^{-j\pi Sf^2}$$
+      <p>$|W|=1$, so it does not amplify noise at any frequency.</p>
+      <h4>Why the taps are complex</h4>
+      <p>Taps $w_m$ at delays $mT/2$ have the response</p>
+      $$W(f)=\sum_mw_m\,e^{-j\pi fm}$$
+      <p>If all $w_m$ are real, then</p>
+      $$W(-f)=W^*(f)$$
+      <p>so the phases at $+f$ and $-f$ are opposite. The inverse needs them equal:</p>
+      $$W(-f)=e^{-j\pi Sf^2}=W(f)$$
+      <p>Both hold only where $W$ is real, which means no turn at all, or half a turn.</p>
+      <h4>Two currents, four filters</h4>
+      <p>Multiply out $w=w_r+jw_i$ and $r=I+jQ$:</p>
+      $$\begin{aligned}w*r=\;&(w_r*I-w_i*Q)\\&+j\,(w_i*I+w_r*Q)\end{aligned}$$`,
     ask: "Bring the link back.",
     goal({ now: r, tried }) {
       const ok = r.o.field && r.o.complex && dsPass(r);
@@ -503,6 +665,16 @@ const DS_CHAPTERS = [
       <p>With the spread written out,</p>
       $$M\approx\frac{2.2\,D\lambda^2}{c}\,L\,R_s^2$$
       <p>Twice the length needs twice the taps. Twice the symbol rate needs four times as many.</p>`,
+    derive: String.raw`<h4>The delay of each slice</h4>
+      <p>The FFE has the phase $-\pi Sf^2$. Its delay, in symbols, is</p>
+      $$\tau(f)=-\frac1{2\pi}\frac{d(-\pi Sf^2)}{df}=Sf$$
+      <p>The fiber's delay is $-Sf$, so the two cancel.</p>
+      <h4>From delay to taps</h4>
+      <p>The signal's edges are at $f=\pm B/2$. The delays between them span</p>
+      $$|S|\tfrac B2-\big(-|S|\tfrac B2\big)=|S|\,B$$
+      <p>Nearly all of the signal lies within $B\approx1.1$. Taps half a symbol apart cover this with</p>
+      $$M\approx\frac{1.1\,|S|}{1/2}=2.2\,|S|$$
+      <p>This is an estimate. The filter does not end sharply, and the outer edges of the band carry little power.</p>`,
     ask: "Carry the signal over 80 km with the fewest taps that lose less than 0.5 dB to the fiber.",
     goal({ now: r, tried }) {
       const loss = taps => dsRxAt(r, { spread: 0, taps: 31 }).snr - dsRxAt(r, { taps }).snr, v = DS_KNOBS.taps.values, less = v[v.indexOf(r.o.taps) - 1], mine = loss(r.o.taps), ok = r.o.km === 80 && mine < .5 && loss(less) >= .5;
@@ -520,6 +692,17 @@ const DS_CHAPTERS = [
       <p>The error rate for $m$ points depends on</p>
       $$\text{SNR}\cdot\frac{3}{m-1}=${dsTexNum(r.snr + labDb(3 / (r.o.qam - 1)), 1)}\ \text{dB}$$
       <p>Slow symbols need short filters, and few points tolerate noise. You cannot have both at this data rate.</p>`,
+    derive: String.raw`<h4>Error rate of m points</h4>
+      <p>Each axis has $\sqrt m$ levels at $\pm d,\pm3d,\dots$ Their mean power, for both axes, is</p>
+      $$2\cdot\frac{m-1}{3}\,d^2$$
+      <p>The noise has $\sigma^2$ per axis, or $2\sigma^2$ in all:</p>
+      $$\text{SNR}=\frac{(m-1)\,d^2}{3\,\sigma^2}\;\Rightarrow\;\frac{d}{\sigma}=\sqrt{\frac{3\,\text{SNR}}{m-1}}$$
+      <p>A level has $2(1-1/\sqrt m)$ neighbors on average. There are two axes and $\log_2m$ bits:</p>
+      $$\text{BER}\approx\frac{4\,(1-1/\sqrt m)}{\log_2m}\,Q\Big(\sqrt{\tfrac{3\,\text{SNR}}{m-1}}\Big)$$
+      <h4>Taps at a fixed data rate</h4>
+      <p>A data rate $R_b$ needs $R_s=R_b/\log_2m$, so</p>
+      $$M\approx2.2\,\frac{DL\lambda^2}{c}\Big(\frac{R_b}{\log_2m}\Big)^2$$
+      <p>From 4 to 16 points, the taps drop to a quarter. The price is in $m-1$: five times the SNR, or 7 dB.</p>`,
     ask: "Meet all three.",
     spec: ({ now: r }) => dsSpec(r),
     goal({ now: r }) {

@@ -47,6 +47,8 @@ module.exports = function boardLab(id) {
       };
       go(c.start);
       read();
+      checkMath(c.derive || "", c.name + ", derivation");
+      assert.equal(((c.derive || "").match(/\$/g) || []).length % 2, 0, c.name + ": odd number of $ in the derivation");
       assert.ok(!c.goal(s)[0], c.name + " starts finished");
       for (const v of moves[i]) {
         for (const [k, x] of Object.entries(v)) assert.ok(c.knobs.includes(k) && knobs[k].values.includes(x), `${c.name}: no ${k} = ${x}`);

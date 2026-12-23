@@ -57,7 +57,8 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back
 //   knobs: { name: { label, values, show(v) } }      values [false, true] make a switch, which needs no show
 //   chapters: [{ name, start: {knob: value}, knobs: [names], text, ask,
 //                answers: [[label, reply(state), right]], goal(state) -> [met, message],
-//                spec(state) -> [[ok, what, got]], math(state) -> HTML with TeX in $ or $$ }]
+//                spec(state) -> [[ok, what, got]], math(state) -> HTML with TeX in $ or $$,
+//                derive     where the equations come from, in the same form, below them }]
 //   stage, extra                  HTML of the plots, and of a block above the buttons
 //   run(values) -> result         measured design; the same object for the same values
 //   draw(state, q)                redraw everything after a change or a resize
@@ -65,6 +66,10 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back
 // }
 // state = { now, values, chapter, last, met, answered, base, tried, found, revealed }
 function labStage(lab) {
+  const typeset = (at, html) => {
+    at.innerHTML = html;
+    renderMathInElement(at, { throwOnError: false, delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }] });
+  };
   const { chapters, knobs } = lab, last = chapters.length - 1, isSwitch = k => k.values[0] === false;
   const box = document.createElement("dialog");
   box.id = lab.id;
@@ -75,7 +80,7 @@ function labStage(lab) {
       <button class="rl-close">Close</button></header>
     <div class="rl-body">
       <section class="rl-side">
-        <h3></h3><p class="rl-text"></p><div class="rl-math"></div><p class="rl-ask"></p><div class="rl-answers"></div>
+        <h3></h3><p class="rl-text"></p><div class="rl-math"><div class="rl-now"></div><details class="rl-derive" open><summary>Derivation</summary><div></div></details></div><p class="rl-ask"></p><div class="rl-answers"></div>
         ${Object.entries(knobs).map(([name, k]) => `<label class="rl-knob" data-knob="${name}">${isSwitch(k)
           ? `<span>${k.label}<input type="checkbox" role="switch"></span>`
           : `<span>${k.label}<output></output></span><input type="range" min="0" max="${k.values.length - 1}">`}</label>`).join("")}
@@ -117,9 +122,7 @@ function labStage(lab) {
       `<li class="${ok ? "ok" : ""}"><span>${ok ? "✓" : "✗"} ${what}</span><b>${got}</b></li>`).join("");
     q(".rl-math").hidden = !c.math;
     if (c.math) {
-      q(".rl-math").innerHTML = c.math(s);
-      renderMathInElement(q(".rl-math"), { throwOnError: false,
-        delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }] });
+      typeset(q(".rl-now"), c.math(s));
     }
     q(".rl-say").textContent = labText(message || reply?.(s) || "");
     q(".rl-say").classList.toggle("met", met);
@@ -132,6 +135,9 @@ function labStage(lab) {
     Object.assign(s, { chapter: i, last: i === last, tried: new Set(), answered: false });
     reply = null;
     q("h3").textContent = c.name;
+    q(".rl-derive").hidden = !c.derive;
+    typeset(q(".rl-derive div"), c.derive || "");
+    q(".rl-math").scrollTop = 0;
     q(".rl-text").textContent = labText(c.text);
     q(".rl-ask").textContent = c.ask;
     q(".rl-side").scrollTop = 0;

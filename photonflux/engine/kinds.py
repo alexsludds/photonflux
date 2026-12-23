@@ -1,0 +1,278 @@
+"""Device kinds for the C engine, generated from the JAX models.
+
+A :class:`Model` is one component class (at fixed static fields) as a scalar
+graph: f and q of all its equations. A :class:`Kind` is that model for given
+live unknowns, split into what the engine wants (see ``core.h``): constant
+stamps, driven offsets, and a small nonlinear remainder with its slopes, each
+an own C function, plus the derivative by the parameters.
+
+Which unknowns are live matters in a complex circuit, where every unknown is a
+(real, imaginary) pair although an electrical node has no imaginary part:
+:func:`Model.quiet` tells which equations vanish when given unknowns are zero.
+"""
+from __future__ import annotations
+
+import functools
+import hashlib
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from ..native import Unavailable, _is_complex, _number, _Writer
+from .graph import evaluate, gradient, jacobian, reads, rebuild
+
+__all__ = ["Model", "Kind", "Param", "Unavailable"]
+
+
+@dataclass(frozen=True)
+class Param:
+    """One parameter leaf: its name, and where it starts in a device's flat
+    parameter vector (a complex one: all real parts, then all imaginary)."""
+
+    name: str
+    shape: tuple[int, ...]
+    cplx: bool
+    at: int
+
+    @property
+    def size(self) -> int:
+        return int(np.prod(self.shape, dtype=int)) * (2 if self.cplx else 1)
+
+
+def _leaf_name(path: tuple) -> str:
+    return ".".join(str(getattr(k, "name", getattr(k, "key", getattr(k, "idx", k))))
+                    for k in path)
+
+
+class Model:
+    """The equations of one device of a circulax group."""
+
+    def __init__(self, group: Any, cplx: bool) -> None:
+        import jax
+        import jax.numpy as jnp
+
+        one = jax.tree.map(lambda x: x[0], group.params)
+        named, tree = jax.tree_util.tree_flatten_with_path(one)
+        nodes = group.var_indices.shape[1]
+        self.cplx, self.nodes = cplx, nodes
+        self.width = width = 2 * nodes if cplx else nodes
+
+        def device(u, t, *leaves):
+            params = jax.tree_util.tree_unflatten(tree, leaves)
+            if not cplx:
+                return group.physics_func(y=u, args=params, t=t)
+            f, q = group.physics_func(y=jax.lax.complex(u[:nodes], u[nodes:]),
+                                      args=params, t=t)
+            return (jnp.concatenate([f.real, f.imag]),
+                    jnp.concatenate([q.real, q.imag]))
+
+        closed = jax.make_jaxpr(device)(jnp.zeros(width), 0.0,
+                                        *(leaf for _, leaf in named))
+        w = _Writer()
+        s = self.s = w.s
+        self.u = [s.add(f"u[{i}]", fixed=False) for i in range(width)]
+        self.t = s.add("t", fixed=False)
+        self.params, args, at = [], [], 0
+        self.p: list[int] = []
+        for path, leaf in named:
+            leaf = jnp.asarray(leaf)
+            p = Param(_leaf_name(path), tuple(leaf.shape), _is_complex(leaf.dtype), at)
+            own = np.array([s.add(f"p[{at + i}]", fixed=True) for i in range(p.size)],
+                           np.int64)
+            self.p += own.tolist()
+            parts = own.reshape(2 if p.cplx else 1, *leaf.shape)
+            args.append((parts[0], parts[1] if p.cplx else None))
+            self.params.append(p)
+            at += p.size
+        (f, _), (q, _) = w.run(closed.jaxpr, [(np.array(self.u, np.int64), None),
+                                              (np.array(self.t, np.int64), None),
+                                              *args], closed.consts)
+        self.f, self.q = [int(a) for a in f], [int(a) for a in q]
+        self._quiet: dict[frozenset, frozenset] = {}
+        self._kinds: dict[tuple, Kind] = {}
+
+    def quiet(self, zero: frozenset) -> frozenset:
+        """The equations that are identically zero with the unknowns ``zero``."""
+        if zero not in self._quiet:
+            f = rebuild(self.s, self.f + self.q, {self.u[i]: 0.0 for i in zero})
+            is0 = [self.s.known(a) == 0.0 for a in f]
+            self._quiet[zero] = frozenset(
+                i for i in range(self.width) if is0[i] and is0[self.width + i])
+        return self._quiet[zero]
+
+    def kind(self, live: tuple[int, ...], name: str) -> "Kind":
+        if live not in self._kinds:
+            self._kinds[live] = Kind(self, live, name)
+        return self._kinds[live]
+
+
+class Kind:
+    """A model with the unknowns ``live``, as C source and its tables."""
+
+    def __init__(self, model: Model, live: tuple[int, ...], name: str) -> None:
+        self.model, self.live, self.name = model, live, name
+        self.params, self.np = model.params, len(model.p)
+        s = model.s
+        dead = {model.u[i]: 0.0 for i in range(model.width) if i not in live}
+        both = rebuild(s, [model.f[i] for i in live] + [model.q[i] for i in live], dead)
+        n = len(live)
+        self.nu, u = n, [model.u[i] for i in live]
+        f, q = both[:n], both[n:]
+        rows = jacobian(s, both, u)
+        df, dq = rows[:n], rows[n:]
+
+        # a derivative that depends on parameters only is a linear stamp
+        fixed = s.fixed
+        self.g = [(i, j) for i in range(n) for j in sorted(df[i]) if fixed[df[i][j]]]
+        self.c = [(i, j) for i in range(n) for j in sorted(dq[i]) if fixed[dq[i][j]]]
+        bent = {(i, j) for d in (df, dq) for i in range(n) for j in d[i]
+                if not fixed[d[i][j]]}
+        inputs = sorted({j for _, j in bent})
+
+        # what is left with the linear unknowns of each equation at zero
+        def remainder(target: int, row: dict[int, int]) -> int:
+            return rebuild(s, [target], {u[j]: 0.0 for j in range(n)
+                                         if j not in row or fixed[row[j]]})[0]
+
+        f0 = [remainder(f[i], df[i]) for i in range(n)]
+        q0 = [remainder(q[i], dq[i]) for i in range(n)]
+        on_u = [bool(reads(s, [a]) & set(u)) for a in f0]
+        varying_q = [not fixed[a] for a in q0]
+        self.r = [i for i in range(n) if on_u[i] or varying_q[i]]
+        self.z = inputs
+        zero = s.zero
+        curr = [f0[i] for i in self.r]
+        # (a constant charge drops out of the time derivative)
+        chrg = [q0[i] if varying_q[i] else zero for i in self.r]
+        rest = [i for i in range(n) if i not in self.r]
+        self.b = [i for i in rest if fixed[f0[i]] and s.known(f0[i]) != 0.0]
+        self.t = [i for i in rest if not fixed[f0[i]]]
+        self.s = sorted((self.r.index(i), self.z.index(j)) for i, j in bent)
+
+        def slope(d, a, b):
+            v = d[self.r[a]].get(self.z[b])
+            return zero if v is None or fixed[v] else v
+
+        # local unknowns of the nonlinear part are numbered by z
+        lf = [s.add(f"lf[{i}]", fixed=False) for i in range(n)]
+        lq = [s.add(f"lq[{i}]", fixed=False) for i in range(n)]
+        self.graph = s
+        self.out = {
+            "stamp_g": [df[i][j] for i, j in self.g],
+            "stamp_q": [dq[i][j] for i, j in self.c],
+            "stamp_b": [f0[i] for i in self.b],
+            "drive": [f0[i] for i in self.t],
+            "f": curr, "q": chrg,
+            "df": [slope(df, a, b) for a, b in self.s],
+            "dq": [slope(dq, a, b) for a, b in self.s],
+            "grad": gradient(s, both, lf + lq, model.p) if model.p else [],
+        }
+        self._u = {a: i for i, a in enumerate(u)}
+        self._keep()
+        body = self._write()
+        self.id = "k" + hashlib.sha256(body.encode()).hexdigest()[:16]
+        self.source = body.replace("@", self.id)
+
+    # -- C ----------------------------------------------------------------
+    def _keep(self) -> None:
+        """Parameter-only values that a varying one uses: computed once."""
+        s = self.graph
+        kept: set[int] = set()
+        for key in ("drive", "f", "q", "df", "dq", "grad"):
+            need = reads(s, self.out[key])
+            kept |= {a for b in need if not s.fixed[b] for a in s.nodes[b][1:]}
+            kept |= set(self.out[key])
+        self.slot = {a: i for i, a in enumerate(sorted(
+            a for a in kept if s.fixed[a] and s.known(a) is None))}
+        self.nc = len(self.slot)
+
+    def _text(self, a: int, setup: bool) -> str:
+        k = self.graph.known(a)
+        if k is not None:
+            return _number(k)
+        return f"v{a}" if setup or not self.graph.fixed[a] else f"c[{self.slot[a]}]"
+
+    def _lines(self, targets: list[int], setup: bool, numbering: str) -> list[str]:
+        s, out = self.graph, []
+        for a in sorted(reads(s, targets)):
+            if s.known(a) is not None or s.fixed[a] != setup:
+                continue
+            head, *x = s.nodes[a]
+            if a in self._u:
+                i = self._u[a]
+                head = f"u[{self.z.index(i) if numbering == 'z' else i}]"
+            out.append(f"  const double v{a} = "
+                       + head.format(*(self._text(b, setup) for b in x)) + ";")
+        return out
+
+    def _function(self, name: str, args: str, parts: dict[str, list[int]],
+                  setup: bool = False, numbering: str = "u", add: bool = False) -> str:
+        targets = [a for v in parts.values() for a in v]
+        lines = self._lines(targets, setup, numbering)
+        for to, nodes in parts.items():
+            for i, a in enumerate(nodes):
+                if add and self.graph.known(a) == 0.0:
+                    continue
+                lines.append(f"  {to}[{i}] {'+' if add else ''}= {self._text(a, setup)};")
+        return f"static void @_{name}({args}) {{\n" + "\n".join(lines) + "\n}\n"
+
+    def _write(self) -> str:
+        o = self.out
+        at = "const double *restrict u, const double *restrict c, double t"
+        kept = sorted(self.slot, key=self.slot.get)
+        code = [self._function("setup", "const double *restrict p, double *restrict c",
+                               {"c": kept}, setup=True),
+                self._function("stamp", "const double *restrict p, double *restrict g, "
+                               "double *restrict q, double *restrict b",
+                               {"g": o["stamp_g"], "q": o["stamp_q"], "b": o["stamp_b"]},
+                               setup=True)]
+        have = {"drive": bool(self.t), "eval": bool(self.r), "slope": bool(self.r),
+                "grad": bool(self.np)}
+        if have["drive"]:
+            code.append(self._function("drive", "const double *restrict c, double t, "
+                                       "double *restrict b", {"b": o["drive"]}))
+        if have["eval"]:
+            code.append(self._function(
+                "eval", at + ", double *restrict f, double *restrict q",
+                {"f": o["f"], "q": o["q"]}, numbering="z"))
+            code.append(self._function(
+                "slope", at + ", double *restrict f, double *restrict q, "
+                "double *restrict df, double *restrict dq",
+                {"f": o["f"], "q": o["q"], "df": o["df"], "dq": o["dq"]},
+                numbering="z"))
+        if have["grad"]:
+            code.append(self._function(
+                "grad", at + ", const double *restrict lf, const double *restrict lq, "
+                "double *restrict gp", {"gp": o["grad"]}, add=True))
+        flat = {"z": self.z, "r": self.r, "g": [x for e in self.g for x in e],
+                "q": [x for e in self.c for x in e], "b": self.b, "t": self.t,
+                "s": [x for e in self.s for x in e]}
+        for key, v in flat.items():
+            code.append(f"static const int32_t @_i{key}[] = {{"
+                        + ", ".join(map(str, v or [0])) + "};")
+        sizes = [self.np, self.nc, self.nu, len(self.z), len(self.r), len(self.g),
+                 len(self.c), len(self.b), len(self.t), len(self.s)]
+        fns = ["@_setup", "@_stamp"] + [f"@_{k}" if v else "0" for k, v in have.items()]
+        code.append(f'static const pf_kind @ = {{"{self.name}", '
+                    + ", ".join(map(str, sizes)) + ", "
+                    + ", ".join(f"@_i{k}" for k in flat) + ", " + ", ".join(fns) + "};\n")
+        return "\n".join(code)
+
+    # -- numbers -----------------------------------------------------------
+    def stamps(self, p: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The linear entries (g, q, b) of devices with the parameters p, a row
+        each: for a kind that is all linear, instead of compiling it."""
+        s, m = self.graph, self.model
+        values = {a: p[:, i] for i, a in enumerate(m.p)}
+        out = []
+        for key in ("stamp_g", "stamp_q", "stamp_b"):
+            got = evaluate(s, self.out[key], values)
+            out.append(np.stack([np.broadcast_to(np.asarray(x, float), (len(p),))
+                                 for x in got], axis=1) if got
+                       else np.zeros((len(p), 0)))
+        return tuple(out)
+
+    @functools.cached_property
+    def linear(self) -> bool:
+        return not self.r and not self.t

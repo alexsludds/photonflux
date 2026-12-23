@@ -2568,6 +2568,7 @@ def _waveform_source(wt, wv):
         constraint = (signals.p1 - signals.p2) - v_val
         return {"p1": s.i_src, "p2": -s.i_src, "i_src": constraint}, {}
 
+    WaveformSource._pf_table = (wt, wv)     # for photonflux.engine
     return WaveformSource
 
 

@@ -233,7 +233,7 @@ milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
 assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
 where the run ended, without the controller, and runs 1M symbols.
 
-Eight more labs go deeper. Each has eight to twelve chapters with their own plots, and an equation column
+Eleven more labs go deeper. Each has eight to twelve chapters with their own plots, and an equation column
 that follows the sliders with the numbers filled in. They compute everything in the browser from the
 physics named below, and their tests hold the result to an independent calculation.
 
@@ -258,6 +258,12 @@ fiber's dispersion, and shows how that turns the local oscillator's phase into n
 `tests/test_coh_lab.py` sends independent light through the app's own coherent receiver. The editor's
 fiber model cannot fit this much dispersion, so example 61 shows the link without fiber.
 
+**Dispersion in long fiber** closes a PAM4 eye with fiber, then uses transmitter chirp for and against the
+dispersion. It shows why an FFE behind a photodiode cannot undo 20 km of dispersion, even without noise, and why complex taps
+behind a coherent receiver can. The last chapter designs a 200 Gb/s link over 80 km. `tests/test_disp_lab.py` compares
+the chirped light with the circuit solver and runs example 64, which holds the 80 km in three fiber blocks.
+**FFE taps** on the coherent receiver sets the complex FFE of the coherent report, in any schematic.
+
 **Vernier ring laser** tunes a Vernier laser, makes it hop and narrows its line. The mirror matches
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
@@ -274,6 +280,18 @@ block. Learners apply clock and decoder constraints, estimate the bandwidth cost
 test interleaving and precoding against DFE error bursts. A product code exercise precedes a choice
 of codes for four example links. `tests/fec-lab.test.cjs` checks the probability calculations.
 The editor opens the selected link before decoding.
+
+**Line codes and scrambling** starts from a user who sends nothing but zeros. It covers clock drift, baseline wander,
+Manchester, 8b/10b, 64b/66b, scramblers (error multiplication, killer packets), Gray coding and
+precoding, and ends with a link to specify. `lc-lab.js` codes every bit. `tests/lc-lab.test.cjs` decodes all 8b/10b words and
+counts slips and bursts, and `tests/test_lc_lab.py` compares the waveform with the circuit solver.
+The editor plays the lab's line bits from a PWL source.
+
+**Link abstraction/hierarchy** follows an RDMA write down the layers of a 400GBASE-DR4 link and up again: PCIe
+reads, RoCEv2 packets, the MAC, 64b/66b blocks, transcoding, the scrambler, RS(544,514), PCS lanes with deskew, the PMA and
+the PMD. `stack-lab.js` codes and decodes four packets bit for bit, so injected errors travel through the real decoder,
+descrambler and checksums. `tests/test_stack_lab.py` checks the checksums, the scrambler, the codewords, the lane order and
+the error rates with independent code. Example 52 opens as one optical lane. PCIe and the delays are simple rate models.
 
 To add a lab like these, write its chapters for `labBoard` in `lab-kit.js`, an entry in `labCases` (`lab.js`) and a
 solution in `tests/lab-plays.json`. The solution drives both the Node test and `scripts/check_board_labs.py`.

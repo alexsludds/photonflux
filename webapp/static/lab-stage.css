@@ -31,6 +31,8 @@
 .rl-math b { font-weight:600; color:var(--ink); }
 .rl-math .katex-display { margin:8px 0 12px; padding:2px 0; overflow-x:auto; overflow-y:hidden; }
 .rl-math .katex { font-size:1.08em; }
+.rl-derive { margin-top:16px; padding-top:12px; border-top:1px solid var(--line); } .rl-derive > summary { font-size:13px; }
+.rl-derive h4 { margin:14px 0 4px; font-size:13px; font-weight:600; color:var(--ink); }
 .rl-answers { display:grid; gap:8px; margin-bottom:14px; }
 .lab-stage .rl-answers button { text-align:left; }
 .lab-stage .rl-answers .right { border-color:var(--ok); }
@@ -222,6 +224,11 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 .lk-figs text.ec-say { fill:var(--k, var(--ink-2)); stroke:none; font-size:14px; font-weight:500; }
 .lk-figs [data-go] { cursor:pointer; outline:none; } .lk-figs [data-go]:hover :is(rect, circle) { stroke:var(--ink); stroke-width:3; }
 .lk-figs [data-go]:focus-visible :is(rect, circle) { stroke:var(--ink); stroke-width:4; }
+
+/* link layers lab */
+.sk-box { fill:var(--k); fill-opacity:.16; stroke:var(--k); stroke-opacity:.6; } .sk-full { fill-opacity:.8; stroke:none; } .sk-on { fill-opacity:1; }
+.lk-figs text.sk-here { fill:var(--canvas); stroke:none; }
+.lk-figs text.sk-mono { font:500 12px var(--mono); stroke:none; } .sk-mono tspan { fill:var(--k); }
 
 @media (max-width: 900px) {
   .lab-stage h2 { flex:1; }

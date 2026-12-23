@@ -26,6 +26,8 @@ def play(page, server, lab, shots, editor):
         assert box.evaluate("b => b.scrollWidth <= innerWidth")
         assert box.locator(".lk-figs :is(svg, canvas)").evaluate_all("a => a.every(e => e.clientHeight > 80 || e.getBoundingClientRect().height > 80)")
         assert box.locator(".katex-error").count() == 0
+        wide = box.locator(".rl-derive .katex-display").evaluate_all("a => a.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => [e.scrollWidth - e.clientWidth, e.textContent.slice(0, 60)])")
+        assert not wide, wide
 
     for i, moves in enumerate(spec["moves"], 1):
         expect(box.locator("nav .on")).to_contain_text(f"{i}. ")

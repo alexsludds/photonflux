@@ -59,6 +59,7 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back
 //   chapters: [{ name, start: {knob: value}, knobs: [names], text, ask,
 //                answers: [[label, reply(state), right]], goal(state) -> [met, message],
 //                spec(state) -> [[ok, what, got]], math(state) -> HTML with TeX in $ or $$,
+//                derive     where the equations come from, in the same form, below them,
 //                edit: true to offer the editor here as in the last chapter }]
 //   stage, extra                  HTML of the plots, and of a block above the buttons
 //   run(values) -> result         measured design; the same object for the same values
@@ -67,6 +68,10 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back
 // }
 // state = { now, values, chapter, last, met, solved, answered, base, tried, found, revealed }      solved stays true once the goal was met
 function labStage(lab) {
+  const typeset = (at, html) => {
+    at.innerHTML = html;
+    renderMathInElement(at, { throwOnError: false, delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }] });
+  };
   const { chapters, knobs } = lab, last = chapters.length - 1, isSwitch = k => k.values[0] === false;
   const box = document.createElement("dialog");
   box.id = lab.id;
@@ -83,7 +88,7 @@ function labStage(lab) {
           : `<span>${k.label}<output></output></span><input type="range" min="0" max="${k.values.length - 1}">`}</label>`).join("")}
         <ul class="rl-spec"></ul><p class="rl-say" role="status"></p>${lab.extra || ""}
         <div class="rl-go"><button class="rl-next">Next</button><button class="rl-edit">Open this design in the editor</button></div>
-        <div class="rl-math"></div>
+        <div class="rl-math"><div class="rl-now"></div><details class="rl-derive" open><summary>Derivation</summary><div></div></details></div>
         <details><summary>What this includes</summary><p>${lab.about}</p></details>
       </section>
       <section class="rl-stage">${lab.stage}</section>
@@ -121,11 +126,7 @@ function labStage(lab) {
     q(".rl-spec").innerHTML = (c.spec?.(s) || []).map(([ok, what, got]) =>
       `<li class="${ok ? "ok" : ""}"><span>${ok ? "✓" : "✗"} ${what}</span><b>${got}</b></li>`).join("");
     q(".rl-math").hidden = !c.math;
-    if (c.math) {
-      q(".rl-math").innerHTML = c.math(s);
-      renderMathInElement(q(".rl-math"), { throwOnError: false,
-        delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }] });
-    }
+    if (c.math) typeset(q(".rl-now"), c.math(s));
     q(".rl-say").textContent = labText(fresh && !met && reply(s) || message || reply?.(s) || "");
     q(".rl-say").classList.toggle("met", met);
     q(".rl-next").hidden = s.last || !done.has(s.chapter);
@@ -137,10 +138,12 @@ function labStage(lab) {
     Object.assign(s, { chapter: i, last: i === last, tried: new Set(), answered: false });
     reply = null;
     q("h3").textContent = c.name;
+    q(".rl-derive").hidden = !c.derive;
+    typeset(q(".rl-derive div"), c.derive || "");
+    q(".rl-math").scrollTop = 0;
     q(".rl-text").textContent = labText(c.text);
     q(".rl-ask").textContent = c.ask;
     q(".rl-side").scrollTop = 0;
-    q(".rl-math").scrollTop = 0;
     for (const name of Object.keys(knobs)) knob(name).hidden = knobs[name].hidden || !c.knobs.includes(name);
     q(".rl-answers").replaceChildren(...(c.answers || []).map(([label, answer, right]) => {
       const b = document.createElement("button");

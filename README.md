@@ -166,7 +166,10 @@ volts).
   design a PAM4 ring transmitter, reopen a PAM4 electrical eye with equalization,
   go beyond the DFE with sequence detection (MLSD), or keep a ring locked to its laser. Eight longer
   labs cover traveling-wave modulators, floating taps, clock recovery, multipath interference,
-  coherent carrier recovery, Vernier lasers and forward error correction (from first principles, then on a link). [Compare runs, inspect
+  coherent carrier recovery, dispersion in long fiber, Vernier lasers, and line
+  codes with scrambling. Two labs cover forward error correction, from majority voting to
+  selecting a code for a link. Another follows data from one
+  GPU's memory to another's, through DMA, packets, PCS, FEC, PMA and PMD. [Compare runs, inspect
   the schematic and study yield](webapp/README.md#experiments).
 - **Example circuits**, grouped: photonic links, lasers/modulators (SOA
   Fabry-Perot laser, Vernier tunable ring laser, TPA/FCA-limited high-Q ring,

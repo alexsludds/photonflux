@@ -281,7 +281,7 @@ test interleaving and precoding against DFE error bursts. A product code exercis
 of codes for four example links. `tests/fec-lab.test.cjs` checks the probability calculations.
 The editor opens the selected link before decoding.
 
-Five more labs are about transistors, all in SKY130. They read BSIM4 tables of the PDK's own model
+Six more labs are about transistors, all in SKY130. They read BSIM4 tables of the PDK's own model
 (`fet-lab.gz`, made by `python scripts/capture_fet_tables.py`) and solve small circuits in the browser with
 `fet-lab.js`. For each one a Python test solves the design that **Open this design in the editor** makes, and compares
 it with the lab. Flicker noise, mismatch and layout parasitics are not included.
@@ -302,6 +302,11 @@ transient, because the stress that matters appears only while the output moves.
 **Transistors on a wave** builds a distributed amplifier: artificial lines, velocity match, the best number
 of cells, cascode cells and noise, against a single transistor of the same width and power. Its last chapter
 drives the 300 fF of a ring modulator at 40 Gb/s and shows when lines beat a single stage with peaking coils, and what they cost.
+
+**A driver inside the modulator** joins that amplifier with the traveling-wave modulator on one chip: a gate line between the
+arms, NFETs tapped along both electrodes, and a head resistor, tapered widths and a tapered electrode that equalize what the light sees. A doping slider then trades
+loss and capacitance of the junctions against phase shift per volt. The final design is example 65.
+`tests/test_dm_lab.py` compares light and drain voltage with a transient of all its transistors, which takes about a minute.
 
 **Line codes and scrambling** starts from a user who sends nothing but zeros. It covers clock drift, baseline wander,
 Manchester, 8b/10b, 64b/66b, scramblers (error multiplication, killer packets), Gray coding and

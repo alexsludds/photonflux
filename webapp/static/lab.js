@@ -368,6 +368,15 @@ Object.assign(labCases, {
     icon: "M4 12 H14 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H48 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H96 M4 54 H14 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H48 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H96 M42 12 V26 H34 M34 22 V38 M30 22 V38 M30 30 H26 V54 M34 34 H42 V42 M78 12 V26 H70 M70 22 V38 M66 22 V38 M66 30 H62 V54 M70 34 H78 V42",
     init: open => initDaLab(open),
   },
+  dm: {
+    ...labFets(() => dmBuild, d => `Driver in the modulator, ${d.n} taps`),
+    example: "65_distributed_mzm_driver",
+    title: "A driver inside the modulator",
+    help: "Run a distributed amplifier down the middle of a traveling-wave Mach-Zehnder, and make its taps equalize the light.",
+    icon: "M0 32 H8 C18 32 18 8 28 8 H72 C82 8 82 32 92 32 H100 M8 32 C18 32 18 56 28 56 H72 C82 56 82 32 92 32 M26 14 H74 M26 50 H74 M22 32 H70 M30 14 V32 M42 14 V32 M54 14 V32 M66 14 V32 M30 32 V50 M42 32 V50 M54 32 V50 M66 32 V50",
+    init: open => initDmLab(open),
+    async show() { await runSim(); return ["eye", "ptx"]; },
+  },
 });
 
 function labDocument(doc, spec, design) {

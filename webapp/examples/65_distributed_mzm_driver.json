@@ -1,0 +1,2649 @@
+{
+ "title": "Distributed driver in a traveling-wave MZM",
+ "group": "Lasers & modulators",
+ "description": "SKY130 NFETs tapped along both electrodes of a push-pull silicon Mach-Zehnder, fed by one gate line down the middle, at 53 GBd PAM4. Tapered taps, tapered electrodes and a low head resistor equalize the response.",
+ "analysis": {
+  "mode": "transient",
+  "t_stop": 4.781176470588236e-9,
+  "points": 10160,
+  "dtmax": 5.882352941176471e-13
+ },
+ "schematic": {
+  "globals": {
+   "baud": 53125000000
+  },
+  "notes": [
+   {
+    "x": 420,
+    "y": -140,
+    "title": "Distributed driver inside a traveling-wave MZM, 53.125 GBd PAM4",
+    "lines": [
+     "A gate line (LG, RG, CG ladder) runs down the middle. At each of 8 taps, MA and MB pull on the",
+     "electrodes of the two arms. The junctions of the arms face opposite ways, so the arms push and pull.",
+     "The taps get narrower toward the tail, the electrodes get lower in impedance (z0_ohm of PNA1..8 and",
+     "PNB1..8), and RHA and RHB are low on purpose: together they equalize what the light sees.",
+     "Try RHA and RHB at 45 ohm. One run takes about a minute."
+    ]
+   }
+  ],
+  "instances": {
+   "VIN": {
+    "type": "prbs",
+    "x": 60,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs",
+     "order": 7,
+     "v0": 0.6,
+     "v1": 1.7999999999999998,
+     "tr": 8e-12,
+     "level1_shift": 0.00582953,
+     "level2_shift": -0.00582953
+    }
+   },
+   "G2": {
+    "type": "ground",
+    "x": 60,
+    "y": 510,
+    "rot": 0,
+    "settings": {}
+   },
+   "RS": {
+    "type": "resistor",
+    "x": 160,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 45
+    }
+   },
+   "VG": {
+    "type": "vdc",
+    "x": 3360,
+    "y": 440,
+    "rot": 0,
+    "settings": {
+     "V": 1.2
+    }
+   },
+   "G5": {
+    "type": "ground",
+    "x": 3360,
+    "y": 530,
+    "rot": 0,
+    "settings": {}
+   },
+   "RG": {
+    "type": "resistor",
+    "x": 3240,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 45
+    }
+   },
+   "VDD": {
+    "type": "vdc",
+    "x": 60,
+    "y": 60,
+    "rot": 0,
+    "settings": {
+     "V": 1.79792
+    }
+   },
+   "G8": {
+    "type": "ground",
+    "x": 60,
+    "y": 150,
+    "rot": 0,
+    "settings": {}
+   },
+   "VA": {
+    "type": "vdc",
+    "x": 60,
+    "y": 200,
+    "rot": 0,
+    "settings": {
+     "V": 2.2
+    }
+   },
+   "G10": {
+    "type": "ground",
+    "x": 60,
+    "y": 290,
+    "rot": 0,
+    "settings": {}
+   },
+   "VB": {
+    "type": "vdc",
+    "x": 60,
+    "y": 700,
+    "rot": 0,
+    "settings": {
+     "V": 0.2
+    }
+   },
+   "G12": {
+    "type": "ground",
+    "x": 60,
+    "y": 790,
+    "rot": 0,
+    "settings": {}
+   },
+   "RHA": {
+    "type": "resistor",
+    "x": 240,
+    "y": 120,
+    "rot": 0,
+    "settings": {
+     "R": 20
+    }
+   },
+   "RTA": {
+    "type": "resistor",
+    "x": 3260,
+    "y": 120,
+    "rot": 0,
+    "settings": {
+     "R": 41
+    }
+   },
+   "RHB": {
+    "type": "resistor",
+    "x": 240,
+    "y": 600,
+    "rot": 0,
+    "settings": {
+     "R": 20
+    }
+   },
+   "RTB": {
+    "type": "resistor",
+    "x": 3260,
+    "y": 600,
+    "rot": 0,
+    "settings": {
+     "R": 41
+    }
+   },
+   "PNA1": {
+    "type": "pn_phase_shifter_tw",
+    "x": 420,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 181.865,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": -1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MA1": {
+    "type": "sky130_nfet",
+    "x": 420,
+    "y": 270,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 9
+    }
+   },
+   "RA1": {
+    "type": "resistor",
+    "x": 350,
+    "y": 320,
+    "rot": 0,
+    "settings": {
+     "R": 7.44444
+    }
+   },
+   "G20": {
+    "type": "ground",
+    "x": 440,
+    "y": 350,
+    "rot": 0,
+    "settings": {}
+   },
+   "PNB1": {
+    "type": "pn_phase_shifter_tw",
+    "x": 420,
+    "y": 640,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 181.865,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": 1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MB1": {
+    "type": "sky130_nfet",
+    "x": 420,
+    "y": 500,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 9
+    }
+   },
+   "RB1": {
+    "type": "resistor",
+    "x": 350,
+    "y": 550,
+    "rot": 0,
+    "settings": {
+     "R": 7.44444
+    }
+   },
+   "G24": {
+    "type": "ground",
+    "x": 440,
+    "y": 580,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG1_1": {
+    "type": "inductor",
+    "x": 440,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG1_1": {
+    "type": "resistor",
+    "x": 500,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "CG1_1": {
+    "type": "capacitor",
+    "x": 540,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G28": {
+    "type": "ground",
+    "x": 540,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG1_2": {
+    "type": "inductor",
+    "x": 560,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 1.23836e-10
+    }
+   },
+   "RG1_2": {
+    "type": "resistor",
+    "x": 620,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.777122
+    }
+   },
+   "CG1_2": {
+    "type": "capacitor",
+    "x": 660,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G32": {
+    "type": "ground",
+    "x": 660,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG1_3": {
+    "type": "inductor",
+    "x": 680,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG1_3": {
+    "type": "resistor",
+    "x": 740,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "PNA2": {
+    "type": "pn_phase_shifter_tw",
+    "x": 780,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 155.45,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": -1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MA2": {
+    "type": "sky130_nfet",
+    "x": 780,
+    "y": 270,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 8.1429
+    }
+   },
+   "RA2": {
+    "type": "resistor",
+    "x": 710,
+    "y": 320,
+    "rot": 0,
+    "settings": {
+     "R": 8.22807
+    }
+   },
+   "G38": {
+    "type": "ground",
+    "x": 800,
+    "y": 350,
+    "rot": 0,
+    "settings": {}
+   },
+   "PNB2": {
+    "type": "pn_phase_shifter_tw",
+    "x": 780,
+    "y": 640,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 155.45,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": 1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MB2": {
+    "type": "sky130_nfet",
+    "x": 780,
+    "y": 500,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 8.1429
+    }
+   },
+   "RB2": {
+    "type": "resistor",
+    "x": 710,
+    "y": 550,
+    "rot": 0,
+    "settings": {
+     "R": 8.22807
+    }
+   },
+   "G42": {
+    "type": "ground",
+    "x": 800,
+    "y": 580,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG2_1": {
+    "type": "inductor",
+    "x": 800,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG2_1": {
+    "type": "resistor",
+    "x": 860,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "CG2_1": {
+    "type": "capacitor",
+    "x": 900,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G46": {
+    "type": "ground",
+    "x": 900,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG2_2": {
+    "type": "inductor",
+    "x": 920,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 1.23836e-10
+    }
+   },
+   "RG2_2": {
+    "type": "resistor",
+    "x": 980,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.777122
+    }
+   },
+   "CG2_2": {
+    "type": "capacitor",
+    "x": 1020,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G50": {
+    "type": "ground",
+    "x": 1020,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG2_3": {
+    "type": "inductor",
+    "x": 1040,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG2_3": {
+    "type": "resistor",
+    "x": 1100,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "PNA3": {
+    "type": "pn_phase_shifter_tw",
+    "x": 1140,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 132.871,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": -1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MA3": {
+    "type": "sky130_nfet",
+    "x": 1140,
+    "y": 270,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 7.2857
+    }
+   },
+   "RA3": {
+    "type": "resistor",
+    "x": 1070,
+    "y": 320,
+    "rot": 0,
+    "settings": {
+     "R": 9.19608
+    }
+   },
+   "G56": {
+    "type": "ground",
+    "x": 1160,
+    "y": 350,
+    "rot": 0,
+    "settings": {}
+   },
+   "PNB3": {
+    "type": "pn_phase_shifter_tw",
+    "x": 1140,
+    "y": 640,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 132.871,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": 1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MB3": {
+    "type": "sky130_nfet",
+    "x": 1140,
+    "y": 500,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 7.2857
+    }
+   },
+   "RB3": {
+    "type": "resistor",
+    "x": 1070,
+    "y": 550,
+    "rot": 0,
+    "settings": {
+     "R": 9.19608
+    }
+   },
+   "G60": {
+    "type": "ground",
+    "x": 1160,
+    "y": 580,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG3_1": {
+    "type": "inductor",
+    "x": 1160,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG3_1": {
+    "type": "resistor",
+    "x": 1220,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "CG3_1": {
+    "type": "capacitor",
+    "x": 1260,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G64": {
+    "type": "ground",
+    "x": 1260,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG3_2": {
+    "type": "inductor",
+    "x": 1280,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 1.23836e-10
+    }
+   },
+   "RG3_2": {
+    "type": "resistor",
+    "x": 1340,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.777122
+    }
+   },
+   "CG3_2": {
+    "type": "capacitor",
+    "x": 1380,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G68": {
+    "type": "ground",
+    "x": 1380,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG3_3": {
+    "type": "inductor",
+    "x": 1400,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG3_3": {
+    "type": "resistor",
+    "x": 1460,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "PNA4": {
+    "type": "pn_phase_shifter_tw",
+    "x": 1500,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 113.572,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": -1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MA4": {
+    "type": "sky130_nfet",
+    "x": 1500,
+    "y": 270,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 6.4286
+    }
+   },
+   "RA4": {
+    "type": "resistor",
+    "x": 1430,
+    "y": 320,
+    "rot": 0,
+    "settings": {
+     "R": 10.4222
+    }
+   },
+   "G74": {
+    "type": "ground",
+    "x": 1520,
+    "y": 350,
+    "rot": 0,
+    "settings": {}
+   },
+   "PNB4": {
+    "type": "pn_phase_shifter_tw",
+    "x": 1500,
+    "y": 640,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 113.572,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": 1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MB4": {
+    "type": "sky130_nfet",
+    "x": 1500,
+    "y": 500,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 6.4286
+    }
+   },
+   "RB4": {
+    "type": "resistor",
+    "x": 1430,
+    "y": 550,
+    "rot": 0,
+    "settings": {
+     "R": 10.4222
+    }
+   },
+   "G78": {
+    "type": "ground",
+    "x": 1520,
+    "y": 580,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG4_1": {
+    "type": "inductor",
+    "x": 1520,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG4_1": {
+    "type": "resistor",
+    "x": 1580,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "CG4_1": {
+    "type": "capacitor",
+    "x": 1620,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G82": {
+    "type": "ground",
+    "x": 1620,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG4_2": {
+    "type": "inductor",
+    "x": 1640,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 1.23836e-10
+    }
+   },
+   "RG4_2": {
+    "type": "resistor",
+    "x": 1700,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.777122
+    }
+   },
+   "CG4_2": {
+    "type": "capacitor",
+    "x": 1740,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G86": {
+    "type": "ground",
+    "x": 1740,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG4_3": {
+    "type": "inductor",
+    "x": 1760,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG4_3": {
+    "type": "resistor",
+    "x": 1820,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "PNA5": {
+    "type": "pn_phase_shifter_tw",
+    "x": 1860,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 97.0754,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": -1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MA5": {
+    "type": "sky130_nfet",
+    "x": 1860,
+    "y": 270,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 5.5714
+    }
+   },
+   "RA5": {
+    "type": "resistor",
+    "x": 1790,
+    "y": 320,
+    "rot": 0,
+    "settings": {
+     "R": 12.0256
+    }
+   },
+   "G92": {
+    "type": "ground",
+    "x": 1880,
+    "y": 350,
+    "rot": 0,
+    "settings": {}
+   },
+   "PNB5": {
+    "type": "pn_phase_shifter_tw",
+    "x": 1860,
+    "y": 640,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 97.0754,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": 1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MB5": {
+    "type": "sky130_nfet",
+    "x": 1860,
+    "y": 500,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 5.5714
+    }
+   },
+   "RB5": {
+    "type": "resistor",
+    "x": 1790,
+    "y": 550,
+    "rot": 0,
+    "settings": {
+     "R": 12.0256
+    }
+   },
+   "G96": {
+    "type": "ground",
+    "x": 1880,
+    "y": 580,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG5_1": {
+    "type": "inductor",
+    "x": 1880,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG5_1": {
+    "type": "resistor",
+    "x": 1940,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "CG5_1": {
+    "type": "capacitor",
+    "x": 1980,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G100": {
+    "type": "ground",
+    "x": 1980,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG5_2": {
+    "type": "inductor",
+    "x": 2000,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 1.23836e-10
+    }
+   },
+   "RG5_2": {
+    "type": "resistor",
+    "x": 2060,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.777122
+    }
+   },
+   "CG5_2": {
+    "type": "capacitor",
+    "x": 2100,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G104": {
+    "type": "ground",
+    "x": 2100,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG5_3": {
+    "type": "inductor",
+    "x": 2120,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG5_3": {
+    "type": "resistor",
+    "x": 2180,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "PNA6": {
+    "type": "pn_phase_shifter_tw",
+    "x": 2220,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 82.9753,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": -1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MA6": {
+    "type": "sky130_nfet",
+    "x": 2220,
+    "y": 270,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 4.7143
+    }
+   },
+   "RA6": {
+    "type": "resistor",
+    "x": 2150,
+    "y": 320,
+    "rot": 0,
+    "settings": {
+     "R": 14.2121
+    }
+   },
+   "G110": {
+    "type": "ground",
+    "x": 2240,
+    "y": 350,
+    "rot": 0,
+    "settings": {}
+   },
+   "PNB6": {
+    "type": "pn_phase_shifter_tw",
+    "x": 2220,
+    "y": 640,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 82.9753,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": 1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MB6": {
+    "type": "sky130_nfet",
+    "x": 2220,
+    "y": 500,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 4.7143
+    }
+   },
+   "RB6": {
+    "type": "resistor",
+    "x": 2150,
+    "y": 550,
+    "rot": 0,
+    "settings": {
+     "R": 14.2121
+    }
+   },
+   "G114": {
+    "type": "ground",
+    "x": 2240,
+    "y": 580,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG6_1": {
+    "type": "inductor",
+    "x": 2240,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG6_1": {
+    "type": "resistor",
+    "x": 2300,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "CG6_1": {
+    "type": "capacitor",
+    "x": 2340,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G118": {
+    "type": "ground",
+    "x": 2340,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG6_2": {
+    "type": "inductor",
+    "x": 2360,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 1.23836e-10
+    }
+   },
+   "RG6_2": {
+    "type": "resistor",
+    "x": 2420,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.777122
+    }
+   },
+   "CG6_2": {
+    "type": "capacitor",
+    "x": 2460,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G122": {
+    "type": "ground",
+    "x": 2460,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG6_3": {
+    "type": "inductor",
+    "x": 2480,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG6_3": {
+    "type": "resistor",
+    "x": 2540,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "PNA7": {
+    "type": "pn_phase_shifter_tw",
+    "x": 2580,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 70.9233,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": -1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MA7": {
+    "type": "sky130_nfet",
+    "x": 2580,
+    "y": 270,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 3.8571
+    }
+   },
+   "RA7": {
+    "type": "resistor",
+    "x": 2510,
+    "y": 320,
+    "rot": 0,
+    "settings": {
+     "R": 17.3704
+    }
+   },
+   "G128": {
+    "type": "ground",
+    "x": 2600,
+    "y": 350,
+    "rot": 0,
+    "settings": {}
+   },
+   "PNB7": {
+    "type": "pn_phase_shifter_tw",
+    "x": 2580,
+    "y": 640,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 70.9233,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": 1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MB7": {
+    "type": "sky130_nfet",
+    "x": 2580,
+    "y": 500,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 3.8571
+    }
+   },
+   "RB7": {
+    "type": "resistor",
+    "x": 2510,
+    "y": 550,
+    "rot": 0,
+    "settings": {
+     "R": 17.3704
+    }
+   },
+   "G132": {
+    "type": "ground",
+    "x": 2600,
+    "y": 580,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG7_1": {
+    "type": "inductor",
+    "x": 2600,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG7_1": {
+    "type": "resistor",
+    "x": 2660,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "CG7_1": {
+    "type": "capacitor",
+    "x": 2700,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G136": {
+    "type": "ground",
+    "x": 2700,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG7_2": {
+    "type": "inductor",
+    "x": 2720,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 1.23836e-10
+    }
+   },
+   "RG7_2": {
+    "type": "resistor",
+    "x": 2780,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.777122
+    }
+   },
+   "CG7_2": {
+    "type": "capacitor",
+    "x": 2820,
+    "y": 420,
+    "rot": 0,
+    "settings": {
+     "C": 1.52884e-14
+    }
+   },
+   "G140": {
+    "type": "ground",
+    "x": 2820,
+    "y": 470,
+    "rot": 0,
+    "settings": {}
+   },
+   "LG7_3": {
+    "type": "inductor",
+    "x": 2840,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "L": 6.19178e-11
+    }
+   },
+   "RG7_3": {
+    "type": "resistor",
+    "x": 2900,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "R": 0.388561
+    }
+   },
+   "PNA8": {
+    "type": "pn_phase_shifter_tw",
+    "x": 2940,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 60.6218,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": -1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MA8": {
+    "type": "sky130_nfet",
+    "x": 2940,
+    "y": 270,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 3
+    }
+   },
+   "RA8": {
+    "type": "resistor",
+    "x": 2870,
+    "y": 320,
+    "rot": 0,
+    "settings": {
+     "R": 22.3333
+    }
+   },
+   "G146": {
+    "type": "ground",
+    "x": 2960,
+    "y": 350,
+    "rot": 0,
+    "settings": {}
+   },
+   "PNB8": {
+    "type": "pn_phase_shifter_tw",
+    "x": 2940,
+    "y": 640,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000375,
+     "vpil_vcm": 1.73205,
+     "vref": 2,
+     "vbi": 0.85,
+     "loss_dB_cm": 12,
+     "dloss_dB_cm": 1,
+     "cj0_ff_um": 0.259808,
+     "rs_ohm_mm": 6.666666666666667,
+     "rleak": 1000000000,
+     "z0_ohm": 60.6218,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2,
+     "polarity": 1,
+     "n_sections": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310,
+     "transit": "delayed"
+    }
+   },
+   "MB8": {
+    "type": "sky130_nfet",
+    "x": 2940,
+    "y": 500,
+    "rot": 0,
+    "settings": {
+     "w_um": 5,
+     "l_um": 0.15,
+     "m": 3
+    }
+   },
+   "RB8": {
+    "type": "resistor",
+    "x": 2870,
+    "y": 550,
+    "rot": 0,
+    "settings": {
+     "R": 22.3333
+    }
+   },
+   "G150": {
+    "type": "ground",
+    "x": 2960,
+    "y": 580,
+    "rot": 0,
+    "settings": {}
+   },
+   "LAS": {
+    "type": "cw_laser",
+    "x": -160,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "power": 0.016,
+     "wavelength_nm": 1310
+    }
+   },
+   "G152": {
+    "type": "ground",
+    "x": -140,
+    "y": 460,
+    "rot": 0,
+    "settings": {}
+   },
+   "DC1": {
+    "type": "dir_coupler",
+    "x": -40,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "coupling": 0.5
+    }
+   },
+   "OT1": {
+    "type": "opt_term",
+    "x": -100,
+    "y": 480,
+    "rot": 0,
+    "settings": {}
+   },
+   "WGA": {
+    "type": "waveguide",
+    "x": 3500,
+    "y": 180,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.00002,
+     "loss_dB_cm": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310
+    }
+   },
+   "WGB": {
+    "type": "waveguide",
+    "x": 3500,
+    "y": 660,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.000020136458333333334,
+     "loss_dB_cm": 2,
+     "neff": 2.4,
+     "n_group": 4,
+     "center_wavelength_nm": 1310,
+     "wavelength_nm": 1310
+    }
+   },
+   "DC2": {
+    "type": "dir_coupler",
+    "x": 3640,
+    "y": 400,
+    "rot": 0,
+    "settings": {
+     "coupling": 0.5
+    }
+   },
+   "OT2": {
+    "type": "opt_term",
+    "x": 3760,
+    "y": 340,
+    "rot": 0,
+    "settings": {}
+   },
+   "ATT": {
+    "type": "opt_atten",
+    "x": 3760,
+    "y": 440,
+    "rot": 0,
+    "settings": {
+     "atten_db": 3
+    }
+   },
+   "TP": {
+    "type": "opt_term",
+    "x": 3880,
+    "y": 440,
+    "rot": 0,
+    "settings": {}
+   }
+  },
+  "wires": [
+   {
+    "from": "VIN,p2",
+    "to": "G2,p1"
+   },
+   {
+    "from": "VIN,p1",
+    "to": "RS,p1"
+   },
+   {
+    "from": "VG,p2",
+    "to": "G5,p1"
+   },
+   {
+    "from": "VDD,p2",
+    "to": "G8,p1"
+   },
+   {
+    "from": "VA,p2",
+    "to": "G10,p1"
+   },
+   {
+    "from": "VB,p2",
+    "to": "G12,p1"
+   },
+   {
+    "from": "VDD,p1",
+    "to": "RHA,p1"
+   },
+   {
+    "from": "VDD,p1",
+    "to": "RTA,p2"
+   },
+   {
+    "from": "VDD,p1",
+    "to": "RHB,p1"
+   },
+   {
+    "from": "VDD,p1",
+    "to": "RTB,p2"
+   },
+   {
+    "from": "VA,p1",
+    "to": "PNA1,ref"
+   },
+   {
+    "from": "RHA,p2",
+    "to": "PNA1,e_in"
+   },
+   {
+    "from": "RA1,p2",
+    "to": "MA1,g"
+   },
+   {
+    "from": "MA1,d",
+    "to": "PNA1,e_in"
+   },
+   {
+    "from": "MA1,s",
+    "to": "G20,p1"
+   },
+   {
+    "from": "MA1,b",
+    "to": "MA1,s"
+   },
+   {
+    "from": "RS,p2",
+    "to": "RA1,p1"
+   },
+   {
+    "from": "VB,p1",
+    "to": "PNB1,ref"
+   },
+   {
+    "from": "RHB,p2",
+    "to": "PNB1,e_in"
+   },
+   {
+    "from": "RB1,p2",
+    "to": "MB1,g"
+   },
+   {
+    "from": "MB1,d",
+    "to": "PNB1,e_in"
+   },
+   {
+    "from": "MB1,s",
+    "to": "G24,p1"
+   },
+   {
+    "from": "MB1,b",
+    "to": "MB1,s"
+   },
+   {
+    "from": "RS,p2",
+    "to": "RB1,p1"
+   },
+   {
+    "from": "RS,p2",
+    "to": "LG1_1,p1"
+   },
+   {
+    "from": "LG1_1,p2",
+    "to": "RG1_1,p1"
+   },
+   {
+    "from": "RG1_1,p2",
+    "to": "CG1_1,p1"
+   },
+   {
+    "from": "CG1_1,p2",
+    "to": "G28,p1"
+   },
+   {
+    "from": "RG1_1,p2",
+    "to": "LG1_2,p1"
+   },
+   {
+    "from": "LG1_2,p2",
+    "to": "RG1_2,p1"
+   },
+   {
+    "from": "RG1_2,p2",
+    "to": "CG1_2,p1"
+   },
+   {
+    "from": "CG1_2,p2",
+    "to": "G32,p1"
+   },
+   {
+    "from": "RG1_2,p2",
+    "to": "LG1_3,p1"
+   },
+   {
+    "from": "LG1_3,p2",
+    "to": "RG1_3,p1"
+   },
+   {
+    "from": "VA,p1",
+    "to": "PNA2,ref"
+   },
+   {
+    "from": "PNA1,e_out",
+    "to": "PNA2,e_in"
+   },
+   {
+    "from": "PNA1,p2",
+    "to": "PNA2,p1"
+   },
+   {
+    "from": "RA2,p2",
+    "to": "MA2,g"
+   },
+   {
+    "from": "MA2,d",
+    "to": "PNA2,e_in"
+   },
+   {
+    "from": "MA2,s",
+    "to": "G38,p1"
+   },
+   {
+    "from": "MA2,b",
+    "to": "MA2,s"
+   },
+   {
+    "from": "RG1_3,p2",
+    "to": "RA2,p1"
+   },
+   {
+    "from": "VB,p1",
+    "to": "PNB2,ref"
+   },
+   {
+    "from": "PNB1,e_out",
+    "to": "PNB2,e_in"
+   },
+   {
+    "from": "PNB1,p2",
+    "to": "PNB2,p1"
+   },
+   {
+    "from": "RB2,p2",
+    "to": "MB2,g"
+   },
+   {
+    "from": "MB2,d",
+    "to": "PNB2,e_in"
+   },
+   {
+    "from": "MB2,s",
+    "to": "G42,p1"
+   },
+   {
+    "from": "MB2,b",
+    "to": "MB2,s"
+   },
+   {
+    "from": "RG1_3,p2",
+    "to": "RB2,p1"
+   },
+   {
+    "from": "RG1_3,p2",
+    "to": "LG2_1,p1"
+   },
+   {
+    "from": "LG2_1,p2",
+    "to": "RG2_1,p1"
+   },
+   {
+    "from": "RG2_1,p2",
+    "to": "CG2_1,p1"
+   },
+   {
+    "from": "CG2_1,p2",
+    "to": "G46,p1"
+   },
+   {
+    "from": "RG2_1,p2",
+    "to": "LG2_2,p1"
+   },
+   {
+    "from": "LG2_2,p2",
+    "to": "RG2_2,p1"
+   },
+   {
+    "from": "RG2_2,p2",
+    "to": "CG2_2,p1"
+   },
+   {
+    "from": "CG2_2,p2",
+    "to": "G50,p1"
+   },
+   {
+    "from": "RG2_2,p2",
+    "to": "LG2_3,p1"
+   },
+   {
+    "from": "LG2_3,p2",
+    "to": "RG2_3,p1"
+   },
+   {
+    "from": "VA,p1",
+    "to": "PNA3,ref"
+   },
+   {
+    "from": "PNA2,e_out",
+    "to": "PNA3,e_in"
+   },
+   {
+    "from": "PNA2,p2",
+    "to": "PNA3,p1"
+   },
+   {
+    "from": "RA3,p2",
+    "to": "MA3,g"
+   },
+   {
+    "from": "MA3,d",
+    "to": "PNA3,e_in"
+   },
+   {
+    "from": "MA3,s",
+    "to": "G56,p1"
+   },
+   {
+    "from": "MA3,b",
+    "to": "MA3,s"
+   },
+   {
+    "from": "RG2_3,p2",
+    "to": "RA3,p1"
+   },
+   {
+    "from": "VB,p1",
+    "to": "PNB3,ref"
+   },
+   {
+    "from": "PNB2,e_out",
+    "to": "PNB3,e_in"
+   },
+   {
+    "from": "PNB2,p2",
+    "to": "PNB3,p1"
+   },
+   {
+    "from": "RB3,p2",
+    "to": "MB3,g"
+   },
+   {
+    "from": "MB3,d",
+    "to": "PNB3,e_in"
+   },
+   {
+    "from": "MB3,s",
+    "to": "G60,p1"
+   },
+   {
+    "from": "MB3,b",
+    "to": "MB3,s"
+   },
+   {
+    "from": "RG2_3,p2",
+    "to": "RB3,p1"
+   },
+   {
+    "from": "RG2_3,p2",
+    "to": "LG3_1,p1"
+   },
+   {
+    "from": "LG3_1,p2",
+    "to": "RG3_1,p1"
+   },
+   {
+    "from": "RG3_1,p2",
+    "to": "CG3_1,p1"
+   },
+   {
+    "from": "CG3_1,p2",
+    "to": "G64,p1"
+   },
+   {
+    "from": "RG3_1,p2",
+    "to": "LG3_2,p1"
+   },
+   {
+    "from": "LG3_2,p2",
+    "to": "RG3_2,p1"
+   },
+   {
+    "from": "RG3_2,p2",
+    "to": "CG3_2,p1"
+   },
+   {
+    "from": "CG3_2,p2",
+    "to": "G68,p1"
+   },
+   {
+    "from": "RG3_2,p2",
+    "to": "LG3_3,p1"
+   },
+   {
+    "from": "LG3_3,p2",
+    "to": "RG3_3,p1"
+   },
+   {
+    "from": "VA,p1",
+    "to": "PNA4,ref"
+   },
+   {
+    "from": "PNA3,e_out",
+    "to": "PNA4,e_in"
+   },
+   {
+    "from": "PNA3,p2",
+    "to": "PNA4,p1"
+   },
+   {
+    "from": "RA4,p2",
+    "to": "MA4,g"
+   },
+   {
+    "from": "MA4,d",
+    "to": "PNA4,e_in"
+   },
+   {
+    "from": "MA4,s",
+    "to": "G74,p1"
+   },
+   {
+    "from": "MA4,b",
+    "to": "MA4,s"
+   },
+   {
+    "from": "RG3_3,p2",
+    "to": "RA4,p1"
+   },
+   {
+    "from": "VB,p1",
+    "to": "PNB4,ref"
+   },
+   {
+    "from": "PNB3,e_out",
+    "to": "PNB4,e_in"
+   },
+   {
+    "from": "PNB3,p2",
+    "to": "PNB4,p1"
+   },
+   {
+    "from": "RB4,p2",
+    "to": "MB4,g"
+   },
+   {
+    "from": "MB4,d",
+    "to": "PNB4,e_in"
+   },
+   {
+    "from": "MB4,s",
+    "to": "G78,p1"
+   },
+   {
+    "from": "MB4,b",
+    "to": "MB4,s"
+   },
+   {
+    "from": "RG3_3,p2",
+    "to": "RB4,p1"
+   },
+   {
+    "from": "RG3_3,p2",
+    "to": "LG4_1,p1"
+   },
+   {
+    "from": "LG4_1,p2",
+    "to": "RG4_1,p1"
+   },
+   {
+    "from": "RG4_1,p2",
+    "to": "CG4_1,p1"
+   },
+   {
+    "from": "CG4_1,p2",
+    "to": "G82,p1"
+   },
+   {
+    "from": "RG4_1,p2",
+    "to": "LG4_2,p1"
+   },
+   {
+    "from": "LG4_2,p2",
+    "to": "RG4_2,p1"
+   },
+   {
+    "from": "RG4_2,p2",
+    "to": "CG4_2,p1"
+   },
+   {
+    "from": "CG4_2,p2",
+    "to": "G86,p1"
+   },
+   {
+    "from": "RG4_2,p2",
+    "to": "LG4_3,p1"
+   },
+   {
+    "from": "LG4_3,p2",
+    "to": "RG4_3,p1"
+   },
+   {
+    "from": "VA,p1",
+    "to": "PNA5,ref"
+   },
+   {
+    "from": "PNA4,e_out",
+    "to": "PNA5,e_in"
+   },
+   {
+    "from": "PNA4,p2",
+    "to": "PNA5,p1"
+   },
+   {
+    "from": "RA5,p2",
+    "to": "MA5,g"
+   },
+   {
+    "from": "MA5,d",
+    "to": "PNA5,e_in"
+   },
+   {
+    "from": "MA5,s",
+    "to": "G92,p1"
+   },
+   {
+    "from": "MA5,b",
+    "to": "MA5,s"
+   },
+   {
+    "from": "RG4_3,p2",
+    "to": "RA5,p1"
+   },
+   {
+    "from": "VB,p1",
+    "to": "PNB5,ref"
+   },
+   {
+    "from": "PNB4,e_out",
+    "to": "PNB5,e_in"
+   },
+   {
+    "from": "PNB4,p2",
+    "to": "PNB5,p1"
+   },
+   {
+    "from": "RB5,p2",
+    "to": "MB5,g"
+   },
+   {
+    "from": "MB5,d",
+    "to": "PNB5,e_in"
+   },
+   {
+    "from": "MB5,s",
+    "to": "G96,p1"
+   },
+   {
+    "from": "MB5,b",
+    "to": "MB5,s"
+   },
+   {
+    "from": "RG4_3,p2",
+    "to": "RB5,p1"
+   },
+   {
+    "from": "RG4_3,p2",
+    "to": "LG5_1,p1"
+   },
+   {
+    "from": "LG5_1,p2",
+    "to": "RG5_1,p1"
+   },
+   {
+    "from": "RG5_1,p2",
+    "to": "CG5_1,p1"
+   },
+   {
+    "from": "CG5_1,p2",
+    "to": "G100,p1"
+   },
+   {
+    "from": "RG5_1,p2",
+    "to": "LG5_2,p1"
+   },
+   {
+    "from": "LG5_2,p2",
+    "to": "RG5_2,p1"
+   },
+   {
+    "from": "RG5_2,p2",
+    "to": "CG5_2,p1"
+   },
+   {
+    "from": "CG5_2,p2",
+    "to": "G104,p1"
+   },
+   {
+    "from": "RG5_2,p2",
+    "to": "LG5_3,p1"
+   },
+   {
+    "from": "LG5_3,p2",
+    "to": "RG5_3,p1"
+   },
+   {
+    "from": "VA,p1",
+    "to": "PNA6,ref"
+   },
+   {
+    "from": "PNA5,e_out",
+    "to": "PNA6,e_in"
+   },
+   {
+    "from": "PNA5,p2",
+    "to": "PNA6,p1"
+   },
+   {
+    "from": "RA6,p2",
+    "to": "MA6,g"
+   },
+   {
+    "from": "MA6,d",
+    "to": "PNA6,e_in"
+   },
+   {
+    "from": "MA6,s",
+    "to": "G110,p1"
+   },
+   {
+    "from": "MA6,b",
+    "to": "MA6,s"
+   },
+   {
+    "from": "RG5_3,p2",
+    "to": "RA6,p1"
+   },
+   {
+    "from": "VB,p1",
+    "to": "PNB6,ref"
+   },
+   {
+    "from": "PNB5,e_out",
+    "to": "PNB6,e_in"
+   },
+   {
+    "from": "PNB5,p2",
+    "to": "PNB6,p1"
+   },
+   {
+    "from": "RB6,p2",
+    "to": "MB6,g"
+   },
+   {
+    "from": "MB6,d",
+    "to": "PNB6,e_in"
+   },
+   {
+    "from": "MB6,s",
+    "to": "G114,p1"
+   },
+   {
+    "from": "MB6,b",
+    "to": "MB6,s"
+   },
+   {
+    "from": "RG5_3,p2",
+    "to": "RB6,p1"
+   },
+   {
+    "from": "RG5_3,p2",
+    "to": "LG6_1,p1"
+   },
+   {
+    "from": "LG6_1,p2",
+    "to": "RG6_1,p1"
+   },
+   {
+    "from": "RG6_1,p2",
+    "to": "CG6_1,p1"
+   },
+   {
+    "from": "CG6_1,p2",
+    "to": "G118,p1"
+   },
+   {
+    "from": "RG6_1,p2",
+    "to": "LG6_2,p1"
+   },
+   {
+    "from": "LG6_2,p2",
+    "to": "RG6_2,p1"
+   },
+   {
+    "from": "RG6_2,p2",
+    "to": "CG6_2,p1"
+   },
+   {
+    "from": "CG6_2,p2",
+    "to": "G122,p1"
+   },
+   {
+    "from": "RG6_2,p2",
+    "to": "LG6_3,p1"
+   },
+   {
+    "from": "LG6_3,p2",
+    "to": "RG6_3,p1"
+   },
+   {
+    "from": "VA,p1",
+    "to": "PNA7,ref"
+   },
+   {
+    "from": "PNA6,e_out",
+    "to": "PNA7,e_in"
+   },
+   {
+    "from": "PNA6,p2",
+    "to": "PNA7,p1"
+   },
+   {
+    "from": "RA7,p2",
+    "to": "MA7,g"
+   },
+   {
+    "from": "MA7,d",
+    "to": "PNA7,e_in"
+   },
+   {
+    "from": "MA7,s",
+    "to": "G128,p1"
+   },
+   {
+    "from": "MA7,b",
+    "to": "MA7,s"
+   },
+   {
+    "from": "RG6_3,p2",
+    "to": "RA7,p1"
+   },
+   {
+    "from": "VB,p1",
+    "to": "PNB7,ref"
+   },
+   {
+    "from": "PNB6,e_out",
+    "to": "PNB7,e_in"
+   },
+   {
+    "from": "PNB6,p2",
+    "to": "PNB7,p1"
+   },
+   {
+    "from": "RB7,p2",
+    "to": "MB7,g"
+   },
+   {
+    "from": "MB7,d",
+    "to": "PNB7,e_in"
+   },
+   {
+    "from": "MB7,s",
+    "to": "G132,p1"
+   },
+   {
+    "from": "MB7,b",
+    "to": "MB7,s"
+   },
+   {
+    "from": "RG6_3,p2",
+    "to": "RB7,p1"
+   },
+   {
+    "from": "RG6_3,p2",
+    "to": "LG7_1,p1"
+   },
+   {
+    "from": "LG7_1,p2",
+    "to": "RG7_1,p1"
+   },
+   {
+    "from": "RG7_1,p2",
+    "to": "CG7_1,p1"
+   },
+   {
+    "from": "CG7_1,p2",
+    "to": "G136,p1"
+   },
+   {
+    "from": "RG7_1,p2",
+    "to": "LG7_2,p1"
+   },
+   {
+    "from": "LG7_2,p2",
+    "to": "RG7_2,p1"
+   },
+   {
+    "from": "RG7_2,p2",
+    "to": "CG7_2,p1"
+   },
+   {
+    "from": "CG7_2,p2",
+    "to": "G140,p1"
+   },
+   {
+    "from": "RG7_2,p2",
+    "to": "LG7_3,p1"
+   },
+   {
+    "from": "LG7_3,p2",
+    "to": "RG7_3,p1"
+   },
+   {
+    "from": "VA,p1",
+    "to": "PNA8,ref"
+   },
+   {
+    "from": "PNA7,e_out",
+    "to": "PNA8,e_in"
+   },
+   {
+    "from": "PNA7,p2",
+    "to": "PNA8,p1"
+   },
+   {
+    "from": "RA8,p2",
+    "to": "MA8,g"
+   },
+   {
+    "from": "MA8,d",
+    "to": "PNA8,e_in"
+   },
+   {
+    "from": "MA8,s",
+    "to": "G146,p1"
+   },
+   {
+    "from": "MA8,b",
+    "to": "MA8,s"
+   },
+   {
+    "from": "RG7_3,p2",
+    "to": "RA8,p1"
+   },
+   {
+    "from": "VB,p1",
+    "to": "PNB8,ref"
+   },
+   {
+    "from": "PNB7,e_out",
+    "to": "PNB8,e_in"
+   },
+   {
+    "from": "PNB7,p2",
+    "to": "PNB8,p1"
+   },
+   {
+    "from": "RB8,p2",
+    "to": "MB8,g"
+   },
+   {
+    "from": "MB8,d",
+    "to": "PNB8,e_in"
+   },
+   {
+    "from": "MB8,s",
+    "to": "G150,p1"
+   },
+   {
+    "from": "MB8,b",
+    "to": "MB8,s"
+   },
+   {
+    "from": "RG7_3,p2",
+    "to": "RB8,p1"
+   },
+   {
+    "from": "RG7_3,p2",
+    "to": "RG,p1"
+   },
+   {
+    "from": "RG,p2",
+    "to": "VG,p1"
+   },
+   {
+    "from": "PNA8,e_out",
+    "to": "RTA,p1"
+   },
+   {
+    "from": "PNB8,e_out",
+    "to": "RTB,p1"
+   },
+   {
+    "from": "LAS,p2",
+    "to": "G152,p1"
+   },
+   {
+    "from": "LAS,p1",
+    "to": "DC1,p1"
+   },
+   {
+    "from": "DC1,p2",
+    "to": "OT1,p1"
+   },
+   {
+    "from": "DC1,p3",
+    "to": "PNA1,p1"
+   },
+   {
+    "from": "DC1,p4",
+    "to": "PNB1,p1"
+   },
+   {
+    "from": "PNA8,p2",
+    "to": "WGA,p1"
+   },
+   {
+    "from": "PNB8,p2",
+    "to": "WGB,p1"
+   },
+   {
+    "from": "WGA,p2",
+    "to": "DC2,p1"
+   },
+   {
+    "from": "WGB,p2",
+    "to": "DC2,p2"
+   },
+   {
+    "from": "DC2,p3",
+    "to": "OT2,p1"
+   },
+   {
+    "from": "DC2,p4",
+    "to": "ATT,p1"
+   },
+   {
+    "from": "ATT,p2",
+    "to": "TP,p1"
+   }
+  ],
+  "probes": [
+   {
+    "name": "ptx",
+    "at": "ATT,p2",
+    "color": "#6ecbf5"
+   },
+   {
+    "name": "v_head",
+    "at": "PNA1,e_in",
+    "color": "#e6862c"
+   },
+   {
+    "name": "v_tail",
+    "at": "PNA8,e_out",
+    "color": "#68bf77"
+   },
+   {
+    "name": "emf",
+    "at": "VIN,p1",
+    "color": "#c47ad9"
+   },
+   {
+    "name": "v_peak",
+    "at": "PNA6,e_in",
+    "color": "#dc2626"
+   }
+  ]
+ }
+}

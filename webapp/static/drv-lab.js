@@ -119,6 +119,15 @@ const drFigStack = { name: "The stack at rest",
     d.push(dot(x, 132), line([x, 132], [x + 100, 132]), text(x + 104, 136, `${v.out.toFixed(2)} V`, "a"), text(x - 8, 197, `${v.mn.toFixed(2)} V`, "c", "end"), text(x - 8, 71, `${v.mp.toFixed(2)} V`, "d", "end"));
     fetDraw(svg, d, "0 0 340 264");
   } };
+const drFigOne = { name: "The circuit", wide: true,
+  draw(svg, { now: r }) {
+    const { line, fet, cap, gnd, rail, dot, text } = fetArt, d = [], x = 250, mid = 92, v = `${r.o.vh.toFixed(1)} V`;
+    d.push(text(12, mid + 4, "16 Gb/s", "b"), line([62, mid], [90, mid]), `<path class="fa-p lk-ink" d="M90 ${mid - 20}v40L126 ${mid}zM126 ${mid}a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/>`, text(108, mid + 36, "predriver", "ref", "middle"));
+    d.push(line([134, mid], [190, mid]), dot(190, mid), line([190, 55], [190, 129]), line([190, 55], [x - 34, 55]), line([190, 129], [x - 34, 129]), fet(x, 30, "d", true), fet(x, 104, "a"), rail(x, 24), line([x, 24], [x, 30]), text(x + 16, 28, `supply, ${v}`), line([x, 80], [x, 104]), gnd(x, 154));
+    d.push(text(x + 10, 60, `PFET, ${3 * r.o.w} µm`, "d"), text(x + 10, 134, `NFET, ${r.o.w} µm`, "a"), dot(x, mid), line([x, mid], [430, mid]), dot(372, mid), cap(372, mid), gnd(372, mid + 34), text(386, mid + 22, "34 fF"));
+    d.push(`<circle class="fa-p lk-ok" cx="456" cy="${mid}" r="26"/>`, `<path class="fa-p lk-b" d="M420 ${mid - 32}h130m-6 -5l6 5l-6 5"/>`, text(456, mid + 4, "ring", "ok", "middle"), text(420, mid - 40, "laser", "b"), text(550, mid - 40, "modulated", "b", "end"));
+    fetDraw(svg, d, "0 0 570 170");
+  } };
 const drFigRing = { name: "What the ring makes of it", legend: [["b", "one"], ["d", "zero"], ["ok", "laser"]],
   draw(svg, { now: r }) {
     const ring = drRing({}), L = r.light, at = by => labRange(-150, 300, 181).map(pm => [pm, ring.through(pm - by)]);
@@ -145,7 +154,7 @@ const DR_CHAPTERS = [
       <p>Above that, hot carriers damage the channel and the 4 nm gate oxide wears out. It does not fail at once. It fails in the field.</p>`,
     ask: "Raise the supply until 60% of the light is modulated. Then read the voltage across the transistors.",
     goal({ now: r }) { const ok = r.light.oma >= .6; return [ok, ok ? `${Math.round(r.light.oma * 100)}% at ${r.o.vh.toFixed(1)} V, and ${drV(r.peak)} across transistors that are rated for 1.95 V. The light wants a voltage that no single transistor here can hold.` : `${Math.round(r.light.oma * 100)}% of the light. ${r.stress > DR.rated ? "The rating is already exceeded." : ""}`]; },
-    figs: [drFigEye, drFigRing, drFigPeaks, drFigOma],
+    figs: [drFigOne, drFigEye, drFigRing, drFigPeaks, drFigOma],
   },
   {
     name: "Share the voltage", start: { ...DR_START }, knobs: ["bit", "vc"],
@@ -218,23 +227,8 @@ const DR_CHAPTERS = [
     figs: [drFigGates, drFigEye, drFigRing],
   },
   {
-    name: "What the light needs", start: { ...DR_START, vc: .2, late: 0 }, knobs: ["vh"],
-    text: "3.6 V was a round number. The ring decides what is really needed, and its response is a resonance, not a straight line. Lower the supply and compare what you lose in light with what the transistors gain.",
-    math: ({ now: r }) => String.raw`<p>The passed light near resonance is</p>
-      $$T=1-\frac{1-T_0}{1+(2\delta/\Delta\lambda)^2}$$
-      <p>When the swing already moves the resonance by most of its width, further volts only push along the flat part of the curve. Against 3.6 V you lose now</p>
-      $$${(10 * Math.log10(drRun({ ...r.o, vh: 3.6 }).light.oma / Math.max(1e-3, r.light.oma))).toFixed(2)}\ \text{dB}$$
-      <p>while the energy goes with $V^2$, and the worst drain-source voltage almost one to one with the supply.</p>`,
-    ask: "Find the lowest supply that costs no more than 0.6 dB of modulated light.",
-    goal(s) {
-      const loss = q => 10 * Math.log10(drRun({ ...q.o, vh: 3.6 }).light.oma / Math.max(1e-3, q.light.oma)), r = s.now, l = loss(r), ok = l <= .6 && loss(drRun({ ...r.o, vh: +(r.o.vh - .1).toFixed(1) })) > .6;
-      return [ok, ok ? `${r.o.vh.toFixed(1)} V: ${l.toFixed(2)} dB less light, ${Math.round((1 - r.joule / drRun({ ...r.o, vh: 3.6 }).joule) * 100)}% less energy, and the worst transistor is down to ${drV(r.peak)}. The best cure for stress is to ask for less voltage.` : l > .6 ? `${l.toFixed(2)} dB is too much.` : `${l.toFixed(2)} dB. There is room below.`];
-    },
-    figs: [drFigOma, drFigRing, drFigPeaks, drFigEye],
-  },
-  {
     name: "Your driver", start: { ...DR_START, w: 40, fan: 2 }, knobs: ["vh", "vc", "kc", "w", "fan"],
-    text: "Build the driver for a real ring. This lab allows 2.3 V for the short peaks between drain and source. That number is an assumption, and your foundry's reliability team would have to confirm it.",
+    text: "Build the driver for a real ring. The supply is yours too: 3.6 V was only a round number, and past some swing the ring gives little more light. This lab allows 2.3 V for the short peaks between drain and source. That number is an assumption, and your foundry's reliability team would have to confirm it.",
     math: ({ now: r }) => String.raw`<p>Your driver:</p>
       $$\begin{array}{l|cc}&\text{NFET}&\text{PFET}\\\hline\text{outer, }\mu\text{m}&${r.o.w}&${3 * r.o.w}\\\text{cascode, }\mu\text{m}&${+(r.o.w * r.o.kc).toFixed(1)}&${+(3 * r.o.w * r.o.kc).toFixed(1)}\\\text{gate, V}&${(1.8 + r.o.vc).toFixed(2)}&${(r.o.vh - 1.8 - r.o.vc).toFixed(2)}\end{array}$$
       <p>Above 1.95 V for ${(r.over * 100).toFixed(0)}% of the time.</p>

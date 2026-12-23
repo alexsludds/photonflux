@@ -109,11 +109,12 @@ const daProduct = r => 10 ** (r.gain / 20) * r.bw;
 const DA_NOISY = DA_F.findIndex(f => f >= 10e9 - 1e6), DA_40 = DA_F.findIndex(f => f >= 40e9 - 1e6);
 
 const DA_BY_F = { from: 0, to: 60, name: "Frequency (GHz)" }, daLine = a => Array.from(a, (v, i) => [DA_F[i] / 1e9, v]);
-const daFigGain = { name: "Gain, S21", wide: true, legend: [["a", "now"], ["ref", "one 320 µm transistor"], ["ink", "3 dB down"]],
+const daFigGain = { name: "Gain, S21", legend: [["a", "now"], ["ref", "one 320 µm transistor"], ["ink", "3 dB down"]],
   draw(svg, { now: r }) {
     const ref = daLump(320);
     labPlot(svg, { x: DA_BY_F, y: { from: -10, to: 16, name: "dB" }, marks: [{ y: 0 }], lines: [{ at: r === ref ? [] : daLine(ref.s21), k: "ref", dash: true }, { at: daLine(r.s21), k: "a", wide: true }], dots: r.bw < DA_F.at(-1) ? [{ x: r.bw / 1e9, y: r.gain - 3, k: "ink", r: 6, text: daGhz(r.bw) }] : [] });
   } };
+const daFigGainWide = { ...daFigGain, wide: true };
 const daFigMatch = { name: "Reflections", legend: [["b", "input, S11"], ["d", "output, S22"]],
   draw(svg, { now: r }) { labPlot(svg, { x: DA_BY_F, y: { from: -40, to: 0, name: "dB" }, marks: [{ y: -12, k: "ok", text: "−12 dB" }], lines: [{ at: daLine(r.s11), k: "b", wide: true }, { at: daLine(r.s22), k: "d", wide: true }] }); } };
 const daFigBack = { name: "From output back to input, S12", legend: [["bad", "now"]],
@@ -151,26 +152,42 @@ const daFigNoise = { name: "Noise added, against the source's own", legend: [["b
   draw(svg, { now: r }) { const line = k => daLine(r.nf.map(q => q[k])); labPlot(svg, { x: { from: 0, to: 40, name: "Frequency (GHz)" }, y: { from: 0, to: 2.5, name: "Times the source" }, lines: [{ at: line("other"), k: "ref" }, { at: line("transistors"), k: "bad", wide: true }, { at: line("gate end"), k: "b", wide: true }] }); } };
 const daFigNf = { name: "Noise figure", legend: [["a", "now"], ["ref", "one 320 µm transistor"]],
   draw(svg, { now: r }) { labPlot(svg, { x: { from: 0, to: 40, name: "Frequency (GHz)" }, y: { from: 0, to: 10, name: "dB" }, marks: [{ y: 3.6, k: "ok", text: "3.6 dB" }], lines: [{ at: daLine(daLump(320).nf.map(q => q.f)), k: "ref", dash: true }, { at: daLine(r.nf.map(q => q.f)), k: "a", wide: true }], dots: [{ x: 10, y: r.nf[DA_NOISY].f, k: "ink", r: 6 }] }); } };
-const daFigSheet = { name: "Two lines and a row of transistors",
+// The circuit, with at most four of its cells drawn.
+const daSheet = (r, d) => {
+  const { line, fet, coil, res, cap, gnd, dot, wave, text } = fetArt, o = r.o, m = Math.min(4, o.n), top = 36, low = o.casc ? 204 : 152, X = k => 170 + k * 100, gap = o.n > m ? 74 : 0, end = X(m - 1) + gap;
+  d.push(wave(18, low), gnd(18, low + 34), line([18, low], [26, low]), res(26, low, false), text(46, low - 14, "source, 50 Ω", "b", "middle"), line([66, low], [76, low]), coil(76, low), line([126, low], [X(0) - 34, low]));
+  d.push(line([X(0), top], [130, top]), coil(80, top), line([80, top], [40, top]), res(40, top), gnd(40, top + 40), text(50, top + 26, "50 Ω", "ref"));
+  for (let k = 0; k < m; k++) {
+    const x = X(k), q = o.casc ? 122 : 72;
+    d.push(line([x, 72], [x, top]), dot(x, top), fet(x, q, "a"), line([x - 34, q + 25], [x - 34, low]), dot(x - 34, low), gnd(x, q + 50), text(x + 6, q + 30, `${+o.w.toFixed(1)} µm`, "a"));
+    if (o.casc) d.push(fet(x, 72, "d"), line([x - 34, 97], [x - 42, 97]));
+    if (r.extra > 1e-17) d.push(cap(x + 18, top), gnd(x + 18, top + 34));
+    if (k < m - 1) d.push(line([x, top], [x + 32, top]), coil(x + 32, top), line([x + 82, top], [x + 100, top]), line([x - 34, low], [x - 9, low]), coil(x - 9, low), line([x + 41, low], [x + 66, low]));
+  }
+  const last = X(m - 1);
+  if (gap) d.push(line([last, top], [last + 34, top]), line([last - 34, low], [last, low]), text(last + 80, 104, `${o.n - m} more`, "ink", "middle"), text(last + 54, top + 4, "· · ·", "ink", "middle"), text(last + 20, low + 4, "· · ·", "ink", "middle"));
+  d.push(line([end, top], [end + 32, top]), coil(end + 32, top), line([end + 82, top], [end + 104, top]), dot(end + 104, top), res(end + 104, top), gnd(end + 104, top + 40), text(end + 116, top + 26, "load, 50 Ω", "a"), text(end + 112, top - 6, "out", "a"));
+  d.push(line([end - 34, low], [end - 9, low]), coil(end - 9, low), line([end + 41, low], [end + 66, low]), res(end + 66, low), gnd(end + 66, low + 40), text(end + 78, low + 26, "50 Ω", "ref"));
+  d.push(text(X(0) + 20, 14, `drain line, ${amUnit(r.ld, "H")} between cells${r.extra > 1e-17 ? `, ${amUnit(r.extra, "F")} added at each drain` : ""}`, "a"), text(X(0) - 40, low + 24, `gate line, ${amUnit(r.lg, "H")} between cells, half at the ends`, "b"));
+  d.unshift('<g class="fa-big">');
+  d.push("</g>");
+  return `0 0 ${end + 200} ${low + 50}`;
+};
+const daFigSheet = { name: "The circuit: two lines and a row of transistors", wide: true, draw(svg, { now: r }) { const d = [], box = daSheet(r, d); fetDraw(svg, d, box); } };
+const daFigPlan = { name: "Where this lab goes: the same width, spread along two lines", wide: true, draw(svg) { const d = [], box = daSheet(daRun({ n: 8, w: 40, vgs: .95, casc: false, pad: 0, lift: 1 }), d); fetDraw(svg, d, box); } };
+const daFigOne = { name: "The circuit now: one transistor",
   draw(svg, { now: r }) {
-    const { line, fet, coil, res, gnd, dot, wave, text } = fetArt, d = [], n = Math.min(3, r.o.n), top = 34, low = 150, X = k => 96 + k * 74;
-    for (let k = 0; k < n; k++) {
-      const x = X(k);
-      d.push(fet(x, 66, "a"), line([x, 66], [x, top]), dot(x, top), line([x - 34, 91], [x - 34, low]), dot(x - 34, low), line([x, 116], [x, 120]), gnd(x, 120));
-      if (k < n - 1) d.push(coil(x + 12, top), line([x, top], [x + 12, top]), line([x + 62, top], [x + 74, top]), coil(x - 22, low), line([x - 34, low], [x - 22, low]), line([x + 28, low], [x + 40, low]));
-    }
-    const end = X(n - 1);
-    d.push(line([X(0) - 34, low], [26, low]), wave(26, low), gnd(26, low + 34), text(30, low - 8, "in", "b"), line([X(0), top], [40, top], [40, top + 4]), res(40, top + 4), gnd(40, top + 34), text(18, top - 8, "50 Ω", "ref"));
-    d.push(line([end, top], [end + 46, top]), dot(end + 46, top), text(end + 52, top + 4, "out", "a"), line([end - 34, low], [end + 26, low], [end + 26, low + 2]), res(end + 26, low + 2), gnd(end + 26, low + 32), text(end + 36, low + 20, "50 Ω", "ref"));
-    d.push(text(150, 14, `drain line, ${amUnit(r.ld, "H")} a coil`, "a", "middle"), text(150, low + 22, `gate line, ${amUnit(r.lg, "H")} a coil`, "b", "middle"));
-    if (r.o.n > 3) d.push(text(end + 16, 92, `and ${r.o.n - 3} more`, "ref"));
-    fetDraw(svg, d, "0 0 340 200");
+    const { line, fet, res, gnd, dot, wave, text } = fetArt, d = [], x = 214, low = 105, top = 46;
+    d.push(wave(20, low), gnd(20, low + 34), line([20, low], [36, low]), res(36, low, false), text(56, low - 14, "source, 50 Ω", "b", "middle"), line([76, low], [x - 34, low]), dot(126, low), res(126, low), gnd(126, low + 40), text(138, low + 26, "50 Ω", "ref"));
+    d.push(fet(x, 80, "a"), gnd(x, 130), text(x + 10, 110, `${r.o.w} µm`, "a"), line([x, 80], [x, top], [x + 110, top]), dot(x + 50, top), res(x + 50, top), gnd(x + 50, top + 40), text(x + 40, top + 26, "50 Ω", "ref", "end"));
+    d.push(dot(x + 110, top), res(x + 110, top), gnd(x + 110, top + 40), text(x + 122, top + 26, "load, 50 Ω", "a"), text(x + 118, top - 6, "out", "a"));
+    fetDraw(svg, d, "0 0 400 170");
   } };
 
 const DA_CHAPTERS = [
   {
     name: "One big transistor", start: { ...DA_START, view: "lump" }, knobs: ["big"],
-    text: `The job: 9 dB of gain between 50 Ω and 50 Ω, from DC to as high as SKY130 will go. Laser drivers and test equipment need exactly that. Start with one transistor, matched at both ends with a resistor, and make it wide
+    text: `The job: 9 dB of gain between 50 Ω and 50 Ω, from DC to as high as SKY130 will go. Laser drivers and test equipment need exactly that. The top drawing is where this lab ends up. Below it is the obvious way, to start with: one transistor, matched at both ends with a resistor. Make it wide
       enough.`,
     math: ({ now: r }) => String.raw`<p>The load and its matching resistor leave 25 Ω for the drain:</p>
       $$S_{21}=g_m\frac{Z_0}{2}=${amTexU(r.gm, "S")}\cdot25\ \Omega=${(r.gm * 25).toFixed(2)}$$
@@ -181,7 +198,7 @@ const DA_CHAPTERS = [
       <p>$f_T$ is ${(r.m.gm / 2 / Math.PI / r.m.cgg / 1e9).toFixed(0)} GHz here. You have ${(daProduct(r) / 1e9).toFixed(0)} GHz, because the Miller effect and the gate's own resistance take their share.</p>`,
     ask: "Reach a gain of 8.5 dB. Then look at what is left of the bandwidth.",
     goal(s) { const r = s.now, ok = r.gain >= 8.5; return [ok, ok ? `${daSay(r.gain)}, and only ${daGhz(r.bw)}. Every width sits on the same curve. ${daMw(r.watts)} buys gain or speed, never both.` : `${daSay(r.gain)} with ${daGhz(r.bw)}.`]; },
-    figs: [daFigGain, daFigTrade, daFigMatch],
+    figs: [daFigPlan, daFigOne, daFigTrade, daFigGain, daFigMatch],
   },
   {
     name: "Hide the capacitor", start: { ...DA_START, view: "cut", cut: 1 }, knobs: ["cut"],
@@ -195,7 +212,7 @@ const DA_CHAPTERS = [
       $$t=n\sqrt{LC}=${(r.o.n * r.cg * DA.z * 1e12).toFixed(0)}\ \text{ps}$$`,
     ask: "Cut until the bandwidth reaches 25 GHz.",
     goal(s) { const r = s.now, ok = r.bw >= 25e9; return [ok, ok ? `${daGhz(r.bw)} instead of ${daGhz(daLump(320).bw)}, with the same ${DA_TOTAL} µm, the same ${daMw(r.watts)} and the same gain. ${r.o.n > 5 ? "Finer cuts no longer help: something other than the cutoff sets the limit now." : "Try finer cuts too. They stop helping, although the cutoff keeps rising."}` : `${daGhz(r.bw)}. The cutoff of this line is ${(r.fc / 1e9).toFixed(0)} GHz.`]; },
-    figs: [daFigGain, daFigSheet, daFigMatch],
+    figs: [daFigSheet, daFigGainWide, { ...daFigMatch, wide: true }],
   },
   {
     name: "Arrive together", start: { ...DA_START, pad: 0 }, knobs: ["pad"],
@@ -208,7 +225,7 @@ const DA_CHAPTERS = [
       <p>Waves also leave toward the other end of the drain line. There they do not add, and a resistor absorbs what is left.</p>`,
     ask: "Add capacitance to the drains until the bandwidth passes 27 GHz.",
     goal(s) { const r = s.now, ok = r.bw >= 27e9; return [ok, ok ? `${daGhz(r.bw)}. You added ${amUnit(r.extra * r.o.n, "F")} of capacitance to the output of an amplifier, and it became ${(r.bw / daRun({ ...r.o, pad: 0 }).bw).toFixed(1)} times faster. On a line, timing matters more than capacitance.` : s.tried.size > 1 ? `${daGhz(r.bw)}. The arrows ${r.o.pad > 1 ? "turn the other way now: the drain line is too slow." : "still turn away from each other."}` : ""]; },
-    figs: [daFigGain, daFigSum, daFigSheet],
+    figs: [daFigSheet, daFigGainWide, { ...daFigSum, wide: true }],
   },
   {
     name: "Add, do not multiply", start: { ...DA_START, n: 2 }, knobs: ["n"],
@@ -220,7 +237,7 @@ const DA_CHAPTERS = [
       <p>So the line works even where a single transistor has less than unity gain. That is why it was invented: in 1936 for vacuum tubes, and since then for every technology that is asked to exceed itself.</p>`,
     ask: "How many of these cells give 8.5 dB?",
     goal(s) { const r = s.now, ok = r.gain >= 8.5 && r.bw >= 20e9; return [ok, ok ? `${r.o.n} cells: ${daSay(r.gain)} up to ${daGhz(r.bw)}. In a chain they would lose ${Math.round(-daLump(r.o.w).gain * r.o.n)} dB.` : r.gain >= 8.5 ? `${daSay(r.gain)}, but the bandwidth is down to ${daGhz(r.bw)}. Fewer will do.` : `${daSay(r.gain)}.`]; },
-    figs: [daFigChain, daFigGain],
+    figs: [daFigSheet, daFigChain, daFigGainWide],
   },
   {
     name: "The last one starves", start: { ...DA_START, n: 16 }, knobs: ["n"],
@@ -233,7 +250,7 @@ const DA_CHAPTERS = [
       <p>$\alpha_g$ grows with $f^2$, so the best number depends on where you want the gain. It also explains chapter 2: cutting finer leaves the total loss as it was.</p>`,
     ask: "Find the number of cells with the most gain at 40 GHz.",
     goal(s) { const r = s.now, best = Math.max(...DA_KNOBS.n.values.map(n => daRun({ ...r.o, n }).s21[DA_40])), ok = r.s21[DA_40] >= best - .02; return [ok, ok ? `${r.o.n} cells, ${daSay(r.s21[DA_40])}. Twice as many give less there, for twice the current. At low frequency more would still help, so extra cells only tilt the response.` : s.tried.size > 1 ? `${daSay(r.s21[DA_40])} at 40 GHz.` : ""]; },
-    figs: [daFigGates, daFigCells, daFigGain],
+    figs: [daFigSheet, daFigGates, daFigCells, daFigGainWide],
   },
   {
     name: "Keep the lines apart", start: { ...DA_START }, knobs: ["casc", "n"],
@@ -249,7 +266,7 @@ const DA_CHAPTERS = [
       const r = s.now, ok = r.back <= -18 && r.backOut <= -18 && r.gain >= 9.5, plain = daRun({ ...r.o, casc: false });
       return [ok, ok ? `S11 ${daSay(r.back)}, S22 ${daSay(r.backOut)}, and almost nothing leaks back from output to input. The plain cell had an S22 of ${daSay(plain.backOut)}. The price: ${daGhz(r.bw)} of bandwidth against ${daGhz(plain.bw)}. In faster processes the cascode usually wins outright. Here its middle node is too slow.` : !r.o.casc ? `S22 is ${daSay(r.backOut)}. Fewer cells help the match, but not the gain.` : r.gain < 9.5 ? `Clean, but only ${daSay(r.gain)}.` : `S11 ${daSay(r.back)}, S22 ${daSay(r.backOut)}.`];
     },
-    figs: [daFigGain, daFigMatch, daFigBack],
+    figs: [daFigSheet, daFigGainWide, daFigMatch, daFigBack],
   },
   {
     name: "The forgotten half", start: { ...DA_START, n: 6, casc: false }, knobs: ["n"],
@@ -263,7 +280,7 @@ const DA_CHAPTERS = [
     ask: "Why does the noise fall between 1 and 10 GHz? Then get the noise figure at 10 GHz to 3.6 dB or less.",
     answers: [["The transistors get quieter", () => "Their curve hardly moves down there. Another one drops to almost nothing."], ["The end resistor's noise runs backward and cancels", () => "Yes. It reaches the transistors in the wrong order, so their outputs no longer add up.", true], ["The coils filter it out", () => "Coils pass everything up to the cutoff, which is far above."]],
     goal(s) { const r = s.now, f = r.nf[DA_NOISY].f, ok = s.answered && f <= 3.6; return [ok, ok ? `${f.toFixed(1)} dB with ${r.o.n} cells. One wide transistor with the same matching resistors has ${daLump(320).nf[DA_NOISY].f.toFixed(1)} dB, because its resistor noise and its signal arrive together. Distance is what tells them apart.` : s.answered ? `${f.toFixed(1)} dB.` : ""]; },
-    figs: [daFigNoise, daFigNf, daFigGain],
+    figs: [daFigSheet, daFigNoise, daFigNf, daFigGainWide],
   },
   {
     name: "What SKY130 can do", start: { ...DA_START, n: 4, w: 40, vgs: 1.05 }, knobs: ["n", "w", "vgs", "pad", "lift"],
@@ -284,7 +301,7 @@ const DA_CHAPTERS = [
       return [ok, ok ? `Done: ${daSay(r.gain)} up to ${daGhz(r.bw)} for ${daMw(r.watts)}. A single transistor with this gain stops at about ${(daLump(320).bw / 1e9).toFixed(0)} GHz. Gain times bandwidth is ${(daProduct(r) / 1e9).toFixed(0)} GHz, above the transistor's own ${(r.m.gm / 2 / Math.PI / r.m.cgg / 1e9).toFixed(0)} GHz. The editor opens the whole thing.`
         : r.gain < DA_LAST.gain ? "More total width, or more bias, for gain." : r.watts > DA_LAST.watts ? "Too much power. The gate bias is the strongest lever." : r.bw < DA_LAST.bw ? `${daGhz(r.bw)}. Check the timing of the two lines, and the impedance of the gate line.` : "The output line is not at 50 Ω. What does the capacitor at each drain do to its reflection?"];
     },
-    figs: [daFigTrade, daFigMatch, daFigGain],
+    figs: [daFigSheet, daFigTrade, daFigMatch, daFigGainWide],
   },
 ];
 

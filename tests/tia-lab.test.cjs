@@ -21,7 +21,7 @@ test("the closed form agrees with nodal analysis, gain and noise", () => {
 test("the error rate at the least light is the target, by brute force over the bits", () => {
   // Every pattern of the eleven cursors around the main one, for a receiver whose other cursors are tiny.
   const [log, isi] = get(`(() => {
-    const r = tiRun({ ...TI_START, w: 30, rf: 1500, eq: "both" }), b = r.best, c = b.rest.slice(0, 13).filter(x => Math.abs(x) > 1e-4 * b.h).slice(0, 13).map(x => x * r.amps);
+    const r = tiRun({ ...TI_START, w: 30, rf: 1500, ffe: 3, dfe: 1 }), b = r.best, c = b.rest.slice(0, 13).filter(x => Math.abs(x) > 1e-4 * b.h).slice(0, 13).map(x => x * r.amps);
     let p = 0;
     for (let m = 0; m < 1 << c.length; m++) { let v = b.h * r.amps; for (let j = 0; j < c.length; j++) v += m >> j & 1 ? c[j] : -c[j]; p += eqTail(v / b.sigma); }
     return [Math.log10(p / (1 << c.length)), c.length]; })()`);
@@ -30,17 +30,33 @@ test("the error rate at the least light is the target, by brute force over the b
 
 test("noise, delay and equalization move the way the text says", () => {
   const r = o => get("o => tiRun({ ...TI_START, ...o })")(o);
-  assert.equal(r({ rf: 400, gd: 40e-12 }).hiss, r({ rf: 400 }).hiss);
-  assert.equal(r({ rf: 400, gd: 40e-12 }).bw, r({ rf: 400 }).bw);
-  assert.ok(r({ rf: 400, gd: 40e-12 }).dbm - r({ rf: 400 }).dbm > 1.5);
-  const best = eq => get("eq => tiLess(tiAll({ r: 0, lin: 0, gd: 0, eq }))")(eq);
-  assert.ok(best("ffe5").bw < .7 * best("none").bw && best("ffe5").dbm < best("none").dbm - 2);
+  assert.ok(Math.abs(r({ rf: 400, gd: 40e-12 }).hiss / r({ rf: 400 }).hiss - 1) < 1e-9);
+  assert.ok(Math.abs(r({ rf: 400, gd: 40e-12 }).bw / r({ rf: 400 }).bw - 1) < 1e-9);
+  assert.ok(r({ rf: 500, gd: 60e-12 }).dbm - r({ rf: 500 }).dbm > 1.5);
+  const best = ffe => get("ffe => tiLess(tiAll({ r: 0, lin: 0, gd: 0, ffe, dfe: 0 }))")(ffe);
+  assert.ok(best(5).bw < .7 * best(0).bw && best(5).dbm < best(0).dbm - 2);
 });
 
 test("the best front end depends on the DSP after it and on the error rate", () => {
-  const best = (eq, fec) => get("(eq, fec) => tiLess(tiAll({ r: 0, lin: 0, gd: 0, eq, fec }))")(eq, fec);
-  assert.ok(best("all", false).bw < .5 * best("none", false).bw);
+  const best = (dsp, fec) => get("(dsp, fec) => tiLess(tiAll({ r: 0, lin: 0, gd: 0, ffe: dsp ? 5 : 0, dfe: dsp ? 2 : 0, fec }))")(dsp, fec);
+  assert.ok(best(true, false).bw < .5 * best(false, false).bw);
   // Without interference, the error rate alone would be worth 10 log10(7.03 / 3.49) = 3.0 dB.
-  const gain = best("none", false).dbm - best("none", true).dbm;
+  const gain = best(false, false).dbm - best(false, true).dbm;
   assert.ok(gain > 3 && gain < 4.5, String(gain));
+});
+
+test("taps of opposite sign change the delay and not the loss, and the equalizer finds them", () => {
+  const f = get("(taps, hz) => tiFilter(taps, 1, hz)");
+  for (const hz of [1e9, 5e9, 11e9]) assert.ok(Math.abs(f([-.05, 1, .05], hz).db) < .05);
+  assert.ok(Math.abs((f([-.05, 1, .05], 0).delay - f([-.05, 1, .05], 12.5e9).delay) / (4 * .05 * 40e-12) - 1) < 1e-6);
+  assert.ok(Math.abs(f([.05, 1, .05], 3e9).delay) < 1e-18);
+  const open = get("(gd, early, late) => tiLink({ gd, early, late }).open");
+  assert.ok(open(0, 0, 0) > .99 && open(60e-12, -.24, .2) > open(60e-12, 0, 0) + .2);
+  const taps = gd => get("gd => { const b = tiRun({ ...TI_START, ffe: 5, gd }).best; return [-1, 1].map(k => b.taps[b.pre + k]); }")(gd), [a, b] = taps(0), [c, d] = taps(60e-12);
+  assert.ok(c < a - .2 && d > b + .2, [a, b, c, d].join());
+});
+
+test("the delay slider leaves the magnitude alone", () => {
+  const [a, b] = get("[0, 60e-12].map(gd => Array.from(tiRun({ ...TI_START, gd }).db))");
+  assert.ok(a.every((x, i) => Math.abs(x - b[i]) < 1e-9));
 });

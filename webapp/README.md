@@ -262,7 +262,8 @@ adds degeneration and the cascode.
 against the device. It then sizes an amplifier from tables for speed, gain, noise and swing, and shows why bias is distributed as a current.
 
 **A quiet receiver front end** maps noise against bandwidth for a transimpedance amplifier at 25 Gb/s, judged by
-receiver sensitivity. It then adds group delay variation and compares a CTLE, an FFE and a DFE.
+receiver sensitivity. It then designs the amplifier together with its
+equalizer, and shows on its own what group delay variation does and how the taps of an FFE undo it.
 
 **Twice the supply** stacks 1.8 V transistors to drive a ring modulator at 16 Gb/s. Every setting is a
 transient, because the stress that matters appears only while the output moves.

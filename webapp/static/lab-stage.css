@@ -216,6 +216,15 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 .lk-band { fill:var(--k); opacity:.13; }
 .lk-dot { fill:var(--k); stroke:var(--canvas); stroke-width:1; }
 .lab-stage .lk-key::before { background:var(--k); }
+:is(#ec-lab, #fec-lab) .rl-math p + p { margin-top:12px; }
+.lk-body > .rl-math h4:first-child { margin-top:0; }
+.lk-figs :is(.ec-ring, .ec-tile) { fill:var(--k); fill-opacity:.12; stroke:var(--k); stroke-width:2; }
+.lk-figs .ec-bit { fill:var(--k); } .lk-figs .ec-here { fill:none; stroke:var(--ink); stroke-width:3; }
+.lk-figs text.ec-face { fill:var(--ink); stroke:none; font-size:22px; font-weight:700; } .lk-figs .ec-bit + text.ec-face { fill:var(--canvas); } .lk-figs .ec-bit + text.ec-plain { fill:var(--ink); }
+.lk-figs text.ec-small { font-size:14px; }
+.lk-figs text.ec-say { fill:var(--k, var(--ink-2)); stroke:none; font-size:14px; font-weight:500; }
+.lk-figs [data-go] { cursor:pointer; outline:none; } .lk-figs [data-go]:hover :is(rect, circle) { stroke:var(--ink); stroke-width:3; }
+.lk-figs [data-go]:focus-visible :is(rect, circle) { stroke:var(--ink); stroke-width:4; }
 
 /* link layers lab */
 .sk-box { fill:var(--k); fill-opacity:.16; stroke:var(--k); stroke-opacity:.6; } .sk-full { fill-opacity:.8; stroke:none; } .sk-on { fill-opacity:1; }

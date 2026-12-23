@@ -179,7 +179,7 @@
   },
   {
    "title": "Integral control",
-   "body": "The I term adds up the error over time. As long as any error is left, its output keeps changing. It can only rest when the error is **zero**, so it removes the error that P leaves behind.\n\n`OI` is an op-amp integrator. Its input resistor turns the error into a current, and that current charges `CI`:\n\n$$\\frac{1}{\\tau_I}\\int e\\,dt,\\qquad \\tau_I = R_I C_I$$\n\nA **smaller** $\\tau_I$ means stronger integral action.\n\nThe comparison starts with the integrator switched off, then uses 4 µs, 2 µs and 1 µs. With integral action every curve ends at 1 V. The strongest setting gets there first, then overshoots by 44%.",
+   "body": "The I term adds up the error over time. As long as any error is left, its output keeps changing. It can only rest when the error is **zero**, so it removes the error that P leaves behind.\n\n`OI` is an op-amp integrator. Its input resistor turns the error into a current, and that current charges `CI`:\n\n$$\\frac{1}{\\tau_I}\\int e\\,dt,\\qquad \\tau_I = R_I C_I$$\n\nA **smaller** $\\tau_I$ means stronger integral action.\n\nThe comparison starts with the integrator switched off, then uses 4 µs, 2 µs and 1 µs. With integral action every curve heads for 1 V. The weakest setting, 4 µs, is still 2% short at the end of the plot. The strongest setting gets there first, then overshoots by 44%.",
    "focus": {
     "RI": "sets the integral time",
     "CI": "stores the sum of past error"
@@ -271,14 +271,14 @@
      "q": "RDS.R*CD.C"
     },
     "expr": "((w) => 180/PI*atan2(w*d/(1+q*q*w*w) - 1/(w*i), k + d*q*w*w/(1+q*q*w*w)))(2*PI*pow(10,x))",
-    "marker": "5.3",
+    "marker": "5.1",
     "ylim": [
      -90,
      90
     ],
     "xlabel": "Frequency, log10 (Hz): 4 is 10 kHz, 7 is 10 MHz",
     "ylabel": "Controller phase (deg)",
-    "caption": "Phase of the controller. The dot is at 200 kHz, near the crossover."
+    "caption": "Phase of the controller. The dot is at 126 kHz, near the crossover."
    },
    "knobs": [
     {

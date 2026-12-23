@@ -1881,7 +1881,7 @@ def _bw_3db(freqs, mag_db):
     return None
 
 
-def _transfer_traces(results, freqs, optical, log, scalars=None) -> list[dict]:
+def _transfer_traces(results, freqs, optical, log, scalars) -> list[dict]:
     """Magnitude and phase traces of the _ac_transfer responses.
 
     A vdc drive gives the voltage gain [dB], an idc drive the transimpedance
@@ -1942,10 +1942,8 @@ def _loop_traces(suffix, p_out, H, mag_db, freqs, log, scalars) -> list[dict]:
     log.append(f"gain margin({suffix}) = {m['gm']:.1f} dB" if "gm" in m else
                f"gain margin({suffix}): the phase does not cross -180 deg in "
                "this sweep")
-    if scalars is not None:
-        scalars += [{"name": f"{k}_{suffix}", "value": m[k], "unit": u}
-                    for k, u in (("fc", "Hz"), ("pm", "deg"), ("gm", "dB"))
-                    if k in m]
+    scalars += [{"name": f"{k}_{suffix}", "value": m[k], "unit": u}
+                for k, u in (("fc", "Hz"), ("pm", "deg"), ("gm", "dB")) if k in m]
     return [{"name": f"loop gain {suffix}{tag}", "domain": "electrical",
              "unit": "dB", "loop": True, "values": mag_db.tolist(),
              "probe": p_out, "step_frac": 1.0},

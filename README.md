@@ -164,9 +164,9 @@ volts).
   interactive lessons, a lesson editor, and searchable reference testbenches.
   Open **Learn → Guided experiments** to drive a ring at 53 GBd with SKY130,
   design a PAM4 ring transmitter, reopen a PAM4 electrical eye with equalization,
-  go beyond the DFE with sequence detection (MLSD), or keep a ring locked to its laser. Six longer
+  go beyond the DFE with sequence detection (MLSD), or keep a ring locked to its laser. Seven longer
   labs cover traveling-wave modulators, floating taps, clock recovery, multipath interference,
-  coherent carrier recovery and Vernier lasers. [Compare runs, inspect
+  coherent carrier recovery, Vernier lasers and forward error correction. [Compare runs, inspect
   the schematic and study yield](webapp/README.md#experiments).
 - **Example circuits**, grouped: photonic links, lasers/modulators (SOA
   Fabry-Perot laser, Vernier tunable ring laser, TPA/FCA-limited high-Q ring,

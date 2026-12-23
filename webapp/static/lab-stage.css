@@ -213,6 +213,8 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 .lk-band { fill:var(--k); opacity:.13; }
 .lk-dot { fill:var(--k); stroke:var(--canvas); stroke-width:1; }
 .lab-stage .lk-key::before { background:var(--k); }
+.lk-figs .fc-ring { fill:var(--k); fill-opacity:.1; stroke:var(--k); stroke-width:2; }
+.lk-figs .fc-bit text { fill:var(--canvas); font-size:15px; font-weight:700; }
 
 @media (max-width: 900px) {
   .lab-stage h2 { flex:1; }

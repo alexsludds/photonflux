@@ -233,7 +233,7 @@ milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
 assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
 where the run ended, without the controller, and runs 1M symbols.
 
-Six more labs go deeper. Each has nine or ten chapters with their own plots, and an equation column
+Seven more labs go deeper. Each has nine to twelve chapters with their own plots, and an equation column
 that follows the sliders with the numbers filled in. They compute everything in the browser from the
 physics named below, and their tests hold the result to an independent calculation.
 
@@ -261,6 +261,14 @@ fiber model cannot fit this much dispersion, so example 61 shows the link withou
 **Vernier ring laser** tunes a Vernier laser, makes it hop and narrows its line. The mirror matches
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
+
+**Forward error correction** breaks code words until they cannot be saved. It starts with a Hamming word and the
+three ways decoding can end, then runs a real Reed-Solomon decoder on the two codes of IEEE 802.3, to see
+why one wrong symbol too many loses the whole word. Next come the cliff against SNR, the price of parity,
+DFE error bursts with interleaving and precoding, product codes that stall on four errors, and soft
+decoding of an inner code. The last chapter picks a code for each of four links. `tests/fec-lab.test.cjs`
+counts errors against the exact sums, and `tests/test_fec_lab.py` checks the words with its own field
+arithmetic. The editor has no error correction, so it opens the last chapter's link before the decoder.
 
 To add a lab like these, write its chapters for `labBoard` in `lab-kit.js`, an entry in `labCases` (`lab.js`) and a
 solution in `tests/lab-plays.json`. The solution drives both the Node test and `scripts/check_board_labs.py`.

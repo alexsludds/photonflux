@@ -94,5 +94,21 @@
       [{"phi": 60}, {"phi": 100}],
       [{"r2": 104}, {"kappa": 0.05}, {"phi": 60}, {"current": 100}]
     ]
+  },
+  "fec": {
+    "card": "Forward error correction",
+    "names": ["FC_CHAPTERS", "fcRun", "FC_KNOBS", "fcStats"],
+    "moves": [
+      [{"flip": 3}, {"flip": 7}],
+      [{"errors": 2}, {"small": "extended"}],
+      [{"hits": 8}, {"rs": "kp4", "hits": 15}, {"hits": 16}],
+      [{"bursts": 16}, {"bursts": 1, "length": 141}],
+      [{"snr": 19.1}, {"code": "kp4"}, {"snr": 17.7}],
+      [{"loss": 30}, {"t": 20}],
+      [{"tap": 1}, {"depth": 2}, {"precode": true}],
+      [{"passes": 4}, {"shape": "square", "passes": 10}],
+      [{"low": 15.25}, {"soft": 3}],
+      [{"pick": "kr4"}, {"job": "cable", "pick": "kp4x4"}, {"job": "fiber", "pick": "inner"}, {"job": "metro", "pick": "ofec"}]
+    ]
   }
 }

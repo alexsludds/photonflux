@@ -229,6 +229,22 @@ const labCases = {
       return ["plots"];
     },
   },
+  fec: {
+    example: "13_ctle_copper_channel",
+    title: "Forward error correction",
+    help: "Break Hamming, Reed-Solomon and product codes until a word cannot be saved, then pick the right code for four links.",
+    icon: "M10 10 H18 V18 H10 Z M28 10 H36 V18 H28 Z M46 10 H54 V18 H46 Z M10 28 H18 V36 H10 Z M28 28 L36 36 M36 28 L28 36 M46 28 H54 V36 H46 Z M10 46 H18 V54 H10 Z M28 46 H36 V54 H28 Z M46 46 H54 V54 H46 Z M66 32 L76 42 L92 20",
+    init: open => initFecLab(open),
+    name: d => `${d.name}, ${d.snr.toFixed(1)} dB`,
+    apply(sch, d) {
+      labCases["13_ctle_copper_channel"].apply(sch, { loss: 0, post: 0, peaking: 0, noise_rms: d.noise_rms, ffe: 5, dfe: 0 });
+    },
+    async show() {
+      const shown = await labCases["13_ctle_copper_channel"].show();
+      setHint("The editor has no error correction. This is a clean PAM4 link with the same SNR, and the Link report's bit error rate is what the decoder would get.");
+      return shown;
+    },
+  },
 };
 
 function labDocument(doc, spec, design) {

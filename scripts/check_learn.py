@@ -64,7 +64,7 @@ def check(server):
         page.click("#learn .ls-back")
         # the guided experiments come first in Learn
         assert page.evaluate("document.querySelector('#learn button').matches('.lab-card')")
-        expect(page.locator("#learn .lab-card")).to_have_count(14)
+        expect(page.locator("#learn .lab-card")).to_have_count(21)
         page.click('#learn [data-lab^="13_"]')
         expect(page.locator("#eq-lab")).to_be_visible()
         page.click("#eq-lab .rl-close")

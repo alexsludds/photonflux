@@ -167,7 +167,8 @@ volts).
   go beyond the DFE with sequence detection (MLSD), or keep a ring locked to its laser. Eight longer
   labs cover traveling-wave modulators, floating taps, clock recovery, multipath interference,
   coherent carrier recovery, dispersion in long fiber, Vernier lasers, and line
-  codes with scrambling. Another follows data from one
+  codes with scrambling. Two labs cover forward error correction, from majority voting to
+  selecting a code for a link. Another follows data from one
   GPU's memory to another's, through DMA, packets, PCS, FEC, PMA and PMD. [Compare runs, inspect
   the schematic and study yield](webapp/README.md#experiments).
 - **Example circuits**, grouped: photonic links, lasers/modulators (SOA

@@ -70,6 +70,8 @@ module.exports = function boardLab(id) {
       }
       s.answered = !!c.answers;
       assert.ok(c.goal(s)[0], `${c.name} not finished: ${c.goal(s)[1]}`);
+      s.met = s.solved = true;           // some texts appear only now
+      read();
       values = s.values;
       for (const k of c.knobs) for (const v of new Set([knobs[k].values[0], knobs[k].values.at(-1)])) { s.values = values; go({ [k]: v }); read(); }
     });

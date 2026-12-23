@@ -49,6 +49,10 @@ def play(page, server, lab, shots, editor):
                 before = box.locator(".rl-stats dd:first-of-type").all_text_contents()
                 box.get_by_role("button", name="Pin reference").click()
         for move in moves:
+            part = box.locator(f"""[data-go='{json.dumps(move, separators=(",", ":"))}']""")
+            if part.count():             # a click in the figure does this
+                part.click()
+                continue
             for knob, value in move.items():
                 box.locator(f'[data-knob="{knob}"] input').evaluate(
                     """(e, [names, knob, value]) => {
@@ -57,6 +61,12 @@ def play(page, server, lab, shots, editor):
                     }""", [spec["names"], knob, value])
             page.wait_for_timeout(120)
         right = page.evaluate(f"({spec['names'][0]}[{i - 1}].answers || []).filter(a => a[2]).map(a => a[0])")
+        say = box.locator(".rl-say")
+        for button in box.locator(".rl-answers button").all():       # a wrong answer gets its reply, whatever the settings say
+            if button.inner_text() not in right and "met" not in say.get_attribute("class").split():
+                before = say.inner_text()
+                button.click()
+                assert say.inner_text() not in ("", before), f"chapter {i}: no reply to {button.inner_text()!r}"
         for label in right:
             box.locator(".rl-answers button", has_text=label).click()
         expect(box.locator(".rl-say")).to_have_class("rl-say met", timeout=20000)
@@ -82,7 +92,7 @@ def play(page, server, lab, shots, editor):
             page.set_viewport_size({"width": 1440, "height": 900})
         if i < len(spec["moves"]):
             box.locator(".rl-next").click()
-    if editor:
+    if editor and box.locator(".rl-edit").is_visible():
         box.locator(".rl-edit").click()
         expect(box).to_be_hidden()
         page.wait_for_selector("#run-status.ok", timeout=900000)

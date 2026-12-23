@@ -588,7 +588,7 @@ def measure_pam4(
     eye, msmts = req.eye_tdecq(
         p, dt_sec, baud / 1e9, nx=nx, ny=ny, s_noise=s_noise_mW, ser=ser,
         ceq=eq.get("ceq", 1.0), symbols=symbols,
-        oma_reference=oma_reference if eq else None)
+        oma_reference=oma_reference if eq else None, dfe=bool(eq.get("dfe_b")))
     msmts = {k: (float(v) if isinstance(v, np.generic) else v)
              for k, v in msmts.items()}
     counts = dict(eye.get_measurement_counts())

@@ -109,7 +109,8 @@ function renderLearn() {
         title="Edit this lesson" aria-label="Edit this lesson">${icon("edit")}</button>` : ""}</div>`;
   };
   const last = progress._last;
-  let html = last && lessons[last.id] && !progress[last.id]?.done
+  let html = `<section class="learn-chap"><h3>Guided experiments</h3>${Object.keys(labCases).map(labCard).join("")}</section>`;
+  html += last && lessons[last.id] && !progress[last.id]?.done
     ? `<button type="button" class="learn-resume" data-lesson="${escapeHtml(last.id)}">
         <span>Continue at slide ${last.slide + 1} of ${lessons[last.id].slides}</span>
         <b>${escapeHtml(lessons[last.id].title)}</b></button>` : "";
@@ -118,7 +119,6 @@ function renderLearn() {
     if (ids.length) html += `<section class="learn-chap" data-chap="${escapeHtml(tr.id || tr.title)}">
       <h3>${escapeHtml(tr.title.replace(/^Chapter \d+\.\s*/, ""))}</h3>${ids.map(row).join("")}</section>`;
   }
-  html += `<section class="learn-chap"><h3>Guided experiments</h3>${Object.keys(labCases).map(labCard).join("")}</section>`;
   html += window.pfEditor ? window.pfEditor.catalogHtml() : "";
   pane.innerHTML = html;
   pane.querySelectorAll("[data-lesson]").forEach((b) =>
@@ -590,14 +590,22 @@ function checkHtml(c, saved) {
   </div>`;
 }
 const STAT_LABEL = { max: "max", min: "min", mean: "mean", pk2pk: "peak-to-peak",
-  ext_db: "max/min ratio", xcross: "crossing", xmin: "x at min", xmax: "x at max", final: "final" };
+  ext_db: "max/min ratio", xcross: "crossing", xmin: "x at min", xmax: "x at max", final: "final",
+  scalar: "result" };
+// a run's named results, such as pm_L, the phase margin of loop gain L
+const SCALAR_LABEL = { pm: "phase margin", gm: "gain margin", fc: "crossover" };
 function describeCheck(c) {
-  const what = c.stat === "xcross" ? `${c.probe} crosses ${c.level}` : `${STAT_LABEL[c.stat] || c.stat}(${c.probe})`;
+  const what = c.stat === "scalar" ? SCALAR_LABEL[c.probe.split("_")[0]] || c.probe
+    : c.stat === "xcross" ? `${c.probe} crosses ${c.level}` : `${STAT_LABEL[c.stat] || c.stat}(${c.probe})`;
   const tgt = c.op === "within" ? `${c.value} ± ${c.tol}` : `${c.op} ${c.value}`;
   return `${what} ${tgt}${c.unit ? " " + c.unit : ""}`;
 }
 
 function measure(res, c) {
+  if (c.stat === "scalar") {
+    const s = (res.scalars || []).find((q) => q.name === c.probe);
+    return s ? { v: s.value * (c.scale || 1) } : { err: `no result named ${c.probe} in this run` };
+  }
   const tr = (res.traces || []).find((t) => t.name === c.probe) ||
              (res.traces || []).find((t) => t.name.startsWith(c.probe));
   if (!tr) return { err: `no trace named ${c.probe} in this run` };

@@ -12,7 +12,10 @@
    "id": "electronics",
    "title": "Chapter 2. Electronics",
    "color": "#f472d0",
-   "lessons": []
+   "lessons": [
+    "phase-margin",
+    "pid-control"
+   ]
   },
   {
    "id": "communications",
@@ -71,6 +74,24 @@
    "level": "advanced",
    "minutes": 20,
    "summary": "Work through the Viterbi algorithm by hand, then compare FFE, DFE and MLSD on the same channel."
+  },
+  "phase-margin": {
+   "title": "Feedback and phase margin",
+   "example": "62_opamp_phase_margin",
+   "slides": 9,
+   "track": "Chapter 2. Electronics",
+   "level": "intro",
+   "minutes": 20,
+   "summary": "See why feedback loops ring, measure the phase margin of an op-amp follower, and rescue it with one resistor."
+  },
+  "pid-control": {
+   "title": "PID control",
+   "example": "63_pid_rc_plant",
+   "slides": 11,
+   "track": "Chapter 2. Electronics",
+   "level": "intermediate",
+   "minutes": 30,
+   "summary": "Build P, I and D from op amps, see what each does to error and phase margin, then tune the loop."
   }
  }
 }

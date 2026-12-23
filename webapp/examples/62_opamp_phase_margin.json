@@ -1,0 +1,262 @@
+{
+ "title": "Op-amp follower: phase margin",
+ "group": "Electronics — feedback and control",
+ "description": "A 1 MHz op amp drives a capacitor. Measure the loop gain and phase margin, then see how they set the ringing of the step response.",
+ "schematic": {
+  "notes": [
+   {
+    "x": 120,
+    "y": -60,
+    "title": "Op-amp follower with a capacitive load",
+    "lines": [
+     "A0, RP and CP give the op amp a gain of 100,000",
+     "and a gain-bandwidth of 1 MHz. RO is its output",
+     "resistance. With CL it adds a pole inside the loop."
+    ]
+   },
+   {
+    "x": 560,
+    "y": -60,
+    "title": "Loop gain",
+    "lines": [
+     "VT is a 0 V source in series with the feedback. The",
+     "AC analysis drives it with 1 V and plots the loop",
+     "gain -V(out_L)/V(in_L) with its phase margin."
+    ]
+   }
+  ],
+  "instances": {
+   "VIN": {
+    "type": "vdc",
+    "x": 140,
+    "y": 240,
+    "rot": 0,
+    "settings": {
+     "V": 1.0,
+     "delay": 1e-06
+    }
+   },
+   "G1": {
+    "type": "ground",
+    "x": 140,
+    "y": 300,
+    "rot": 0,
+    "settings": {}
+   },
+   "A0": {
+    "type": "opamp",
+    "x": 240,
+    "y": 200,
+    "rot": 0,
+    "settings": {
+     "A": 100000.0
+    }
+   },
+   "G2": {
+    "type": "ground",
+    "x": 260,
+    "y": 260,
+    "rot": 0,
+    "settings": {}
+   },
+   "RP": {
+    "type": "resistor",
+    "x": 360,
+    "y": 220,
+    "rot": 0,
+    "settings": {
+     "R": 100000.0
+    }
+   },
+   "CP": {
+    "type": "capacitor",
+    "x": 410,
+    "y": 248,
+    "rot": 90,
+    "settings": {
+     "C": 1.591549e-07
+    }
+   },
+   "G3": {
+    "type": "ground",
+    "x": 420,
+    "y": 290,
+    "rot": 0,
+    "settings": {}
+   },
+   "BUF": {
+    "type": "opamp",
+    "x": 500,
+    "y": 190,
+    "rot": 0,
+    "settings": {
+     "A": 1.0
+    }
+   },
+   "G4": {
+    "type": "ground",
+    "x": 480,
+    "y": 160,
+    "rot": 180,
+    "settings": {}
+   },
+   "G5": {
+    "type": "ground",
+    "x": 520,
+    "y": 250,
+    "rot": 0,
+    "settings": {}
+   },
+   "RO": {
+    "type": "resistor",
+    "x": 620,
+    "y": 210,
+    "rot": 0,
+    "settings": {
+     "R": 100.0
+    }
+   },
+   "RISO": {
+    "type": "resistor",
+    "x": 740,
+    "y": 210,
+    "rot": 0,
+    "settings": {
+     "R": 0.01
+    }
+   },
+   "CL": {
+    "type": "capacitor",
+    "x": 830,
+    "y": 238,
+    "rot": 90,
+    "settings": {
+     "C": 1e-09
+    }
+   },
+   "G6": {
+    "type": "ground",
+    "x": 840,
+    "y": 280,
+    "rot": 0,
+    "settings": {}
+   },
+   "VT": {
+    "type": "vdc",
+    "x": 630,
+    "y": 70,
+    "rot": 270,
+    "settings": {
+     "V": 0.0
+    }
+   },
+   "RF": {
+    "type": "resistor",
+    "x": 240,
+    "y": 90,
+    "rot": 0,
+    "settings": {
+     "R": 10000.0
+    }
+   }
+  },
+  "wires": [
+   {
+    "from": "VIN,p2",
+    "to": "G1,p1"
+   },
+   {
+    "from": "A0,out_m",
+    "to": "G2,p1"
+   },
+   {
+    "from": "VIN,p1",
+    "to": "A0,in_p"
+   },
+   {
+    "from": "A0,out_p",
+    "to": "RP,p1"
+   },
+   {
+    "from": "CP,p2",
+    "to": "G3,p1"
+   },
+   {
+    "from": "RP,p2",
+    "to": "CP,p1"
+   },
+   {
+    "from": "CP,p1",
+    "to": "BUF,in_p"
+   },
+   {
+    "from": "BUF,in_m",
+    "to": "G4,p1"
+   },
+   {
+    "from": "BUF,out_m",
+    "to": "G5,p1"
+   },
+   {
+    "from": "BUF,out_p",
+    "to": "RO,p1"
+   },
+   {
+    "from": "RO,p2",
+    "to": "RISO,p1"
+   },
+   {
+    "from": "CL,p2",
+    "to": "G6,p1"
+   },
+   {
+    "from": "RISO,p2",
+    "to": "CL,p1"
+   },
+   {
+    "from": "RO,p2",
+    "to": "VT,p2"
+   },
+   {
+    "from": "VT,p1",
+    "to": "RF,p2"
+   },
+   {
+    "from": "RF,p1",
+    "to": "A0,in_m"
+   }
+  ],
+  "probes": [
+   {
+    "name": "vin",
+    "at": "VIN,p1",
+    "color": "#6ecbf5",
+    "hide": true
+   },
+   {
+    "name": "vout",
+    "at": "CL,p1",
+    "color": "#e6862c"
+   },
+   {
+    "name": "in_L",
+    "at": "VT,p1",
+    "color": "#8fd18f",
+    "hide": true
+   },
+   {
+    "name": "out_L",
+    "at": "VT,p2",
+    "color": "#f08fb0",
+    "hide": true
+   }
+  ]
+ },
+ "analysis": {
+  "mode": "transient",
+  "solver": "bdf2",
+  "t_stop": 2e-05,
+  "points": 2000,
+  "dtmax": 2e-08
+ }
+}

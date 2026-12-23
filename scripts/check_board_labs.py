@@ -11,8 +11,8 @@ PLAYS = json.loads((Path(__file__).parent.parent / "tests/lab-plays.json").read_
 def play(page, server, lab, shots, editor):
     spec = PLAYS[lab]
     page.goto(server)
-    page.click('[data-panel="library"]')
-    page.locator("#library .lab-card", has_text=spec["card"]).click()
+    page.click('[data-panel="learn"]')
+    page.locator("#learn .lab-card", has_text=spec["card"]).click()
     box = page.locator(f"#{lab}-lab")
     expect(box).to_be_visible()
 

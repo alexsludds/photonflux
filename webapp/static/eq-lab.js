@@ -39,8 +39,8 @@ function eqTail(x) {
   return x >= 0 ? e / 2 : 1 - e / 2;
 }
 
-// Unpack the saved responses, and sum them over one period of the PAM4 pattern.
-function eqUnpack(json) {
+// Unpack the saved responses, with white noise of `density` [V/√Hz] at the receiver's input, and sum them over one period of the PAM4 pattern.
+function eqUnpack(json, density = EQ_NOISE) {
   const { osr, lead_ui, dense_ui } = json, a = Array.from(json.symbols, c => c / 3);   // 0, 1/3, 2/3, 1
   const N = a.length, len = N * osr;
   // [V] per unit symbol, from -lead_ui, one whole period long
@@ -81,7 +81,7 @@ function eqUnpack(json) {
   const nyq = chan.f_nyq;
   const mean = labMean(a);
   return { ...json, a, data: a.map(x => x - mean), N, len, ui, nyq, at,
-    noise: (k, step = ui) => (step === ui ? lags : lagsAt(step)).map(([low, boost]) => EQ_NOISE ** 2 * (low / k ** 2 + boost)),
+    noise: (k, step = ui) => (step === ui ? lags : lagsAt(step)).map(([low, boost]) => density ** 2 * (low / k ** 2 + boost)),
     fp1, fp2 };
 }
 

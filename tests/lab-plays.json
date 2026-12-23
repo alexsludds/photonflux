@@ -64,7 +64,7 @@
     ]
   },
   "coh": {
-    "card": "Two lasers and a thousand kilometers",
+    "card": "Coherent link laser impairments",
     "names": ["CO_CHAPTERS", "coPlay", "CO_KNOBS", "coStats"],
     "moves": [
       [{"fix": 20}, {"fix": 37}],

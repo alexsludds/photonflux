@@ -162,7 +162,7 @@ volts).
   trace (examples 50–54, [IBIS-AMI](#ibis-ami-serdes-models--examplesibis_ami)).
 - **[Learn and Library](webapp/README.md#learn-library-and-writing-lessons)** provide
   interactive lessons, a lesson editor, and searchable reference testbenches.
-  Open **Library → Guided experiments** to drive a ring at 53 GBd with SKY130,
+  Open **Learn → Guided experiments** to drive a ring at 53 GBd with SKY130,
   design a PAM4 ring transmitter, reopen a PAM4 electrical eye with equalization,
   go beyond the DFE with sequence detection (MLSD), or keep a ring locked to its laser. Seven longer
   labs cover traveling-wave modulators, floating taps, clock recovery, multipath interference,

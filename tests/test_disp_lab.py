@@ -42,7 +42,7 @@ def test_light_matches_the_circuit_solver(km, alpha):
 
 
 def test_example_recovers_the_constellation():
-    doc = example("62_coherent_long_fiber")
+    doc = example("64_coherent_long_fiber")
     cfg = {"probe_i": "i", "probe_q": "q"}
     res = simulate.run({"schematic": doc["schematic"], "analysis": {**doc["analysis"], "coherent": {**cfg, "eq": "ls", "eq_taps": 65}}})
     assert res["ok"], res.get("error")

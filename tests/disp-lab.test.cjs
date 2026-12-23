@@ -73,7 +73,7 @@ test("taps are one symbol apart behind a photodiode and half a symbol apart on a
 
 test("a design reaches the circuit with its whole length of fiber", () => {
   for (const [qam, baud, km] of [[16, 53.125e9, 80], [4, 106.25e9, 80], [64, 26.5625e9, 80]]) {
-    const { instances: i, wires, globals } = open("62_coherent_long_fiber", { qam, baud, km, taps: 65 }), spans = Object.values(i).filter(c => c.type === "fiber_cd");
+    const { instances: i, wires, globals } = open("64_coherent_long_fiber", { qam, baud, km, taps: 65 }), spans = Object.values(i).filter(c => c.type === "fiber_cd");
     near(spans.reduce((s, f) => s + f.settings.length_km, 0), km, 1e-9, "length");
     assert.deepEqual([globals.baud, i.RX.settings.ffe_taps, i.SI.settings.qam, i.SQ.settings.qam], [baud, 65, qam === 4 ? "qpsk" : "qam" + qam, i.SI.settings.qam]);
     let at = "MOD,pout", n = 0;                                          // follow the light

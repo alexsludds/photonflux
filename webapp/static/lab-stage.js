@@ -58,7 +58,8 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back
 //   chapters: [{ name, start: {knob: value}, knobs: [names], text, ask,
 //                answers: [[label, reply(state), right]], goal(state) -> [met, message],
 //                spec(state) -> [[ok, what, got]], math(state) -> HTML with TeX in $ or $$,
-//                derive     where the equations come from, in the same form, below them }]
+//                derive     where the equations come from, in the same form, below them,
+//                edit: true to offer the editor here as in the last chapter }]
 //   stage, extra                  HTML of the plots, and of a block above the buttons
 //   run(values) -> result         measured design; the same object for the same values
 //   draw(state, q)                redraw everything after a change or a resize
@@ -80,12 +81,13 @@ function labStage(lab) {
       <button class="rl-close">Close</button></header>
     <div class="rl-body">
       <section class="rl-side">
-        <h3></h3><p class="rl-text"></p><div class="rl-math"><div class="rl-now"></div><details class="rl-derive" open><summary>Derivation</summary><div></div></details></div><p class="rl-ask"></p><div class="rl-answers"></div>
+        <h3></h3><p class="rl-text"></p><p class="rl-ask"></p><div class="rl-answers"></div>
         ${Object.entries(knobs).map(([name, k]) => `<label class="rl-knob" data-knob="${name}">${isSwitch(k)
           ? `<span>${k.label}<input type="checkbox" role="switch"></span>`
           : `<span>${k.label}<output></output></span><input type="range" min="0" max="${k.values.length - 1}">`}</label>`).join("")}
         <ul class="rl-spec"></ul><p class="rl-say" role="status"></p>${lab.extra || ""}
         <div class="rl-go"><button class="rl-next">Next</button><button class="rl-edit">Open this design in the editor</button></div>
+        <div class="rl-math"><div class="rl-now"></div><details class="rl-derive" open><summary>Derivation</summary><div></div></details></div>
         <details><summary>What this includes</summary><p>${lab.about}</p></details>
       </section>
       <section class="rl-stage">${lab.stage}</section>
@@ -121,13 +123,11 @@ function labStage(lab) {
     q(".rl-spec").innerHTML = (c.spec?.(s) || []).map(([ok, what, got]) =>
       `<li class="${ok ? "ok" : ""}"><span>${ok ? "✓" : "✗"} ${what}</span><b>${got}</b></li>`).join("");
     q(".rl-math").hidden = !c.math;
-    if (c.math) {
-      typeset(q(".rl-now"), c.math(s));
-    }
+    if (c.math) typeset(q(".rl-now"), c.math(s));
     q(".rl-say").textContent = labText(message || reply?.(s) || "");
     q(".rl-say").classList.toggle("met", met);
     q(".rl-next").hidden = s.last || !done.has(s.chapter);
-    q(".rl-edit").hidden = !s.last;
+    q(".rl-edit").hidden = !(s.last || c.edit);
     lab.draw(s, q);
   }
   function enter(i) {

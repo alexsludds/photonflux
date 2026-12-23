@@ -317,6 +317,8 @@ function labLesson(lab, stage) {
 //   chapters[].beside     two figures side by side instead of stacked
 //   chapters[].figs   [{ name, legend: [[k, label]], wide, canvas, draw(element, state) }]
 //   stats(state)      [[name, value, note]], up to four
+// Part of a figure can set knobs when clicked: give it data-go, the settings as JSON, and data-at, a name that
+// finds it again after the redraw.
 function labBoard(lab) {
   let shown = null, lesson;
   const stage = labStage({
@@ -346,6 +348,15 @@ function labBoard(lab) {
   // The equations get a column of their own, in view while a slider moves.
   stage.q(".rl-body").classList.add("lk-body");
   stage.q(".rl-stage").before(stage.q(".rl-math"));
+  const press = e => {
+    const part = e.target.closest("[data-go]");
+    if (!part || e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    const { at } = part.dataset;
+    stage.go(JSON.parse(part.dataset.go));
+    stage.q(`.lk-figs [data-at="${at}"]`)?.focus();
+  };
+  stage.q(".lk-figs").onclick = stage.q(".lk-figs").onkeydown = press;
   if (lab.assumptions) lesson = labLesson(lab, stage);
   return stage;
 }

@@ -233,7 +233,7 @@ milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
 assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
 where the run ended, without the controller, and runs 1M symbols.
 
-Nine more labs go deeper. Each has nine to twelve chapters with their own plots, and an equation column
+Eleven more labs go deeper. Each has eight to twelve chapters with their own plots, and an equation column
 that follows the sliders with the numbers filled in. They compute everything in the browser from the
 physics named below, and their tests hold the result to an independent calculation.
 
@@ -267,6 +267,19 @@ the chirped light with the circuit solver and runs example 64, which holds the 8
 **Vernier ring laser** tunes a Vernier laser, makes it hop and narrows its line. The mirror matches
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
+
+**How error correction works** asks why an Ethernet receiver can correct a burst of 141 bit errors
+yet fail on 16 scattered errors. The opening diagram shows how bits form symbols and codewords.
+Learners compare majority voting, parity and Hamming codes, then use minimum distance to derive
+the correction limit of RS(544,514). They test both error patterns on the decoder.
+`tests/ec-lab.test.cjs` checks the codes and interactions. `tests/test_fec_lab.py` checks the
+codewords with independent field arithmetic.
+
+**Error correction on a real link** uses the probability of losing a codeword to size the parity
+block. Learners apply clock and decoder constraints, estimate the bandwidth cost of parity, and
+test interleaving and precoding against DFE error bursts. A product code exercise precedes a choice
+of codes for four example links. `tests/fec-lab.test.cjs` checks the probability calculations.
+The editor opens the selected link before decoding.
 
 Six more labs are about transistors, all in SKY130. They read BSIM4 tables of the PDK's own model
 (`fet-lab.gz`, made by `python scripts/capture_fet_tables.py`) and solve small circuits in the browser with
@@ -307,6 +320,7 @@ the error rates with independent code. Example 52 opens as one optical lane. PCI
 
 To add a lab like these, write its chapters for `labBoard` in `lab-kit.js`, an entry in `labCases` (`lab.js`) and a
 solution in `tests/lab-plays.json`. The solution drives both the Node test and `scripts/check_board_labs.py`.
+Mark a part of a figure with `data-go='{"knob": value}'` to make it clickable, and use `s.solved` to hold an explanation back until the step is solved.
 
 ### Compare and export
 

@@ -111,16 +111,15 @@ const dmRun = labMemo(o => {
     return Array.from(v.subarray(0, 420), (y, i) => [(i / n * span - 100e-12) * 1e12, y]);
   });
   labLazy(r, "eye", () => {
-    const drive = twPattern(MR_BITS, levels.drive).map(v => v * DM.emf / 2), taps = [...new Set([0, o.n >> 1, o.n - 1])].map(k => "d" + k).concat("de");
+    const drive = twPattern(MR_BITS, levels.drive).map(v => v * DM.emf / 2), taps = Array.from({ length: o.n }, (_, k) => "d" + k).concat("de");
     const [v, ...drains] = dmPass(drive, MR_BITS.length * DM_UI, f => {
       const h = dmResponse(c, f);
       c.net.at(f, { g0: 1 / 2 / DM.end });
       return [h, ...taps.map(k => dmRead(c, k))];
     });
     const y = mrFilter(v.map(x => twOut(o, x * dmTurn(o)))), s = twScore(y, r.oma, DM_TAPS, twAhead(DM_TAPS));
-    let peak = 0;
-    for (const d of drains) for (const x of d) if (x > peak) peak = x;
-    return { y, ...s, net: r.omaDbm - s.tdecq, peak: DM.vds + peak };
+    const peaks = drains.map(d => d.reduce((a, b) => Math.max(a, b))), peak = Math.max(...peaks);
+    return { y, ...s, net: r.omaDbm - s.tdecq, peak: DM.vds + peak, at: peaks.indexOf(peak) };      // `at` counts taps from 0; n is the far end
   });
   return r;
 }, 300);
@@ -232,7 +231,7 @@ const dmFigDoped = { name: "What doping costs and buys", legend: [["a", "light t
     labPlot(svg, { x: { from: 0, to: 8.5, name: "Doping (10¹⁷ per cm³)" }, y: { from: -10, to: 0, name: "dB" }, lines: kinds.map(([k, of]) => ({ at: all.map(q => [q.o.dope, of(q)]), k, wide: k === "ok" })),
       dots: kinds.map(([k, of]) => ({ x: s.now.o.dope, y: of(s.now), k, r: 6 })) });
   } };
-const DM_DOPE = { net: 1.25, zd: 105 };
+const DM_DOPE = { net: 1.2, zd: 105 };
 const dmFigNet = { name: "OMA − TDECQ, by doping", legend: [["ref", `${DM.z0} Ω electrode`], ["a", `${DM_DOPE.zd} Ω electrode`], ["ink", "now"], ["ok", "goal"]],
   draw(svg, s) {
     const at = q => Math.max(-1.45, Number.isFinite(q.eye.net) ? q.eye.net : -9), by = zd => s.met ? [1, 2, 3, 4, 6, 8].map(dope => dmRun({ ...s.now.o, dope, zd })).map(q => [q.o.dope, at(q)]) : [];
@@ -377,7 +376,7 @@ const DM_CHAPTERS = [
       $$\frac{Z_{k-1}}{Z_{k-1}+Z_k}=${(c.local[3] / (c.local[3] + c.local[4])).toFixed(2)}$$
       <p>in the middle. The step also reflects part of the wave from earlier taps, upside down. That cancels what the tap sends backward, completely if</p>
       $$Z_k=R_T\,\frac{I}{i_1+\dots+i_k}$$
-      <p>Then all of the current counts at every frequency, $V=I\,R_T$. This is the dashed line in the plot. The junctions keep the real electrode below it at the head. Their capacitance is always there, so a line at the speed of the light stays under</p>
+      <p>Then no resistor is needed at the head, and all of the current counts at every frequency, $V=I\,R_T$. This is the dashed line in the plot. The junctions keep the real electrode below it at the head. Their capacitance is always there, so a line at the speed of the light stays under</p>
       $$Z<\frac{n}{c\,C_j'}=${dmZmax(o).toFixed(0)}\ \Omega$$`,
     ask: `Reach ${DM_STEER.er} dB of extinction ratio with a TDECQ of ${DM_STEER.tdecq} dB or less. The head resistor alone can't do both.`,
     goal(s) {
@@ -388,22 +387,22 @@ const DM_CHAPTERS = [
     figs: [dmFigChip, dmFigSteps, dmFigSteer, dmFigResponse({ steer: 1 }, "constant electrode")],
   },
   {
-    name: "Effect of doping", start: { ...DM_START, n: 8, w: 240, zg: 90, rh: 20, taper: .75, steer: 3 }, knobs: ["dope", "zd"],
+    name: "Effect of doping", start: { ...DM_START, n: 8, w: 240, zg: 90, rh: 20, taper: .5, steer: 3 }, knobs: ["dope", "zd"],
     predict: ["You halve the doping of the junctions. What gets better?", "The light's loss and the capacitance", "The phase shift per volt"],
     hints: ["Move the doping first. One curve of the second plot rises while the other falls.", "A lighter junction loads the electrode less, so the electrode can have a higher impedance. The same current then makes more volts.", "Try 3 × 10¹⁷ and 105 Ω."],
-    takeaway: "Lighter doping trades phase shift per volt for light and for capacitance. It pays off only when the electrode is redrawn to turn the missing capacitance into volts.",
+    takeaway: "Lighter doping trades phase shift per volt for light and for capacitance. On its own it gains little. It adds to the gain of a higher electrode impedance, which turns the missing capacitance into volts.",
     text: `So far the junctions were given: 4 × 10¹⁷ dopants per cm³ on each side. Now choose the doping. With fewer dopants the depleted region is wider. That lowers the capacitance, but the same volts also move fewer carriers, so the light's phase turns less. In return, fewer carriers absorb light.
       The second slider sets the impedance of the electrodes before the junctions load them. Their taper stays 3×.`,
     math: ({ now: { o, c } }) => String.raw`<p>The depleted region gets wider as $1/\sqrt N$. For $N=${o.dope}\times10^{17}$ per cm³:</p>
       $$\begin{array}{l|l|r}C_j'&\propto\sqrt N&${(dmCj(o) * 1e12).toFixed(0)}\ \text{fF/mm}\\V_\pi&\propto1/\sqrt N&${dmVpi(o).toFixed(1)}\ \text{V}\\\text{loss}&${TW_MORE.loss_db}+${TW_MORE.absorb}N&${twOptLoss(o).toFixed(1)}\ \text{dB/cm}\\R_j&\propto1/N&${(twSeries(o) * 1e3).toFixed(1)}\ \Omega\,\text{mm}\end{array}$$
-      <p>The last chapter found a limit for the electrode, set by the junction:</p>
+      <p>From the last chapter, an electrode that keeps pace with the light has at most</p>
       $$Z<\frac{n}{c\,C_j'}=${dmZmax(o).toFixed(0)}\ \Omega\ \propto\ \frac1{\sqrt N}$$
-      <p>The volts follow $Z$, and the phase per volt follows $\sqrt N$. Their product does not depend on $N$: the higher impedance could return all of the lost phase, and the saved light would be free.</p>
+      <p>A higher impedance is possible, but makes the electrode slower than the light. The volts follow $Z$, and the phase per volt follows $\sqrt N$. Their product does not depend on $N$: the higher impedance could return all of the lost phase, and the saved light would be free.</p>
       <p>The transistors spoil that. Their drains add ${(c.taps * 1e12).toFixed(0)} fF/mm, which no doping removes. The loaded electrode has ${c.dline.z.toFixed(0)} Ω and an index of ${c.dline.index.toFixed(2)}.</p>`,
     ask: `Bring OMA − TDECQ to ${DM_DOPE.net} dBm, and keep ${DM_ER} dB of extinction ratio. Start with the doping alone.`,
     goal(s) {
-      const r = s.now, ok = r.eye.net >= DM_DOPE.net && r.er >= DM_ER, old = dmRun({ ...r.o, dope: 4, zd: DM.z0 }), alone = dmRun({ ...r.o, zd: DM.z0 }), net = q => Number.isFinite(q.eye.net) ? `${labSign(q.eye.net, 2)} dBm` : "a closed eye";
-      return [ok, ok ? `${net(r)}, against ${net(old)} before. The doping alone would give ${net(alone)}. The electrode now has ${r.c.dline.z.toFixed(0)} Ω with its load, instead of ${old.c.dline.z.toFixed(0)}. The extinction ratio is ${labFloor(r.er, 1)} dB, from ${labFloor(old.er, 1)}. The price is drains that peak at ${r.eye.peak.toFixed(2)} V instead of ${old.eye.peak.toFixed(2)}${r.eye.peak > DM.most ? `. That is above their limit of ${DM.most} V, which the next chapter enforces` : ""}.`
+      const r = s.now, ok = r.eye.net >= DM_DOPE.net && r.er >= DM_ER, old = dmRun({ ...r.o, dope: 4, zd: DM.z0 }), alone = dmRun({ ...r.o, zd: DM.z0 }), line = dmRun({ ...r.o, dope: 4 }), net = q => Number.isFinite(q.eye.net) ? `${labSign(q.eye.net, 2)} dBm` : "a closed eye";
+      return [ok, ok ? `${net(r)}, against ${net(old)} before. The doping alone would give ${net(alone)}, and the electrode alone ${net(line)}. The electrode now has ${r.c.dline.z.toFixed(0)} Ω with its load, instead of ${old.c.dline.z.toFixed(0)}. The extinction ratio is ${labFloor(r.er, 1)} dB, from ${labFloor(old.er, 1)}. The price is drains that peak at ${r.eye.peak.toFixed(2)} V instead of ${old.eye.peak.toFixed(2)}${r.eye.peak > DM.most ? `. That is above their limit of ${DM.most} V, which the next chapter enforces` : ""}.`
         : s.tried.size < 2 ? "" : r.er < DM_ER ? `${net(r)}, with only ${labFloor(r.er, 1)} dB of extinction ratio. The volts turn the phase too little.${r.o.zd < DM_DOPE.zd ? " A higher electrode impedance makes more of them." : " Add doping."}`
           : `${net(r)}. ${r.o.dope >= 4 ? "The light loses " + (twOptLoss(r.o) * r.o.len / 10).toFixed(1) + " dB on its way. Lighter doping saves some of it." : r.o.zd < DM_DOPE.zd ? "The lighter junction leaves room for a higher electrode impedance." : "Close. Move the doping by one step."}`];
     },
@@ -412,14 +411,14 @@ const DM_CHAPTERS = [
   {
     name: "Your transmitter", start: { ...DM_START, n: 5, w: 160, len: 2, zg: 70, rh: 25 }, knobs: ["n", "w", "taper", "len", "zg", "steer", "zd", "rh", "dope"],
     predict: ["You shorten the modulator. What happens to the gate line?", "It slows down, because the gates sit closer together", "It keeps its speed"],
-    hints: ["Start with the lessons: gate line in step, low head resistor, width toward the head, electrode wider toward the tail, doping lighter.", "OMA grows with width and length. TDECQ pays for both. Watch the gate line's index when either changes.", "Try 8 taps, 240 µm, 75% to the head, 3 mm, 90 Ω, an electrode of 105 Ω with a taper of 3×, 20 Ω at its head, and 3 × 10¹⁷."],
+    hints: ["Start with the lessons: gate line in step, low head resistor, width toward the head, electrode wider toward the tail, doping lighter.", "OMA grows with width and length. TDECQ pays for both. Watch the gate line's index when either changes.", "Try 8 taps, 240 µm, 50% to the head, 3 mm, 90 Ω, an electrode of 105 Ω with a taper of 3×, 20 Ω at its head, and 3 × 10¹⁷."],
     takeaway: "Driver and modulator are one structure. Length sets the junction, the gate line's speed and the spacing of the taps all at once.",
     text: "Everything is yours. Each choice touches both halves: a longer modulator needs less voltage, but it also spreads the gates out and speeds up their line. More width adds swing, and slows the gate line down. Less doping saves light, and asks the electrodes for more volts.",
     math: ({ now: r }) => String.raw`<p>Your transmitter:</p>
       $$\begin{array}{l|r}\text{gate line}&${r.c.gline.z.toFixed(0)}\ \Omega,\ n=${r.c.gline.index.toFixed(2)}\\\text{electrode}&${r.o.steer > 1 ? `${r.c.local[0].toFixed(0)}\\text{ to }${r.c.local.at(-1).toFixed(0)}` : r.c.local[0].toFixed(0)}\ \Omega\\\text{light}&n=${TW_PN.n_group.toFixed(2)}\\V_\pi&${dmVpi(r.o).toFixed(1)}\ \text{V}\\\text{current per arm}&${(r.amps * 1e3).toFixed(0)}\ \text{mA}\\\text{supply}&${r.vdd.toFixed(2)}\ \text{V}\\\text{energy per bit}&${(r.watts / 106.25e9 * 1e12).toFixed(2)}\ \text{pJ}\end{array}$$
       <p>The supply feeds the transistors through the resistors at both ends of each electrode, so</p>
       $$V_{DD}=${DM.vds}\ \text{V}+I\,(R_H\parallel R_T)$$
-      <p>The drain voltage must stay below ${DM.most} V. It peaks at the tail, where all taps have added up.</p>`,
+      <p>The drain voltage must stay below ${DM.most} V. ${r.eye.at < r.o.n ? `Here it peaks at tap ${r.eye.at + 1} of ${r.o.n}` : "Here it peaks at the far end of the electrode"}, at ${r.eye.peak.toFixed(2)} V.</p>`,
     ask: "Meet all five targets.",
     spec: ({ now: r }) => [
       [r.eye.net >= DM_SPEC.net, `OMA − TDECQ of ${DM_SPEC.net} dBm or more`, Number.isFinite(r.eye.net) ? labSign(Math.floor(r.eye.net * 100 + 1e-9) / 100, 2) : "none"],
@@ -447,10 +446,10 @@ function dmStats(s) {
 
 // ---------------- the design as a schematic ----------------
 // Example 65 is DM_BEST in this form.
-const DM_BEST = { ...DM_START, n: 8, w: 240, taper: .75, zg: 90, steer: 3, rh: 20, dope: 3, zd: 105 };
+const DM_BEST = { ...DM_START, n: 8, w: 240, taper: .5, zg: 90, steer: 3, rh: 20, dope: 3, zd: 105 };
 const dmDesign = r => {
   const { o, c } = r;
-  return { n: o.n, len: o.len, rh: o.rh, bias: o.bias, laser: o.laser, S: c.S, ws: c.ws, steps: c.steps, rt: c.rt, gate: c.gate, vdd: r.vdd, vpil: TW_PN.vpil_vcm / dmDense(o), cj0: TW_PN.cj0_ff_um * dmDense(o), loss: twDoped(o), rs: twSeries(o) * 1e3, shifts: r.levels.drive.slice(1, 3).map((v, k) => v / 2 + .5 - (k + 1) / 3) };
+  return { n: o.n, peak: r.eye.at, len: o.len, rh: o.rh, bias: o.bias, laser: o.laser, S: c.S, ws: c.ws, steps: c.steps, rt: c.rt, gate: c.gate, vdd: r.vdd, vpil: TW_PN.vpil_vcm / dmDense(o), cj0: TW_PN.cj0_ff_um * dmDense(o), loss: twDoped(o), rs: twSeries(o) * 1e3, shifts: r.levels.drive.slice(1, 3).map((v, k) => v / 2 + .5 - (k + 1) / 3) };
 };
 function dmBuild(sch, d, analysis) {
   const t = fetSheet(), pitch = 360, x0 = 420, X = k => x0 + k * pitch, sig = x => +x.toPrecision(6), mid = 400;
@@ -487,6 +486,7 @@ function dmBuild(sch, d, analysis) {
   t.wire("DC1,p3", "PNA1,p1").wire("DC1,p4", "PNB1,p1").wire(ends.A + ",p2", "WGA,p1").wire(ends.B + ",p2", "WGB,p1");
   t.add("DC2", "dir_coupler", e + 140, 400, { coupling: .5 }).wire("WGA,p2", "DC2,p1").wire("WGB,p2", "DC2,p2").add("OT2", "opt_term", e + 260, 340).wire("DC2,p3", "OT2,p1").add("ATT", "opt_atten", e + 260, 440, { atten_db: TW_MORE.fixed_db }).wire("DC2,p4", "ATT,p1").add("TP", "opt_term", e + 380, 440).wire("ATT,p2", "TP,p1");
   t.probe("ptx", "ATT,p2").probe("v_head", "PNA1,e_in").probe("v_tail", ends.A + ",e_out").probe("emf", "VIN,p1");
+  if (d.peak < d.n) t.probe("v_peak", `PNA${d.peak + 1},e_in`);
   t.into(sch, analysis, { mode: "transient", t_stop: 254 * DM_UI, points: 254 * 40, dtmax: DM_UI / 32 });
   sch.globals = { baud: 1 / DM_UI };
 }
@@ -501,7 +501,7 @@ function initDmLab(openInEditor) {
       about: `This is example 65. SKY130 has no photonics, and photonics platforms with transistors have faster ones: the lab joins SKY130 nfet_01v8 at 0.15 µm to the silicon phase shifter of “Co-designing a traveling-wave modulator” as if one process made both. The transistors come from tables of the PDK's BSIM4 model at ${DM.vgs} V on gate and drain,
         where their current is close to linear, and are treated as linear. The junction is that lab's at 4 × 10¹⁷ dopants per cm³. Its capacitance and phase shift per volt follow the square root of the doping and its series resistance the inverse. Its loss is ${TW_MORE.loss_db} dB/cm plus ${TW_MORE.absorb} dB/cm for every 10¹⁷. The built-in voltage and the loss that the bias removes stay the same. The electrodes are ${DM.z0} Ω lines before the junctions load them, unless a chapter lets you change that. A tapered one changes in steps from tap to tap, with the same bare index and loss at every width. The resistor at the tail matches the line there. All lines lose ${TW_PN.rf_loss_dB_cm} dB/cm in the metal. Gate fingers of 5 µm have ${DM.finger} Ω, contacted at both ends. The driver stage before the gate line is an ideal source of
         ${DM.emf} V behind ${DM.end} Ω, whose levels are set for evenly spaced light, and its power is not counted. The interferometer sits at quadrature, with ${DM_START.laser} mW of laser light and ${TW_MORE.fixed_db} dB of fixed loss. TDECQ uses a 5-tap FFE. Not included: wiring from the taps to the electrodes, coupling between the
-        lines, noise, self-heating, process spread and the bias drop along the metal.`,
+        lines, noise, self-heating, process spread and the bias drop along the metal. That drop lowers the drains, so in example 65 they really peak 0.1 V below what the lab says.`,
       edit: ({ now }) => openInEditor(dmDesign(now)),
     });
     stage.open();

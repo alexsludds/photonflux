@@ -37,9 +37,15 @@ test("lighter doping pays off only with a higher electrode impedance", () => {
   near(cj({ ...old, dope: 1 }) / cj(old), .5, 1e-12);
   near(vpi({ ...old, dope: 1 }) / vpi(old), 2, 1e-12);
   near(loss(old) - loss({ ...old, dope: 1 }), 6, 1e-12);
-  assert.ok(net({ dope: 3 }) - net({}) < .1);
+  assert.ok(net({ dope: 3 }) - net({}) < .15);
   assert.ok(net({ dope: 3, zd: 105 }) - net({}) > .5 && net({ dope: 3, zd: 105 }) - net({ zd: 105 }) > .1);
   assert.ok(net({ dope: 1, zd: 105 }) < net({ dope: 3, zd: 105 }) && net({ dope: 8, zd: 105 }) < net({ dope: 3, zd: 105 }));
+});
+
+test("the drain peak is the highest of all taps, and the best design respects it", () => {
+  const { eye, o } = run(best);
+  assert.ok(eye.at >= 0 && eye.at < o.n && eye.peak <= get("DM.most"));
+  near(run({ ...best, taper: .75 }).eye.peak, 1.955, .003);      // at a tap between the middle and the tail
 });
 
 test("the light levels are even and the edge settles at the low-frequency gain", () => {

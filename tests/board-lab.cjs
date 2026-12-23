@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const zlib = require("node:zlib");
 
 const webapp = path.resolve(__dirname, "../webapp");
 const katex = require(path.join(webapp, "static/vendor/katex/katex.min.js"));
@@ -25,6 +26,10 @@ module.exports = function boardLab(id) {
   const ctx = vm.createContext({ structuredClone });
   for (const f of ["lab-stage", "lab-kit", "eq-lab", "mrm-lab", ...needs.map(k => k + "-lab"), id + "-lab", "lab"])
     vm.runInContext(fs.readFileSync(path.join(webapp, `static/${f}.js`), "utf8"), ctx);
+  if (needs.includes("fet")) {           // the browser fetches these tables when the lab opens
+    ctx.saved = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(webapp, "static/fet-lab.gz"))));
+    vm.runInContext("FET = saved", ctx);
+  }
   const get = code => vm.runInContext(code, ctx), [chapters, run, knobs, stats] = get(`[${names}]`);
 
   test(`${id}: every chapter starts open, can be finished, and reads well`, () => {

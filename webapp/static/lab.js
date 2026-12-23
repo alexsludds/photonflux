@@ -223,6 +223,22 @@ const labCases = {
   },
 };
 
+// The labs that size SKY130 transistors draw their own schematic, so any example will do to start from.
+const labFets = (build, name, tab = "plots") => ({
+  example: "22_common_source_amp", name,
+  apply: (...sheet) => build()(...sheet),
+  async show() { await runSim(); return [tab]; },
+});
+Object.assign(labCases, {
+  amp: {
+    ...labFets(() => amBuild, d => `${d.name}, ${amUnit(d.amps, "A")}`),
+    title: "One transistor, three amplifiers",
+    help: "Common source, gate and drain: what each one is for, what it costs, and why the cascode stacks two.",
+    icon: "M4 34 H12 M16 22 V46 M20 20 V48 M20 24 H28 V10 M20 44 H28 V56 M38 52 H46 M46 22 V46 M50 20 V48 M50 24 H58 V10 M50 44 H58 V56 M58 52 H38 M68 34 H76 M80 22 V46 M84 20 V48 M84 24 H92 V10 M84 44 H92 V56 M92 50 H98",
+    init: open => initAmpLab(open),
+  },
+});
+
 function labDocument(doc, spec, design) {
   const d = structuredClone(doc);
   spec.apply(d.schematic, design, d.analysis);

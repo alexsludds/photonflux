@@ -218,3 +218,9 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
   .lk-figs { display:block; } .lk-figs figure { margin-bottom:18px; } .lk-figs figure > div { flex:none; height:230px; }
   .mr-scores { overflow-x:auto; } #mrm-lab .mr-scores svg { width:660px; }
 }
+
+/* Small circuit drawings (fetArt in fet-lab.js) */
+.lk-figs .fa :is(path, circle) { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.lk-figs .fa .fa-p { stroke-width: 2; stroke: var(--k); }
+.lk-figs .fa .fa-dot { fill: var(--ink-2); stroke: none; }
+.lk-figs .fa text { font-size: 10.5px; }

@@ -94,5 +94,20 @@
       [{"phi": 60}, {"phi": 100}],
       [{"r2": 104}, {"kappa": 0.05}, {"phi": 60}, {"current": 100}]
     ]
+  },
+  "amp": {
+    "card": "One transistor, three amplifiers",
+    "needs": ["fet"],
+    "names": ["AM_CHAPTERS", "amGo", "AM_KNOBS", "amStats"],
+    "moves": [
+      [{"topo": "cg"}, {"topo": "cd"}],
+      [{"rd": 600}, {"rd": 1000}],
+      [{"rd": 400}],
+      [{"topo": "cg"}, {"amps": 0.002, "rd": 400}],
+      [{"topo": "cd"}, {"amps": 0.002}],
+      [{"re": 50}, {"re": 100}],
+      [{"topo": "casc"}],
+      [{"topo": "cg", "amps": 0.002, "w": 100, "rd": 300}, {"job": 1, "topo": "casc", "amps": 0.001, "w": 40, "rd": 800}, {"job": 2, "topo": "cd", "w": 100}]
+    ]
   }
 }

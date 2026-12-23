@@ -144,7 +144,7 @@ const dmFigResponse = (other, name) => ({ name: "What the light sees, per volt o
       lines: [...ref && ref !== s.now ? [{ at: dmCurve(ref), k: "ref", dash: true }] : [], { at: dmCurve(s.now), k: "a", wide: true }], dots: [{ x: DM_NYQ / 1e9, y: s.now.db[DM_AT], k: "ink", r: 5 }] });
   } });
 // The chip from above, light from left to right. A box is a transistor, its height its width in microns.
-const dmFigChip = { name: "The chip from above", wide: true, legend: [["d", "light"], ["a", "electrodes"], ["b", "gate line"], ["ink", "transistors, in µm"]],
+const dmFigChip = { name: "The chip from above", wide: true, legend: [["d", "light"], ["a", "electrodes, taper exaggerated"], ["b", "gate line"], ["ink", "transistors, in µm"]],
   draw(svg, { now: { o, c } }) {
     const { line, res, gnd, dot, text } = fetArt, L = 110, W = 440, R = L + W, mid = 128, arms = [[40, -1], [216, 1]], most = Math.max(...c.ws), d = [];
     const path = (k, p, wide) => `<path class="fa-p lk-${k}" style="stroke-width:${wide}" d="${p}"/>`;
@@ -152,7 +152,7 @@ const dmFigChip = { name: "The chip from above", wide: true, legend: [["d", "lig
     d.push(path("b", `M${L - 16} ${mid}H${o.n > 1 ? L + W * (o.n - 1) / o.n : L}`, 4), text(L - 18, mid - 9, "in", "b", "end"), text(o.n > 1 ? L + W * (o.n - 1) / o.n + 14 : L + 14, mid + 5, `${DM.end} Ω`, "b"));
     for (const [y, side] of arms) {
       const e = y - side * 12, tip = e - side * 4;
-      d.push(...c.steps.map((z, k) => { const h = 5 * DM.z0 / z; return `<rect class="lk-a" style="fill:var(--k);stroke:none" x="${(L + W * k / o.n).toFixed(1)}" y="${(e - h / 2).toFixed(1)}" width="${(W / o.n + .5).toFixed(1)}" height="${h.toFixed(1)}"/>`; }), text(L - 6, e + (side < 0 ? 16 : -8), `${o.rh} Ω`, "a", "end"), text(R + 6, e + (side < 0 ? 16 : -8), `${c.rt} Ω`, "ref"));
+      d.push(...c.steps.map((z, k) => { const h = 6 * (DM.z0 / z) ** 1.8; return `<rect class="lk-a" style="fill:var(--k);stroke:none" x="${(L + W * k / o.n).toFixed(1)}" y="${(e - h / 2).toFixed(1)}" width="${(W / o.n + .5).toFixed(1)}" height="${h.toFixed(1)}"/>`; }), text(L - 6, e + (side < 0 ? 16 : -8), `${o.rh} Ω`, "a", "end"), text(R + 6, e + (side < 0 ? 16 : -8), `${c.rt} Ω`, "ref"));
       c.ws.forEach((w, k) => {
         const x = L + W * k / o.n + 5, h = 6 + 34 * w / most, at = (tip + mid) / 2;
         d.push(line([x, tip], [x, mid]), `<rect class="fa-box" x="${x - 5}" y="${(at - h / 2).toFixed(1)}" width="10" height="${h.toFixed(1)}"/>`);

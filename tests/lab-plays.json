@@ -6,12 +6,15 @@
       [{"len": 0.5}, {"len": 0.25}],
       [{"z0": 75}],
       [{"nrf": 2.6}],
-      [{"rs": 5, "len": 1.5}],
+      [{"dope": 4, "len": 1.5}],
       [{"rterm": 35}],
       [{"len": 2.5}],
       [{"taps": 15}],
-      [{"bias": 1, "rs": 6}],
-      [{"len": 2, "z0": 80, "nrf": 2.2, "rs": 5, "rterm": 40, "bias": 1}]
+      [{"bias": 1, "dope": 3}],
+      [{"lock": 15}, {"lock": 30}],
+      [{"lock": 40}, {"laser": 32}],
+      [{"even": true}],
+      [{"len": 2, "z0": 80, "nrf": 2.2, "dope": 4, "rterm": 40, "bias": 1, "lock": 10}]
     ]
   },
   "ft": {
@@ -46,7 +49,7 @@
     ]
   },
   "mpi": {
-    "card": "Reading an eye through its own echoes",
+    "card": "Optical multipath interference",
     "names": ["MP_CHAPTERS", "mpRun", "MP_KNOBS", "mpStats"],
     "moves": [
       [{"refl": -26}],
@@ -77,7 +80,7 @@
     ]
   },
   "vl": {
-    "card": "A laser made of two rings",
+    "card": "Vernier ring laser",
     "names": ["VL_CHAPTERS", "vlPlay", "VL_KNOBS", "vlStats"],
     "moves": [
       [{"kappa": 0.05}],

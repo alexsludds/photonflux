@@ -1,4 +1,4 @@
-// "Reading an eye through its own echoes": a full-screen lab on multipath interference
+// "Optical multipath interference": a full-screen lab on multipath interference
 // (MPI) in a 53 GBd PAM4 optical link with reflecting connectors.
 //
 // Light that reflects twice arrives late and beats with the signal. For slow phases the
@@ -386,7 +386,7 @@ function initMpiLab(openInEditor) {
   let stage = null;
   return async () => {
     stage ||= labBoard({
-      id: "mpi-lab", title: "Reading an eye through its own echoes", chapters: MP_CHAPTERS, knobs: MP_KNOBS, stats: mpStats, run: mpRun,
+      id: "mpi-lab", title: "Optical multipath interference", chapters: MP_CHAPTERS, knobs: MP_KNOBS, stats: mpStats, run: mpRun,
       about: `A ${MP_BAUD / 1e9} GBd PAM4 link at ${MP_LAMBDA * 1e9} nm, limited by receiver noise that does not depend on the light. All reflections share the signal's polarization, which is the worst case. Only double reflections count, and fiber
         loss between connectors is left out. The phases of all pairs are independent and uniform, the delayed symbols are random, and error rates average over both. A slow phase can sit at a bad value for a long
         time, and error correction then sees a burst that this average hides. The tracker is ideal within its bandwidth. The error correction limit is 2.4×10⁻⁴.`,

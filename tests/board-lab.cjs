@@ -36,7 +36,7 @@ module.exports = function boardLab(id) {
       const go = v => { s.values = { ...s.values, ...v }; s.now = run(s.values); s.base ||= s.now; s.found.add(s.now); s.tried.add(s.now); };
       const read = () => {               // everything the chapter writes for these settings
         const t = [c.goal(s)[1], c.math?.(s), ...(c.spec?.(s) || []).flat(), ...stats(s).flat(), ...(c.answers || []).map(a => a[1](s))].filter(x => typeof x === "string").join(" ");
-        assert.doesNotMatch(t, /NaN|undefined|null|Infinity/, `${c.name} at ${JSON.stringify(s.values)}`);
+        assert.doesNotMatch(t, /NaN|undefined|(?<!the )null|Infinity/, `${c.name} at ${JSON.stringify(s.values)}`);
         assert.equal((t.match(/\$/g) || []).length % 2, 0, c.name + " has an odd number of $");
         checkMath(c.math?.(s) || "", `${c.name} at ${JSON.stringify(s.values)}`);
       };

@@ -11,20 +11,21 @@ const TW_C = 299792458, TW_UI = 1 / 106.25e9, TW_NYQ = .5 / TW_UI;
 const TW_PN = { vpil_vcm: 1.5, vref: 2, vbi: .85, cj0_ff_um: .3, rf_loss_dB_cm: 2, n_group: 4, dloss_dB_cm: 1 };
 // Assumptions of this lab.
 const TW_MORE = {
-  laser: .016,                           // light into the modulator [W]
   fixed_db: 3,                           // its couplers and splitters
-  loss_db: 6, doping: 40,                // optical loss: loss_db + doping / rs [dB/cm, Ohm mm]
+  resist: 20, loss_db: 6, absorb: 2,     // doping of strength d: resist / d [Ohm mm] in series, and loss_db + absorb d of optical loss [dB/cm]
   tr: 4e-12,                             // driver edges
 };
 const TW_SER = 4.56e-4, TW_QT = 3.4142;  // target of 802.3dj, and the definition's argument of the normal tail
 const twDepth = v => (Math.sqrt(1 + v / TW_PN.vbi) - 1) / (Math.sqrt(1 + TW_PN.vref / TW_PN.vbi) - 1);   // depletion, 1 at vref
-const twOptLoss = o => TW_MORE.loss_db + TW_MORE.doping / o.rs - TW_PN.dloss_dB_cm * twDepth(o.bias);
+const twSeries = o => TW_MORE.resist / o.dope * 1e-3;                 // resistance in series with a metre of junction [Ohm m]
+const twDoped = o => TW_MORE.loss_db + TW_MORE.absorb * o.dope;
+const twOptLoss = o => twDoped(o) - TW_PN.dloss_dB_cm * twDepth(o.bias);
 
 // What one design has at frequency f. Lengths in metres, everything per unit length.
 function twLine(o, f) {
   const w = 2 * Math.PI * Math.max(f, 1e6), C = labCx, np = o.lossless ? 0 : TW_PN.rf_loss_dB_cm * 100 / 8.685889638;
   const l = o.z0 * o.nrf / TW_C, c = o.nrf / o.z0 / TW_C, r = 2 * o.z0 * np;
-  const cj = TW_PN.cj0_ff_um * 1e-9 / Math.sqrt(1 + o.bias / TW_PN.vbi), rs = o.lossless ? 0 : o.rs * 1e-3;
+  const cj = TW_PN.cj0_ff_um * 1e-9 / Math.sqrt(1 + o.bias / TW_PN.vbi), rs = o.lossless ? 0 : twSeries(o);
   const drop = C.div([1, 0], [1, w * cj * rs]);          // junction voltage over line voltage
   const y = C.add([0, w * c], C.mul([0, w * cj], drop)), z = [r, w * l];
   return { w, gamma: C.sqrt(C.mul(z, y)), zc: C.sqrt(C.div(z, y)), drop, cj };
@@ -49,7 +50,7 @@ const twJunction = (o, ghz) => 20 * Math.log10(labCx.abs(twLine(o, ghz * 1e9).dr
 // The same junction as one lump at the end of a short wire.
 function twLumped(o, f) {
   const { w, cj } = twLine(o, f), L = o.len * 1e-3;
-  return { h: labCx.div([1, 0], [1, w * cj * L * (o.rsrc + o.rs * 1e-3 / L)]), zc: [NaN, 0] };
+  return { h: labCx.div([1, 0], [1, w * cj * L * (o.rsrc + twSeries(o) / L)]), zc: [NaN, 0] };
 }
 
 // Volts for pi at this bias, from the slope of the depletion law.
@@ -73,20 +74,30 @@ function twElectric(o) {
 
 const twAhead = taps => Math.floor((taps - 1) / 4);     // taps before the main one
 const TW_N = MR_BITS.length;
-// Drive of one arm: raised-cosine edges between PAM4 levels of +-1, one pattern long.
-function twPattern(bits) {
+// Drive of one arm: raised-cosine edges between PAM4 `levels`, one pattern long.
+function twPattern(bits, levels = [-1, -1 / 3, 1 / 3, 1]) {
   const S = LAB_OSR, n = bits.length, v = new Float64Array(n * S), half = TW_MORE.tr / TW_UI / 2;
   for (let k = 0; k < n; k++) for (let i = 0; i < S; i++) {
-    const [a, b, c] = [-1, 0, 1].map(d => bits[(k + d + n) % n] / 1.5 - 1), u = i / S;
+    const [a, b, c] = [-1, 0, 1].map(d => levels[bits[(k + d + n) % n]]), u = i / S;
     const edge = x => .5 - .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x / 2 / half + .5)));
     v[k * S + i] = u < .5 ? a + (b - a) * edge(u) : b + (c - b) * edge(u - 1);
   }
   return v;
 }
-const twDrive = twPattern(MR_BITS);
-// Light out of the modulator for that pattern [W]: the EO response, then the sine of the interferometer.
+// Light out of the interferometer [W] when the drive turns the arms by `x` [rad]. It is locked
+// `lock` degrees below quadrature, towards the null.
+const twOut = (o, x) => twTop(o) / 2 * (1 + Math.sin(x - o.lock * Math.PI / 180));
+// The four levels once settled: phase of the outer ones [rad], drive levels, and light [W].
+// With `even`, the driver places the inner two so that the light comes out evenly spaced.
+function twLevels(o) {
+  const swing = twTurn(o) * labCx.abs((o.lumped ? twLumped : twResponse)(o, 0).h), [low, high] = [-1, 1].map(v => twOut(o, v * swing));
+  const inner = o.even ? [1, 2].map(k => (Math.asin(2 * (low + (high - low) * k / 3) / twTop(o) - 1) + o.lock * Math.PI / 180) / swing) : [-1 / 3, 1 / 3];
+  const drive = [-1, ...inner, 1];
+  return { swing, drive, light: drive.map(v => twOut(o, v * swing)) };
+}
+// Light out of the modulator for a pattern [W]: the EO response, then the sine of the interferometer.
 // `span` is the length of one period of the drive [s].
-function twLight(o, drive = twDrive, span = TW_N * TW_UI) {
+function twLight(o, drive = twPattern(MR_BITS, twLevels(o).drive), span = TW_N * TW_UI) {
   const n = drive.length, re = Float64Array.from(drive), im = new Float64Array(n), of = o.lumped ? twLumped : twResponse;
   labFft(re, im);
   for (let k = 0; k <= n / 2; k++) {
@@ -94,10 +105,10 @@ function twLight(o, drive = twDrive, span = TW_N * TW_UI) {
     for (const [i, s] of k && k < n / 2 ? [[k, 1], [n - k, -1]] : [[k, 1]]) { const x = re[i]; re[i] = x * a - im[i] * b * s; im[i] = x * b * s + im[i] * a; }
   }
   labFft(re, im, true);
-  const top = twTop(o), turn = twTurn(o);
-  return re.map(v => top / 2 * (1 + Math.sin(turn * v)));
+  const turn = twTurn(o);
+  return re.map(v => twOut(o, turn * v));
 }
-const twTop = o => TW_MORE.laser * 10 ** (-(TW_MORE.fixed_db + twOptLoss(o) * o.len * .1) / 10);
+const twTop = o => o.laser * 1e-3 * 10 ** (-(TW_MORE.fixed_db + twOptLoss(o) * o.len * .1) / 10);
 // Phase between the arms per unit of h * drive: each arm swings `volts` peak to peak into a matched load.
 const twTurn = o => Math.PI * 2 * o.volts / twVpi(o);
 
@@ -159,8 +170,8 @@ function twScore(y, oma, taps, ahead) {
 }
 
 const twRun = labMemo(o => {
-  const e = twElectric(o), top = twTop(o), swing = Math.sin(twTurn(o) * e.dc), oma = top * swing;
-  const r = { o, ...e, top, vpi: twVpi(o), oma, omaDbm: labDb(oma * 1e3), er: labDb((1 + swing) / (1 - swing)),
+  const e = twElectric(o), levels = twLevels(o), [p0, p1, p2, p3] = levels.light, oma = p3 - p0;
+  const r = { o, ...e, levels, vpi: twVpi(o), oma, omaDbm: labDb(oma * 1e3), er: labDb(p3 / p0), avgDbm: labDb(labMean(levels.light) * 1e3), rlm: 3 * Math.min(p1 - p0, p2 - p1, p3 - p2) / oma,
     // each arm's driver sees its source resistor in series with the line
     mw: 2 * 5 / 9 * o.volts ** 2 / (o.rsrc + o.rterm) * 1e3 };
   labLazy(r, "eye", () => {              // slower, so only for the chapters that show it
@@ -175,14 +186,19 @@ const TW_KNOBS = {
   len: { label: "Phase shifter length", values: [.25, .5, .75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4], show: v => `${v} mm` },
   z0: { label: "Bare line impedance", values: [40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90], show: v => `${v} Ω` },
   nrf: { label: "Bare line RF index", values: [1.6, 1.8, 2, 2.2, 2.4, 2.6, 2.8, 3, 3.2], show: v => v.toFixed(1) },
-  rs: { label: "Junction series resistance", values: [2, 3, 4, 5, 6, 8, 10, 12], show: v => `${v} Ω·mm` },
+  dope: { label: "Doping strength", values: labRange(1, 10, 10).map(Math.round), show: v => `${v}` },
   rterm: { label: "Termination", values: [20, 25, 30, 35, 40, 45, 50, 60, 70], show: v => `${v} Ω` },
   bias: { label: "Reverse bias", values: [1, 1.5, 2, 2.5, 3, 4], show: v => `${v} V` },
   taps: { label: "Reference FFE", values: [1, 5, 9, 15], show: v => v > 1 ? `${v} taps` : "none" },
+  lock: { label: "Lock point below quadrature", values: labRange(0, 50, 11).map(Math.round), show: v => `${v}°` },
+  even: { label: "Space the drive levels for even light", values: [false, true] },
+  laser: { label: "Laser power", values: [12.5, 16, 20, 25, 32, 40], show: v => `${v} mW` },
   look: { label: "Look at", values: [5, 10, 20, 30, 40, 53, 70, 90], show: v => `${v} GHz` },
 };
-const TW_START = { len: 2, z0: 60, nrf: 2.4, rs: 5, rsrc: 50, rterm: 50, bias: 2, volts: 1.5, taps: 15, lumped: false, lossless: false, look: 40 };
-const TW_SPEC = { net: 1.7, tdecq: 1.8, er: 4.3 };
+const TW_START = { len: 2, z0: 60, nrf: 2.4, dope: 4, rsrc: 50, rterm: 50, bias: 2, volts: 1.5, taps: 15, lumped: false, lossless: false, look: 40, laser: 16, lock: 0, even: false };
+const TW_SPEC = { net: 1.6, tdecq: 1.8, er: 5.5 };
+const TW_LIMIT = { er: 3.5, avg: 4 };      // 802.3dj proposal for 500 m at 200 Gb/s per lane: least extinction ratio [dB], most average power [dBm]
+const twAllowed = er => TW_LIMIT.avg + labDb(2 * (10 ** (er / 10) - 1) / (10 ** (er / 10) + 1));      // OMA at that average power [dBm]
 const twPasses = r => r.eye.net >= TW_SPEC.net && r.eye.tdecq <= TW_SPEC.tdecq && r.er >= TW_SPEC.er;
 const twGhz = x => x >= 110 ? "over 110 GHz" : `${labFloor(x, 1)} GHz`;
 const twBest = (values, name, score) => TW_KNOBS[name].values.map(v => twRun({ ...values, [name]: v })).reduce((a, b) => score(b) > score(a) ? b : a);
@@ -218,6 +234,19 @@ const twFigSweep = (knob, xname, from, to, wide) => ({
       dots: TW_MERITS.flatMap(([k, , get]) => [...s.tried].filter(r => Number.isFinite(get(r))).map(r => ({ x: r.o[knob], y: get(r), k, r: r === s.now ? 6 : 4 }))) });
   },
 });
+
+// The interferometer's curve with the four levels on it, in mW against the phase between the arms.
+const twFigCurve = (more = () => []) => ({
+  name: "Levels on the interferometer's curve", legend: [["a", "light out"], ["ink", "the four levels"], ["ref", "lock point"]],
+  draw(svg, s) {
+    const { o, levels } = s.now, at = v => v * levels.swing * 180 / Math.PI - o.lock, x = labRange(-90, 90, 91), top = twTop(o) * 1e3;
+    labPlot(svg, { x: { from: -92, to: 92, ticks: [[-90, "null"], [-45, "−45°"], [0, "quadrature"], [45, "45°"], [90, "peak"]], name: "Phase between the arms" }, y: { from: 0, to: top * 1.05, name: "Power (mW)" },
+      bands: [{ x: [at(-1), at(1)], k: "a" }], marks: [{ x: -o.lock, k: "ref" }, ...more(s)], lines: [{ at: x.map(d => [d, top / 2 * (1 + Math.sin(d * Math.PI / 180))]), k: "a", wide: true }],
+      dots: levels.drive.map((v, i) => ({ x: at(v), y: levels.light[i] * 1e3, k: "ink", r: 5 })) });
+  },
+});
+const twByLock = (s, set = {}) => TW_KNOBS.lock.values.map(lock => twRun({ ...s.now.o, lock, ...set }));
+const TW_LOCK_AXIS = { from: -2, to: 52, name: "Lock point below quadrature (degrees)" };
 
 const TW_CHAPTERS = [
   {
@@ -312,17 +341,17 @@ const TW_CHAPTERS = [
     }) }], [["b", "sinc formula"]])],
   },
   {
-    name: "Loss is left", start: { ...TW_START, z0: 75, nrf: 2.6, rs: 8 }, knobs: ["len", "rs"],
+    name: "Loss is left", start: { ...TW_START, z0: 75, nrf: 2.6, dope: 2 }, knobs: ["len", "dope"],
     text: `Matched in impedance and speed, with the loss switched back on. The voltage dies away as it travels, because charging each slice of junction through its series resistance
-      costs power.`,
+      costs power. Heavier doping lowers that resistance.`,
     math({ now: r }) {
-      const { o } = r, w = 2 * Math.PI * TW_NYQ, { cj, zc } = twLine(o, TW_NYQ), rough = .5 * (w * cj) ** 2 * o.rs * 1e-3 * zc[0] * 8.685889638 / 100;
+      const { o } = r, w = 2 * Math.PI * TW_NYQ, { cj, zc } = twLine(o, TW_NYQ), rough = .5 * (w * cj) ** 2 * twSeries(o) * zc[0] * 8.685889638 / 100;
       return String.raw`<p>While $\omega r_sC_j'\ll1$, the junction attenuates by</p>
         $$\alpha_j\approx\tfrac12\,\omega^2C_j'^2\,r_s\,Z=${rough.toFixed(0)}\ \text{dB/cm at Nyquist}$$
         <p>(${r.loss.toFixed(0)} dB/cm exactly, with the conductor). It grows as $f^2$. The light averages what is left:</p>
         $$\lvert H\rvert=\frac1L\int_0^Le^{-\alpha z}dz=\frac{1-e^{-\alpha L}}{\alpha L}$$
         <p>Set that to $1/\sqrt2$ and solve for $\alpha L$, in nepers. Notice that $\alpha$ and $L$ only appear together. With $\alpha\propto f^2$ the bandwidth then goes as</p>
-        $$f_{3\text{dB}}\propto\frac{1}{C_j'\sqrt{r_s\,L}}$$
+        $$f_{3\text{dB}}\propto\frac{1}{C_j'\sqrt{r_s\,L}},\quad r_s\propto\frac1{\text{doping}}$$
         <p>until the electrode is so short that the junction's own RC takes over. That has no length in it. At ${r.bw.toFixed(0)} GHz:</p>
         $$\left|\frac{V_j}{V}\right|=\frac1{\sqrt{1+(\omega r_sC_j')^2}}=${twJunction(o, r.bw).toFixed(1)}\ \text{dB}$$`;
     },
@@ -438,7 +467,7 @@ const TW_CHAPTERS = [
     }],
   },
   {
-    name: "Bias and doping", start: { ...TW_START, z0: 75, nrf: 2.6, bias: 3, rs: 3 }, knobs: ["bias", "rs"],
+    name: "Bias and doping", start: { ...TW_START, z0: 75, nrf: 2.6, bias: 3, dope: 7 }, knobs: ["bias", "dope"],
     text: `Two choices are left inside the junction. More reverse bias widens it. Heavier doping beside the waveguide lowers its series resistance, and absorbs light.`,
     math({ now: r }) {
       const { o } = r, { cj } = twLine(o, 0);
@@ -446,9 +475,9 @@ const TW_CHAPTERS = [
         $$C_j'=\frac{C_{j0}'}{\sqrt{1+V/V_{bi}}}=${(cj * 1e9).toFixed(3)}\ \text{fF/µm}$$
         <p>The index follows the same square root, so its slope falls by the same factor:</p>
         $$V_\pi\propto\sqrt{1+V/V_{bi}}\;\Rightarrow\;${r.vpi.toFixed(1)}\ \text{V}$$
-        <p>Bandwidth goes as $1/C_j'$. Bias therefore trades swing for speed one for one, like the lump did. Doping trades RF loss for optical loss (this lab's assumption):</p>
-        $$\alpha_\text{opt}\approx${TW_MORE.loss_db}+\frac{${TW_MORE.doping}}{r_s}-\dots=${twOptLoss(o).toFixed(1)}\ \text{dB/cm}$$
-        $$\alpha_\text{RF}\propto r_s\;\Rightarrow\;${r.loss.toFixed(0)}\ \text{dB/cm at Nyquist}$$`;
+        <p>Bandwidth goes as $1/C_j'$. Bias therefore trades swing for speed one for one, like the lump did. Doping of strength $d$, in arbitrary units, trades RF loss for optical loss:</p>
+        $$\alpha_\text{opt}\approx${TW_MORE.loss_db}+${TW_MORE.absorb}\,d-\dots=${twOptLoss(o).toFixed(1)}\ \text{dB/cm}$$
+        $$\alpha_\text{RF}\propto r_s\propto\frac1d\;\Rightarrow\;${r.loss.toFixed(0)}\ \text{dB/cm at Nyquist}$$`;
     },
     ask: "Raise OMA − TDECQ to 1.8 dBm.",
     goal({ now: r }) {
@@ -456,11 +485,108 @@ const TW_CHAPTERS = [
       if (r.eye.net >= 1.8) return [true, `${labSign(r.eye.net, 2)} dBm, up from ${labSign(start.eye.net, 2)}. The bandwidth went the other way, from ${twGhz(start.bw)} to ${twGhz(r.bw)}. With a 15-tap FFE behind it, the slower and brighter modulator wins: an equalizer can restore bandwidth, but not light.`];
       return [false, r === start ? "" : `${labSign(r.eye.net, 2)} dBm.`];
     },
-    figs: [twFigEo(), twFigEye(true), twFigSweep("rs", "Junction series resistance (Ω·mm)", -2, 5), twFigSweep("bias", "Reverse bias (V)", -2, 5)],
+    figs: [twFigEo(), twFigEye(true), twFigSweep("dope", "Doping strength", -2, 5), twFigSweep("bias", "Reverse bias (V)", -2, 5)],
   },
   {
-    name: "Your modulator", start: { ...TW_START, len: 3, z0: 50, nrf: 2, bias: 3, rs: 4 }, knobs: ["len", "z0", "nrf", "rs", "rterm", "bias"],
-    text: `Everything at once, with the drive fixed at ${TW_START.volts} V per arm.`,
+    name: "Off quadrature", start: { ...TW_START, len: 1, z0: 75, nrf: 2.6 }, knobs: ["lock"],
+    text: `The interferometer has a bias of its own: a heater sets the phase between its arms. So far that was quadrature, where the curve is steepest. This short, fast modulator fails there. The
+      802.3dj proposal for these links asks for an extinction ratio of at least 3.5 dB.`,
+    math({ now: { o, levels } }) {
+      const d = levels.swing * 180 / Math.PI;
+      return String.raw`<p>Lock $\varphi$ below quadrature, and swing by $\pm\Delta$ around it, here ${d.toFixed(1)}°:</p>
+        $$P=\frac{P_\text{top}}2\left[1+\sin(\Delta\phi-\varphi)\right]$$
+        $$\text{OMA}=P_\text{top}\sin\Delta\,\cos\varphi$$
+        $$\text{ER}=\frac{1+\sin(\Delta-\varphi)}{1-\sin(\Delta+\varphi)}$$
+        <p>The cosine is flat at the top, so OMA barely notices the first degrees. ER does at once. For a small swing, with $\varphi$ in radians,</p>
+        $$\begin{aligned}\text{OMA}&\approx\text{OMA}_0\left(1-\tfrac12\varphi^2\right)\\\text{ER}_\text{dB}&\approx8.7\,\Delta\,(1+\varphi+\dots)\end{aligned}$$
+        <p>A controller finds the point with a small dither $\varepsilon\sin\omega t$ on the heater:</p>
+        $$\frac{P_{2\omega}}{P_\omega}=\frac\varepsilon4\tan\varphi${o.lock ? String.raw`=${(Math.tan(o.lock * Math.PI / 180) / 4).toFixed(2)}\,\varepsilon` : "=0"}$$
+        <p>At quadrature it looks for a zero. Below, it holds a ratio.</p>`;
+    },
+    ask: "Meet 3.5 dB, and give up as little OMA as you can.",
+    goal({ now: r, tried }) {
+      const at = lock => twRun({ ...r.o, lock }), cost = twRun({ ...r.o, lock: 0 }).omaDbm - r.omaDbm, need = TW_KNOBS.lock.values.find(v => at(v).er >= TW_LIMIT.er);
+      if (r.o.lock === need) return [true, `${r.er.toFixed(1)} dB for ${cost.toFixed(2)} dB of OMA. The first 10° cost ${(at(0).omaDbm - at(10).omaDbm).toFixed(2)} dB, and the last 10° cost ${(at(need - 10).omaDbm - r.omaDbm).toFixed(2)}. Average power fell by ${(at(0).avgDbm - r.avgDbm).toFixed(1)} dB, because
+        the light that left was mostly light that carried nothing.`];
+      return [false, tried.size < 2 ? "" : r.er < TW_LIMIT.er ? `${labFloor(r.er, 1)} dB. Further down.` : `It passes, but ${cost.toFixed(2)} dB of OMA is more than it takes.`];
+    },
+    figs: [twFigCurve(), {
+      name: "Eye, from zero light up", canvas: true,
+      draw(canvas, { now: r }) { labDrawEye(canvas, r.eye.y, ((r.eye.at % LAB_OSR) + LAB_OSR) % LAB_OSR, [0, twRun({ ...r.o, lock: 0 }).levels.light[3] * 1.15], "225,140,28", [], .16); },
+    }, {
+      name: "What the lock point trades", wide: true, legend: [["c", "extinction ratio (dB)"], ["b", "OMA lost (dB)"], ["ok", "3.5 dB required"]],
+      draw(svg, s) {
+        const base = twRun({ ...s.now.o, lock: 0 }).omaDbm, both = [["c", r => r.er], ["b", r => base - r.omaDbm]], all = s.met || s.tried.size > 4 ? twByLock(s) : [];
+        labPlot(svg, { x: TW_LOCK_AXIS, y: { from: 0, to: 6.5, name: "dB" }, marks: [{ y: TW_LIMIT.er, k: "ok" }], lines: both.map(([k, of]) => ({ at: all.map(r => [r.o.lock, of(r)]), k })),
+          dots: both.flatMap(([k, of]) => [...s.tried].map(r => ({ x: r.o.lock, y: of(r), k, r: r === s.now ? 6 : 4 }))) });
+      },
+    }],
+  },
+  {
+    name: "Laser or launch power?", start: { ...TW_START, len: 1, z0: 75, nrf: 2.6 }, knobs: ["lock", "laser"], beside: true,
+    text: `How far to go depends on what runs out first. The same proposal caps the average power that may enter the fiber, at 4 dBm. At quadrature this transmitter is already above it.`,
+    math({ now: r }) {
+      const e = 10 ** (r.er / 10);
+      return String.raw`<p>Average power and OMA are the mean and the difference of the outer levels, so ER ties them together:</p>
+        $$\text{OMA}=2\,\overline P\;\frac{\text{ER}-1}{\text{ER}+1}$$
+        <p>With $\text{ER}=${e.toFixed(2)}$, a modulated share of</p>
+        $$\frac{\text{ER}-1}{\text{ER}+1}=${((e - 1) / (e + 1)).toFixed(2)}$$
+        <p>If the laser is the limit, $P_\text{top}$ is fixed:</p>
+        $$\text{OMA}\propto\cos\varphi$$
+        <p>and every degree costs. If $\overline P$ is the limit, the laser can make up for the light that is lost:</p>
+        $$\text{OMA}\propto\frac{\cos\varphi}{1-\cos\Delta\,\sin\varphi}$$
+        <p>and every degree pays, until the lowest level reaches the null.</p>
+        $$\begin{aligned}\overline P&=${labSign(r.avgDbm, 2)}\ \text{dBm}\\\text{OMA}&=${labSign(r.omaDbm, 2)}\ \text{dBm}\\\text{allowed at 4 dBm}&=${labSign(twAllowed(r.er), 2)}\ \text{dBm}\end{aligned}$$`;
+    },
+    ask: "Reach 3 dBm of OMA without passing 4 dBm of average power.",
+    goal({ now: r, tried }) {
+      const over = r.avgDbm > TW_LIMIT.avg, first = twRun({ ...r.o, lock: 0 });
+      if (!over && r.omaDbm >= 3) return [true, `${r.omaDbm.toFixed(1)} dBm of OMA in ${r.avgDbm.toFixed(1)} dBm of light. At quadrature 4 dBm holds only ${twAllowed(first.er).toFixed(1)}. The price is a laser ${labDb(r.o.laser / TW_START.laser).toFixed(1)} dB stronger. So stay close to quadrature when the laser is the limit, and go lower when the launch power is.`];
+      return [false, tried.size < 2 ? "" : over ? `${r.avgDbm.toFixed(1)} dBm is too much light. Lock lower, or turn the laser down.` : twAllowed(r.er) < 3 ? `Even at 4 dBm this extinction ratio allows only ${twAllowed(r.er).toFixed(1)} dBm.` : `Room for ${(TW_LIMIT.avg - r.avgDbm).toFixed(1)} dB more light.`];
+    },
+    figs: [twFigCurve(({ now: r }) => [{ y: labMean(r.levels.light) * 1e3, k: "b", text: "average" }, { y: 10 ** (TW_LIMIT.avg / 10), k: "bad", text: "most allowed" }]), {
+      name: "OMA by extinction ratio", legend: [["a", "this laser, all lock points"], ["bad", "4 dBm of average power"], ["ok", "target"], ["ink", "now"]],
+      draw(svg, s) {
+        const all = twByLock(s), er = labRange(1.5, 6.5, 51), cap = er.map(x => [x, twAllowed(x)]);
+        labPlot(svg, { x: { from: 1.5, to: 6.5, name: "Extinction ratio (dB)" }, y: { from: -1, to: 6, name: "OMA (dBm)" }, marks: [{ y: 3, k: "ok" }],
+          lines: [{ at: cap, k: "bad", dash: true }, { at: all.map(r => [r.er, r.omaDbm]), k: "a", wide: true }], notes: [{ x: 2.3, y: 5.4, text: "too much light", k: "bad" }],
+          dots: [...s.tried].map(r => ({ x: r.er, y: r.omaDbm, k: r === s.now ? "ink" : "a", r: r === s.now ? 6 : 4 })) });
+      },
+    }],
+  },
+  {
+    name: "Bend the levels back", start: { ...TW_START, z0: 75, nrf: 2.6, lock: 30 }, knobs: ["lock", "even"],
+    text: "The curve flattens towards the null, and off quadrature the lower levels crowd together. The smallest of the three eyes decides the error rate.",
+    math({ now: { o, levels, rlm, oma } }) {
+      const step = [1, 2, 3].map(k => (levels.light[k] - levels.light[k - 1]) / oma * 3);
+      return String.raw`<p>Even steps of voltage give steps of light that follow the slope, $\cos(\Delta\phi-\varphi)$. Relative to even ones, from the bottom:</p>
+        $$${step.map(x => x.toFixed(2)).join(String.raw`,\quad `)}$$
+        <p>The smallest is the level mismatch ratio:</p>
+        $$R_{LM}=\frac{3\,\min_k(P_k-P_{k-1})}{P_3-P_0}=${rlm.toFixed(2)}$$
+        <p>The driver can undo it. For even levels $P_k$, run the curve backwards:</p>
+        $$\frac{V_k}{V_\text{max}}=\frac1\Delta\left[\varphi+\arcsin\!\left(\frac{2P_k}{P_\text{top}}-1\right)\right]$$
+        <p>The four drive levels now:</p>
+        $$${levels.drive.map(v => labSign(v, 2).replace("−", "-")).join(String.raw`,\;`)}$$
+        <p>The equalizer cannot do this. It is linear, and stretches all three eyes alike.</p>`;
+    },
+    ask: "Bring TDECQ below 1.75 dB and keep an extinction ratio of 7.5 dB.",
+    goal({ now: r, tried }) {
+      const other = twRun({ ...r.o, even: !r.o.even });
+      if (r.eye.tdecq < 1.75 && r.er >= 7.5) return [true, `${r.eye.tdecq.toFixed(2)} dB, against ${other.eye.tdecq.toFixed(2)} with even drive levels. Quadrature would give ${twRun({ ...r.o, lock: 0 }).eye.tdecq.toFixed(2)}. The rest stays, because the edges between the levels still run over the bend.`];
+      return [false, tried.size < 2 ? "" : r.er < 7.5 ? `TDECQ is ${r.eye.tdecq.toFixed(2)} dB, but the extinction ratio is down to ${labFloor(r.er, 1)} dB.` : `${r.eye.tdecq.toFixed(2)} dB.`];
+    },
+    figs: [twFigCurve(), twFigEye(true), {
+      name: "TDECQ by lock point", wide: true, legend: [["b", "even drive levels"], ["ok", "even light levels"], ["ink", "now"]],
+      draw(svg, s) {
+        const show = s.met || s.tried.size > 4, of = even => show ? twByLock(s, { even }).map(r => [r.o.lock, r.eye.tdecq]) : [];
+        labPlot(svg, { x: TW_LOCK_AXIS, y: { from: 1.4, to: 3.6, name: "TDECQ (dB)" }, marks: [{ y: 1.75 }], lines: [{ at: of(false), k: "b" }, { at: of(true), k: "ok" }],
+          dots: [...s.tried].map(r => ({ x: r.o.lock, y: r.eye.tdecq, k: r === s.now ? "ink" : r.o.even ? "ok" : "b", r: r === s.now ? 6 : 4 })) });
+      },
+    }],
+  },
+  {
+    name: "Your modulator", start: { ...TW_START, len: 3, z0: 50, nrf: 2, bias: 3, dope: 5, even: true }, knobs: ["len", "z0", "nrf", "dope", "rterm", "bias", "lock"],
+    text: `Everything at once, with the drive fixed at ${TW_START.volts} V per arm and its levels spaced for even light.`,
     math({ now: r }) {
       return String.raw`<p>The whole design in two lines. Along the electrode,</p>
         $$\gamma=\sqrt{(R'+j\omega L')\!\left(j\omega C'+\frac{j\omega C_j'}{1+j\omega r_sC_j'}\right)}$$
@@ -477,7 +603,7 @@ const TW_CHAPTERS = [
     goal({ now: r }) {
       if (twPasses(r)) return [true, `Done, with ${r.o.len} mm at ${r.o.bias} V. The two drivers together deliver ${r.mw.toFixed(0)} mW, or ${(r.mw / 212.5).toFixed(2)} pJ per bit. Open it in the editor to solve both arms as circuits.`];
       const miss = x => Math.max(0, TW_SPEC.net - x.eye.net) + Math.max(0, x.eye.tdecq - TW_SPEC.tdecq) + Math.max(0, TW_SPEC.er - x.er);
-      const near = TW_CHAPTERS[8].knobs.flatMap(k => [-1, 1].map(d => [k, d, TW_KNOBS[k].values[TW_KNOBS[k].values.indexOf(r.o[k]) + d]]))
+      const near = TW_CHAPTERS.at(-1).knobs.flatMap(k => [-1, 1].map(d => [k, d, TW_KNOBS[k].values[TW_KNOBS[k].values.indexOf(r.o[k]) + d]]))
         .filter(x => x[2] !== undefined).map(([k, d, v]) => [k, d, miss(twRun({ ...r.o, [k]: v }))]);
       const [k, d, left] = near.reduce((a, b) => b[2] < a[2] ? b : a), name = TW_KNOBS[k].label;
       return [false, left < miss(r) ? `The step that helps most from here: a ${d > 0 ? "higher" : "lower"} value for “${name}”.` : "No single step helps from here. Change two at once: a lower bias brings swing, and a lower termination brings the speed back."];
@@ -494,19 +620,25 @@ const TW_CHAPTERS = [
 ];
 
 function twStats(s) {
-  const r = s.now;
+  const r = s.now, net = ["OMA − TDECQ", Number.isFinite(r.eye.net) ? `${labSign(r.eye.net, 2)} dBm` : "none", Number.isFinite(r.eye.net) ? `${labSign(r.omaDbm, 1)} dBm less ${r.eye.tdecq.toFixed(1)} dB` : "the eye is closed"];
+  if (s.chapter > 7 && s.chapter < TW_CHAPTERS.length - 1) return [
+    ["Extinction ratio", `${r.er.toFixed(1)} dB`, `${TW_LIMIT.er} dB or more`],
+    ["OMA", `${labSign(r.omaDbm, 1)} dBm`, "outer levels, once settled"],
+    ["Average power", `${labSign(r.avgDbm, 1)} dBm`, `${TW_LIMIT.avg} dBm or less`], net,
+  ];
   return [
     ["Bandwidth", twGhz(r.bw), `at −3 dB; ${labSign(r.nyq, 1)} dB at Nyquist`],
     ["V-pi", `${r.vpi.toFixed(1)} V`, `extinction ratio ${r.er.toFixed(1)} dB`],
     r.o.lumped ? ["Line", "none", "one lump behind 50 Ω"] : ["Loaded line", `${r.z.toFixed(0)} Ω`, `index ${r.index.toFixed(2)}, the light's is 4`],
     s.chapter < 5 ? ["OMA", `${labSign(r.omaDbm, 1)} dBm`, "outer levels, once settled"]
-      : ["OMA − TDECQ", Number.isFinite(r.eye.net) ? `${labSign(r.eye.net, 2)} dBm` : "none", Number.isFinite(r.eye.net) ? `${labSign(r.omaDbm, 1)} dBm less ${r.eye.tdecq.toFixed(1)} dB` : "the eye is closed"],
+      : net,
   ];
 }
 
 // Example 59 with this electrode and junction.
-const twDesign = ({ o }) => ({ length_m: o.len * 1e-3, z0_ohm: o.z0, n_rf: o.nrf, rs_ohm_mm: o.rs, loss_dB_cm: TW_MORE.loss_db + TW_MORE.doping / o.rs,
-  bias: o.bias, volts: o.volts, rsrc: o.rsrc, rterm: o.rterm });
+const twDesign = ({ o }) => ({ length_m: o.len * 1e-3, z0_ohm: o.z0, n_rf: o.nrf, rs_ohm_mm: twSeries(o) * 1e3, loss_dB_cm: twDoped(o),
+  bias: o.bias, volts: o.volts, rsrc: o.rsrc, rterm: o.rterm,
+  laser: o.laser * 1e-3, lock: o.lock, shifts: twLevels(o).drive.slice(1, 3).map((v, k) => v / 2 + .5 - (k + 1) / 3) });
 
 function initTwLab(openInEditor) {
   let stage = null;
@@ -515,8 +647,9 @@ function initTwLab(openInEditor) {
       id: "tw-lab", title: "Co-designing a traveling-wave modulator", chapters: TW_CHAPTERS, knobs: TW_KNOBS, stats: twStats, run: twRun,
       about: `This is example 59, a push-pull silicon Mach-Zehnder modulator at 106.25 GBd PAM4, solved in your browser from the line's equations. Each arm swings ${TW_START.volts} V
         peak to peak into a matched load. The junction follows the photonflux traveling-wave phase shifter: ${TW_PN.vpil_vcm} V·cm at ${TW_PN.vref} V, and ${TW_PN.cj0_ff_um} fF/µm at 0 V.
-        It is treated as linear around its bias, which suits push-pull. The optical loss for a given series resistance, ${TW_MORE.loss_db} + ${TW_MORE.doping}/r dB/cm at 0 V, is an assumption, as are the ${TW_MORE.laser * 1e3} mW of laser light
-        and the ${TW_MORE.fixed_db} dB of fixed loss. Driver pads, bond wires and chirp are left out. TDECQ uses the 15-tap FFE of the 200 Gb/s per lane standards with the main tap
+        It is treated as linear around its bias, which suits push-pull. Doping strength is in arbitrary units: at strength d the junction has ${TW_MORE.resist}/d Ω·mm in series and ${TW_MORE.loss_db} + ${TW_MORE.absorb}d dB/cm of optical loss at 0 V. That scale is an assumption, as are the ${TW_START.laser} mW of laser light
+        and the ${TW_MORE.fixed_db} dB of fixed loss. Its arms are balanced, so the null is perfectly dark. Driver pads, bond wires and chirp are left out. The limits on
+        extinction ratio and average power are those proposed for 500 m links at 200 Gb/s per lane in 802.3dj. TDECQ uses the 15-tap FFE of the 200 Gb/s per lane standards with the main tap
         at 0.9 or more, without their one decision-feedback tap.`,
       edit: ({ now }) => openInEditor(twDesign(now)),
     });

@@ -142,15 +142,19 @@ const labCases = {
   },
   "59_tw_mzm_pam4_106g": {
     title: "Co-designing a traveling-wave modulator",
-    help: "Impedance, velocity, loss and termination of a 106 GBd electrode, up to the TDECQ it earns.",
+    help: "Impedance, velocity, loss and termination of a 106 GBd electrode, then the lock point that trades OMA for extinction ratio.",
     icon: "M0 32 H12 Q22 32 26 14 H74 Q78 32 88 32 H100 M12 32 Q22 32 26 50 H74 Q78 32 88 32 M26 22 H74 M26 42 H74 M34 22 V42 M42 22 V42 M50 22 V42 M58 22 V42 M66 22 V42",
     init: open => initTwLab(open),
     name: d => `106 GBd modulator, ${+(d.length_m * 1e3).toFixed(2)} mm`,
     apply({ instances: i }, d) {
       for (const id of ["PN_A", "PN_B"])
         Object.assign(i[id].settings, { length_m: d.length_m, z0_ohm: d.z0_ohm, n_rf: d.n_rf, rs_ohm_mm: d.rs_ohm_mm, loss_dB_cm: d.loss_dB_cm });
-      Object.assign(i.PA.settings, { v0: d.bias - d.volts, v1: d.bias + d.volts });
-      Object.assign(i.PB.settings, { v0: d.bias + d.volts, v1: d.bias - d.volts });
+      const [level1_shift, level2_shift] = d.shifts;
+      Object.assign(i.PA.settings, { v0: d.bias - d.volts, v1: d.bias + d.volts, level1_shift, level2_shift });
+      Object.assign(i.PB.settings, { v0: d.bias + d.volts, v1: d.bias - d.volts, level1_shift, level2_shift });
+      i.LAS.settings.power = d.laser;
+      const { length_m, neff, wavelength_nm } = i.WG_A.settings;             // a quarter wave longer is quadrature
+      i.WG_B.settings.length_m = length_m + (90 + d.lock) / 360 * wavelength_nm * 1e-9 / neff;
       i.RSA.settings.R = i.RSB.settings.R = d.rsrc;
       i.RTA.settings.R = i.RTB.settings.R = d.rterm;
       i.VT.settings.V = d.bias;
@@ -158,7 +162,7 @@ const labCases = {
     async show() { await runSim(); return ["eye", "ptx"]; },
   },
   "60_mpi_two_connectors": {
-    title: "Reading an eye through its own echoes",
+    title: "Optical multipath interference",
     help: "Reflections 50 dB down still close a PAM4 eye. Find out why, and write the connector limit.",
     icon: "M0 32 H100 M28 14 V50 M72 14 V50 M66 24 H34 L42 18 M34 24 L42 30 M34 42 H94 L86 36 M94 42 L86 48",
     init: open => initMpiLab(open),
@@ -196,7 +200,7 @@ const labCases = {
   },
   vl: {
     example: "33_vernier_dual_ring",
-    title: "A laser made of two rings",
+    title: "Vernier ring laser",
     help: "Tune it, make it hop, and use the rings to narrow its line from 100 kHz to 200 Hz.",
     icon: "M4 54 H96 M30 34 m-17 0 a17 17 0 1 0 34 0 a17 17 0 1 0 -34 0 M68 32 m-19 0 a19 19 0 1 0 38 0 a19 19 0 1 0 -38 0 M4 12 H96",
     init: open => initVlLab(open),

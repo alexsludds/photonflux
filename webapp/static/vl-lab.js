@@ -1,4 +1,4 @@
-// "A laser made of two rings": a full-screen lab on the modes and the linewidth of a
+// "Vernier ring laser": a full-screen lab on the modes and the linewidth of a
 // Vernier laser, a gain chip whose back mirror is a pair of slightly different rings.
 //
 // The mirror is exact for lossy add-drop rings, the modes come from the round-trip phase,
@@ -170,12 +170,13 @@ const VL_CHAPTERS = [
         $$t=\frac{-\kappa\sqrt a\,e^{-j\theta/2}}{1-(1-\kappa)a\,e^{-j\theta}},\quad\theta=2\pi fT$$
         <p>Weak coupling means many trips and a narrow line:</p>
         $$\Delta f\approx\frac{\text{FSR}}{\pi}\left(\kappa+1-a\right)=${w.toFixed(1)}\ \text{GHz}$$
-        <p>At the peak the ring passes ${(100 * vlRing(VL_R1, r.o.kappa, 0).power).toFixed(0)}% of the light. The rest is lost on the way around.</p>`;
+        <p>On resonance the ring passes ${(100 * vlRing(VL_R1, r.o.kappa, 0).power).toFixed(0)}% of the light. The rest is its insertion loss:</p>
+        $$-10\log_{10}\frac{\kappa^2a}{\left[1-(1-\kappa)a\right]^2}=${vlDrop(r).toFixed(2)}\ \text{dB}$$`;
     },
-    ask: "Make the lines narrower than 3 GHz, but pass at least 75% of the light.",
+    ask: "Make the lines narrower than 3 GHz, with less than 1.25 dB of insertion loss.",
     goal({ now: r, tried }) {
-      const w = vlWidth(VL_R1, r.o.kappa), p = vlRing(VL_R1, r.o.kappa, 0).power, ok = w < 3 && p > .75;
-      return [ok, ok ? `${w.toFixed(1)} GHz and ${(100 * p).toFixed(0)}%. Light goes around ${(vlFsr(VL_R1) / Math.PI / w).toFixed(0)} times or so before it leaves. Every trip narrows the line and costs a little light.` : tried.size > 1 ? `${w.toFixed(1)} GHz and ${(100 * p).toFixed(0)}%.` : ""];
+      const w = vlWidth(VL_R1, r.o.kappa), drop = vlDrop(r), ok = w < 3 && drop < 1.25;
+      return [ok, ok ? `${w.toFixed(1)} GHz and ${drop.toFixed(2)} dB. Light goes around ${(vlFsr(VL_R1) / Math.PI / w).toFixed(0)} times or so before it leaves. Every trip narrows the line and costs a little light.` : tried.size > 1 ? `${w.toFixed(1)} GHz and ${drop.toFixed(2)} dB.` : ""];
     },
     figs: [{ name: "What ring 1 passes", legend: [["a", "power"]],
       draw(svg, { now: r }) {
@@ -251,7 +252,8 @@ const VL_CHAPTERS = [
     figs: [vlFigSpectrum, { name: "Light against current", legend: [["a", "laser"], ["b", "strongest side mode, ×10,000"], ["ink", "now"]],
       draw(svg, { now: r }) {
         const i = labRange(0, 160, 81), v = i.map(current => vlRun({ ...r.o, current })), y = r.power * 1e3;
-        labPlot(svg, { x: { from: 0, to: 160, name: "Current (mA)" }, y: { from: 0, to: 85, name: "Power (mW)" }, marks: [{ x: r.threshold, text: "threshold" }], lines: [{ at: v.map((q, k) => [i[k], q.power ? 1e7 * q.power / q.side(q.rival) : NaN]), k: "b" }, { at: v.map((q, k) => [i[k], q.power * 1e3]), k: "a", wide: true }], dots: [{ x: r.o.current, y, k: "ink", r: 6, text: `${y.toFixed(1)} mW` }] });
+        labPlot(svg, { x: { from: 0, to: 160, name: "Current (mA)" }, y: { from: 0, to: 85, name: "Power (mW)" }, marks: [{ x: r.threshold, text: "threshold" }], lines: [{ at: v.map((q, k) => [i[k], q.power ? 1e7 * q.power / q.side(q.rival) : NaN]), k: "b" }, { at: v.map((q, k) => [i[k], q.power * 1e3]), k: "a", wide: true }], dots: [{ x: r.o.current, y, k: "ink", r: 6 }],
+          notes: [{ x: r.o.current - 2.5, y: y + 3, text: `${y.toFixed(1)} mW`, k: "ink", anchor: "end" }] });      // the line rises to the right
       } }],
   },
   {
@@ -413,10 +415,12 @@ const vlPeaks = (o, reach) => {
 const vlNeighbor = o => { const p = vlPeaks(o, 1.5 * vlFsr(VL_R1)); return Math.max(p[0][1], p[2][1]) - p[1][1]; };
 const vlHome = r => vlPlay({ ...r.o, both: 0, phi: 0 }).main.m;
 
-function vlStats({ now: r }) {
+const vlDrop = r => -labDb(vlRing(VL_R1, r.o.kappa, 0).power);      // insertion loss of ring 1 on resonance [dB]
+function vlStats({ now: r, chapter }) {
   return [
     ["Laser", vlGhz(r.main.f), `from 1310 nm, ${vlNp(r.main.loss).toFixed(1)} dB per trip`],
-    ["Output", `${(r.power * 1e3).toFixed(1)} mW`, `threshold ${r.threshold.toFixed(1)} mA`],
+    chapter ? ["Output", `${(r.power * 1e3).toFixed(1)} mW`, `threshold ${r.threshold.toFixed(1)} mA`]
+      : ["Insertion loss", `${vlDrop(r).toFixed(2)} dB`, "through ring 1, on resonance"],
     ["Side modes", !r.power ? "–" : r.smsr < 1 ? "two modes" : `${labSign(-r.smsr, 1)} dB`, `next at ${vlGhz(r.rival.f - r.main.f)}`],
     ["Linewidth", vlHz(r.width), `${vlHz(r.alone)} for the chip alone`],
   ];
@@ -428,7 +432,7 @@ function initVlLab(openInEditor) {
   let stage = null;
   return async () => {
     stage ||= labBoard({
-      id: "vl-lab", title: "A laser made of two rings", chapters: VL_CHAPTERS, knobs: VL_KNOBS, stats: vlStats, run: vlPlay,
+      id: "vl-lab", title: "Vernier ring laser", chapters: VL_CHAPTERS, knobs: VL_KNOBS, stats: vlStats, run: vlPlay,
       about: `A ${VL_CHIP.len * 1e3} mm gain chip with a ${VL_CHIP.front * 100}% front facet, a joint that costs ${VL_JOIN} dB per round trip, a ${VL_GUIDE * 1e3} mm phase section, and two add-drop rings with equal couplers and ${VL_LOSS / 100} dB/cm of loss, crossed once per trip.
         Everything is at steady state. Modes are searched over ±${VL_SPAN / 1e3} THz. The laser is taken to run on the mode with the least loss, though a real one can stay on an old mode for a while. The linewidth counts spontaneous emission only. Real lasers add slow noise
         from current and temperature. Two-photon absorption in the rings, which limits silicon at high power, is left out.`,

@@ -113,6 +113,86 @@
       [{"r2": 104}, {"kappa": 0.05}, {"phi": 60}, {"current": 100}]
     ]
   },
+  "amp": {
+    "card": "One transistor, three amplifiers",
+    "needs": ["fet"],
+    "names": ["AM_CHAPTERS", "amGo", "AM_KNOBS", "amStats"],
+    "moves": [
+      [{"topo": "cg"}, {"topo": "cd"}],
+      [{"rd": 600}, {"rd": 1000}],
+      [{"rd": 400}],
+      [{"topo": "cg"}, {"amps": 0.002, "rd": 400}],
+      [{"topo": "cd"}, {"amps": 0.002}],
+      [{"re": 50}, {"re": 100}],
+      [{"topo": "casc"}],
+      [{"topo": "cg", "amps": 0.002, "w": 100, "rd": 300}, {"job": 1, "topo": "casc", "amps": 0.001, "w": 40, "rd": 800}, {"job": 2, "topo": "cd", "w": 100}]
+    ]
+  },
+  "gm": {
+    "card": "Sizing by gm/ID",
+    "needs": ["fet", "amp"],
+    "names": ["GM_CHAPTERS", "gmRun", "GM_KNOBS", "gmStats"],
+    "moves": [
+      [{"vgs": 1.02}, {"vds": 0.45}],
+      [{"wide": 40}, {"wide": 50}],
+      [{"vgs": 0.7}, {"vgs": 0.62}],
+      [{"vgs": 0.9}, {"vgs": 0.74}],
+      [{"amps": 0.00013}, {"w": 16}],
+      [{"gmid": 14}, {"gmid": 10}],
+      [{"self": true}],
+      [{"gmid": 12}, {"gmid": 21}, {"gmid": 17}],
+      [{"len": 0.25}, {"lenp": 0.25}],
+      [{"gp": 8}, {"gp": 6}],
+      [{"corner": "ss"}, {"corner": "ff"}, {"byCurrent": true}],
+      [{"gmid": 18, "len": 0.35}, {"gp": 9, "lenp": 0.35}]
+    ]
+  },
+  "tia": {
+    "card": "A quiet receiver front end",
+    "needs": ["fet", "amp"],
+    "names": ["TI_CHAPTERS", "tiSet", "TI_KNOBS", "tiStats"],
+    "moves": [
+      [{"r": 50}, {"r": 200}],
+      [{"rf": 400}, {"rf": 600}],
+      [{"rf": 1000}],
+      [{"w": 60}, {"w": 30}],
+      [{"w": 40}, {"rf": 500}, {"dsp": true}, {"fec": true}, {"fec": false}, {"w": 20, "rf": 3000}],
+      [{"lin": 6e-10}, {"lin": 4e-10}],
+      [{"rf": 1000}, {"rf": 3000, "w": 30}],
+      [{"gd": 3e-11}, {"gd": 6e-11}],
+      [{"early": 0.2, "late": 0.2}, {"early": -0.24, "late": 0.2}],
+      [{"w": 30, "rf": 2000}, {"ffe": 3, "dfe": 1}, {"lin": 6e-10}, {"rf": 1500}]
+    ]
+  },
+  "drv": {
+    "card": "Twice the supply",
+    "needs": ["fet", "amp"],
+    "names": ["DR_CHAPTERS", "drGo", "DR_KNOBS", "drStats"],
+    "moves": [
+      [{"one": 2.2}, {"one": 2.7}],
+      [{"bit": true}, {"vc": 0.3}],
+      [{"w": 60}, {"w": 10}],
+      [{"vc": 0.2}, {"kc": 1.5}],
+      [{"w": 30}, {"w": 15, "fan": 3}],
+      [{"late": 0.2}, {"late": 0.1}, {"late": -0.3}, {"late": -0.2}],
+      [{"vh": 2.8}, {"vc": 0.2}, {"w": 20, "fan": 3}]
+    ]
+  },
+  "da": {
+    "card": "Transistors on a wave",
+    "needs": ["fet", "amp"],
+    "names": ["DA_CHAPTERS", "daGo", "DA_KNOBS", "daStats"],
+    "moves": [
+      [{"big": 160}, {"big": 320}],
+      [{"cut": 2}, {"cut": 8}],
+      [{"pad": 0.5}, {"pad": 1}],
+      [{"n": 5}, {"n": 8}],
+      [{"n": 12}, {"n": 8}],
+      [{"casc": true}, {"n": 10}],
+      [{"n": 10}],
+      [{"n": 6, "w": 60}, {"vgs": 0.9}, {"pad": 1.25}, {"lift": 1.4}]
+    ]
+  },
   "lc": {
     "card": "Line codes and scrambling",
     "names": ["LC_CHAPTERS", "lcRun", "LC_KNOBS", "lcStats"],

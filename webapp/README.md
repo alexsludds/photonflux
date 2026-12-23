@@ -233,7 +233,7 @@ milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
 assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
 where the run ended, without the controller, and runs 1M symbols.
 
-Seven more labs go deeper. Each has nine to twelve chapters with their own plots, and an equation column
+Nine more labs go deeper. Each has nine to twelve chapters with their own plots, and an equation column
 that follows the sliders with the numbers filled in. They compute everything in the browser from the
 physics named below, and their tests hold the result to an independent calculation.
 
@@ -267,6 +267,12 @@ the chirped light with the circuit solver and runs example 64, which holds the 8
 **Vernier ring laser** tunes a Vernier laser, makes it hop and narrows its line. The mirror matches
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
+
+**Line codes and scrambling** starts from a user who sends nothing but zeros. It covers clock drift, baseline wander,
+Manchester, 8b/10b, 64b/66b, scramblers (error multiplication, killer packets), Gray coding and
+precoding, and ends with a link to specify. `lc-lab.js` codes every bit. `tests/lc-lab.test.cjs` decodes all 8b/10b words and
+counts slips and bursts, and `tests/test_lc_lab.py` compares the waveform with the circuit solver.
+The editor plays the lab's line bits from a PWL source.
 
 **Link abstraction/hierarchy** follows an RDMA write down the layers of a 400GBASE-DR4 link and up again: PCIe
 reads, RoCEv2 packets, the MAC, 64b/66b blocks, transcoding, the scrambler, RS(544,514), PCS lanes with deskew, the PMA and

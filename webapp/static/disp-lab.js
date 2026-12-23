@@ -309,14 +309,11 @@ const dsQamIdeal = m => { const n = dsQamSide(m), at = dsQam(m); return Array.fr
 const dsLuck = [labNormals(3000, 21), labNormals(3000, 22)];
 const dsFigCloud = { name: "Constellation after the FFE", canvas: true,
   draw(canvas, { now: r }) { const s = Math.sqrt(r.noise / 2); labCloud(canvas, [{ at: r.dots.map(([x, y], k) => [x + s * dsLuck[0][k], y + s * dsLuck[1][k]]), k: "a", alpha: .4 }], { span: 1.6, ideal: dsQamIdeal(r.o.qam) }); } };
-// Power of one pulse, 0.6 symbols wide, before and after the fiber.
-const dsPulse = labMemo(({ spread }) => {
-  const re = Float64Array.from({ length: DS_LEN }, (_, i) => Math.exp(-2 * Math.LN2 * ((i < DS_LEN / 2 ? i : i - DS_LEN) / DS_OSR / .6) ** 2)), im = new Float64Array(DS_LEN);
-  labFft(re, im);
-  dsFiber(re, im, spread);
-  labFft(re, im, true);
-  return labRange(-32, 32, 65).map(i => [i / DS_OSR, re[(i + DS_LEN) % DS_LEN] ** 2 + im[(i + DS_LEN) % DS_LEN] ** 2]);
-}, 20);
+// Power of one Gaussian pulse, 0.6 symbols wide, after the fiber. The field exp(-a t^2) stays Gaussian, so this is exact.
+const dsPulse = spread => {
+  const a = 2 * Math.LN2 / .6 ** 2, grow = 1 + (a * spread / Math.PI) ** 2;
+  return labRange(-8, 8, 513).map(t => [t, Math.exp(-2 * a * t * t / grow) / Math.sqrt(grow)]);
+};
 
 const DS_CHAPTERS = [
   {
@@ -339,7 +336,7 @@ const DS_CHAPTERS = [
     figs: [{ name: "Dispersion of standard fiber", legend: [["b", "D"], ["ink", "your laser"]],
       draw(svg, { now: r }) { labPlot(svg, { x: { from: 1250, to: 1600, name: "Wavelength (nm)" }, y: { from: -8, to: 22, name: "D (ps/nm/km)" }, marks: [{ y: 0 }], lines: [{ at: labRange(1250, 1600, 60).map(x => [x, dsD(x)]), k: "b", wide: true }], dots: [{ x: r.o.nm, y: dsD(r.o.nm), k: "ink", r: 6, text: labSign(dsD(r.o.nm), 1) }] }); } },
     { name: "One pulse of light", legend: [["ref", "sent"], ["a", "received"]],
-      draw(svg, { now: r }) { labPlot(svg, { x: { from: -8, to: 8, name: "Time (symbols)" }, y: { from: 0, to: 1.1, name: "Power" }, bands: [{ x: [-.5, .5], k: "ref" }], lines: [{ at: dsPulse({ spread: 0 }), k: "ref", dash: true }, { at: dsPulse({ spread: r.rx.spread }), k: "a", wide: true }] }); } }],
+      draw(svg, { now: r }) { labPlot(svg, { x: { from: -8, to: 8, name: "Time (symbols)" }, y: { from: 0, to: 1.1, name: "Power" }, bands: [{ x: [-.5, .5], k: "ref" }], lines: [{ at: dsPulse(0), k: "ref", dash: true }, { at: dsPulse(r.rx.spread), k: "a", wide: true }] }); } }],
   },
   {
     name: "The eye closes", start: { ...DS_START, km: 6 }, knobs: ["km"],

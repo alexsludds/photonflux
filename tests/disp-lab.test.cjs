@@ -12,6 +12,18 @@ test("the photodiode's response follows the formula, with and without chirp", ()
   }
 });
 
+test("the drawn pulse matches a pulse sent through the simulated fiber", () => {
+  const sent = get(`spread => {
+    const re = Float64Array.from({ length: DS_LEN }, (_, i) => Math.exp(-2 * Math.LN2 * ((i < DS_LEN / 2 ? i : i - DS_LEN) / DS_OSR / .6) ** 2)), im = new Float64Array(DS_LEN);
+    labFft(re, im); dsFiber(re, im, spread); labFft(re, im, true);
+    return t => { const i = (t * DS_OSR + DS_LEN) % DS_LEN; return re[i] ** 2 + im[i] ** 2; };
+  }`);
+  for (const spread of [0, .4, -1.2, 3.8, 30]) {
+    const power = sent(spread);
+    for (const [t, p] of get("dsPulse")(spread)) if (Number.isInteger(4 * t)) near(p, power(t), 1e-3, `spread ${spread}, ${t}`);
+  }
+});
+
 test("dispersion of the other sign acts like chirp of the other sign", () => {
   const at = (spread, alpha) => get("dsReceive")({ ...run(start).rx, spread, alpha }).ber;
   for (const [s, a] of [[1.2, -.5], [1.2, .5], [.8, 1]]) near(Math.log10(at(-s, -a) / at(s, a)), 0, 1e-6, `${s} ${a}`);

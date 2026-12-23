@@ -19,14 +19,19 @@ function checkMath(html, where) {
 }
 const example = id => JSON.parse(fs.readFileSync(path.join(webapp, "examples", id + ".json"), "utf8"));
 
-// Loads the lab, tests its chapters, and returns its globals for further tests.
-module.exports = function boardLab(id) {
+// The lab's globals, chapters, solver, knobs and statistics.
+function load(id) {
   const { card, names, moves, needs = [] } = JSON.parse(fs.readFileSync(path.join(__dirname, "lab-plays.json"), "utf8"))[id];
   const ctx = vm.createContext({ structuredClone });
   for (const f of ["lab-stage", "lab-kit", "eq-lab", "mrm-lab", ...needs.map(k => k + "-lab"), id + "-lab", "lab"])
     vm.runInContext(fs.readFileSync(path.join(webapp, `static/${f}.js`), "utf8"), ctx);
   const get = code => vm.runInContext(code, ctx), [chapters, run, knobs, stats] = get(`[${names}]`);
+  return { ctx, get, card, moves, chapters, run, knobs, stats };
+}
 
+// Loads the lab, tests its chapters, and returns its globals for further tests.
+module.exports = function boardLab(id) {
+  const { ctx, get, card, moves, chapters, run, knobs, stats } = load(id);
   test(`${id}: every chapter starts open, can be finished, and reads well`, () => {
     assert.ok(get("Object.values(labCases)").some(c => c.title === card));
     assert.equal(moves.length, chapters.length);
@@ -58,3 +63,4 @@ module.exports = function boardLab(id) {
   const open = (key, design) => get("labDocument")(example(get(`labCases["${key}"]`).example || key), get(`labCases["${key}"]`), design).schematic;
   return { ctx, get, chapters, run, open, example };
 };
+module.exports.load = load;

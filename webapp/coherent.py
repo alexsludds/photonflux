@@ -201,6 +201,38 @@ def dd_lms_equalize(sig: np.ndarray, const: np.ndarray, ntaps: int, mu: float,
     return np.asarray(out), w
 
 
+def ls_equalize(sig: np.ndarray, tx: np.ndarray, ntaps: int, sps: int = 2,
+                max_lag: int = 512) -> np.ndarray:
+    """Data-aided complex FFE: the least-squares taps, half a symbol apart.
+
+    Output k is the estimate of ``tx[k]``. The taps are centred on the stretch
+    of the channel's response that carries the most energy, up to ``max_lag``
+    symbols late, so fiber latency is found and removed. A small diagonal
+    loading (-30 dB) stands in for noise and keeps the taps finite outside the
+    signal's band.
+    """
+    if sps % 2:
+        raise ValueError("ls_equalize needs an even number of samples per symbol")
+    x = sig[::sps // 2]
+    n = min(len(x) // 2, len(tx))
+    # response of the channel at each half-symbol delay, from the correlation
+    up = np.zeros(2 * n, complex)
+    up[::2] = tx[:n]
+    size = 1 << int(np.ceil(np.log2(4 * n)))
+    corr = np.fft.ifft(np.fft.fft(x[:2 * n], size) * np.conj(np.fft.fft(up, size)))
+    lags = np.arange(-ntaps, 2 * min(max_lag, n // 2) + 1)
+    energy = np.convolve(np.abs(corr[lags]) ** 2, np.ones(ntaps), "same")
+    first = int(lags[np.argmax(energy)]) - ntaps // 2
+    k = np.arange(n)
+    at = 2 * k[:, None] + first + np.arange(ntaps)[None, :]
+    n = int(np.sum(at[:, -1] < len(x)))          # the last symbols lack samples
+    at = at[:n]
+    X = np.where(at >= 0, x[np.maximum(at, 0)], 0.0)
+    R = X.conj().T @ X
+    R += np.eye(ntaps) * 1e-3 * np.trace(R).real / ntaps
+    return X @ np.linalg.solve(R, X.conj().T @ tx[:n])
+
+
 def freq_offset_estimate(sym: np.ndarray, symbol_rate: float,
                          m: int = 4) -> float:
     """Coarse carrier-frequency offset [Hz] via the 4th-power FFT peak.
@@ -365,9 +397,10 @@ def receive(rx: np.ndarray, const: np.ndarray, m: int, cfg: dict,
     """Run the coherent DSP chain on complex samples ``rx``.
 
     ``cfg`` keys: sps, rrc_beta, cd (D_ps, length_km, lam_nm), eq
-    ('none'/'cma'/'dd-lms'), eq_taps, eq_mu, cpr ('vv'/'bps'/'none'),
-    symbol_rate, freq_recover (bool). ``tx`` (known symbols) is only used for
-    the final data-aided sync + metrics. Returns the DSP outputs.
+    ('none'/'cma'/'dd-lms'/'ls'), eq_taps, eq_mu, cpr ('vv'/'bps'/'none'),
+    symbol_rate, freq_recover (bool). ``tx`` (known symbols) trains the
+    least-squares equalizer ('ls') and is otherwise used only for the final
+    data-aided sync + metrics. Returns the DSP outputs.
     """
     log = log if log is not None else []
     sps = int(cfg.get("sps", 1))
@@ -408,6 +441,11 @@ def receive(rx: np.ndarray, const: np.ndarray, m: int, cfg: dict,
         syms, _w = dd_lms_equalize(sig, const, ntaps, mu, sps=sps,
                                    centre=centre)
         log.append(f"coherent: DD-LMS EQ {ntaps} taps, mu={mu:g}")
+    elif eq == "ls":
+        if tx is None:
+            raise ValueError("the least-squares equalizer needs the sent symbols")
+        syms = ls_equalize(sig, tx, ntaps, sps=sps)
+        log.append(f"coherent: least-squares complex FFE, {ntaps} taps at T/2")
     else:
         # sample at symbol centres (best of sps phases if pulse-shaped)
         syms = _downsample(sig, sps, const)
@@ -494,6 +532,8 @@ def coherent_report(result: dict, meta: dict, cfg: dict,
     m = wavesrc.qam_order(pattern)
     const = wavesrc.qam_constellation(m)
     sps = int(cfg.get("sps", pattern.get("sps", 1)))
+    if cfg.get("eq") == "ls" and sps % 2:
+        sps *= 2                                 # its taps sit half a symbol apart
     ui = float(pattern.get("ui", 100e-12))
     symbol_rate = 1.0 / ui
     # resample the (solver-grid) I/Q traces onto a uniform sps-per-symbol grid
@@ -505,8 +545,8 @@ def coherent_report(result: dict, meta: dict, cfg: dict,
         return None
     tx = wavesrc.qam_symbols(pattern, nsym + 16)
 
-    rcfg = {"sps": sps, "rrc_beta": float(pattern.get("rrc_beta", 0.0)),
-            "symbol_rate": symbol_rate, **cfg}
+    rcfg = {"rrc_beta": float(pattern.get("rrc_beta", 0.0)),
+            "symbol_rate": symbol_rate, **cfg, "sps": sps}
     dsp = receive(rx, const, m, rcfg, tx=tx, log=log)
     syms = dsp["syms"]
 

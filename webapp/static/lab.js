@@ -198,6 +198,34 @@ const labCases = {
       return ["link"];
     },
   },
+  "62_coherent_long_fiber": {
+    title: "Dispersion in long fiber",
+    help: "Watch fiber close the eye, use chirp for and against it, and find out why only a complex FFE undoes it.",
+    icon: "M2 54 H8 Q14 54 17 10 Q20 54 26 54 H40 Q52 54 68 30 Q84 54 98 54 M34 20 H54 M48 14 L54 20 L48 26",
+    init: open => initDispLab(open),
+    name: d => `${d.qam}-QAM at ${+(d.baud / 1e9).toFixed(1)} GBd, ${d.km} km`,
+    apply(sch, d, analysis) {
+      const i = sch.instances;
+      i.SI.settings.qam = i.SQ.settings.qam = d.qam === 4 ? "qpsk" : "qam" + d.qam;
+      i.RX.settings.ffe_taps = d.taps;
+      // The fiber model holds a limited spread per block. Share the length over enough of them.
+      const spans = Object.keys(i).filter(id => i[id].type === "fiber_cd"), bw = .65 * d.baud, count = Math.ceil(d.km * bw ** 2 / 3.3e22), { FIB1 } = i;
+      for (const id of spans) delete i[id];
+      sch.wires = sch.wires.filter(w => ![w.from, w.to].some(end => spans.includes(end.split(",")[0])));
+      let from = "MOD,pout";
+      for (let n = 1; n <= count; n++) {
+        i["FIB" + n] = { ...FIB1, x: FIB1.x + 140 * (n - 1), settings: { ...FIB1.settings, length_km: d.km / count, fit_bw: bw } };
+        sch.wires.push({ from, to: `FIB${n},p1` });
+        from = `FIB${n},p2`;
+      }
+      sch.wires.push({ from, to: "RX,sig" });
+      for (const id of ["LO", "G5", "RX", "RI", "RQ", "G6"]) i[id].x += 140 * (count - spans.length);
+      sch.globals = { ...sch.globals, baud: d.baud };
+      analysis.t_stop = 4096 / d.baud;
+      analysis.points = 4096 * 8 + 1;
+    },
+    async show() { await runSim(); return ["link"]; },
+  },
   vl: {
     example: "33_vernier_dual_ring",
     title: "Vernier ring laser",

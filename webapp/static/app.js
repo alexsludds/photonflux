@@ -2780,7 +2780,8 @@ function coherentConfig() {
   for (const [name, inst] of Object.entries(insts)) {
     if (inst.type !== "coherent_rx") continue;
     const pi = probeOf(name, "i_p"), pq = probeOf(name, "q_p");
-    if (pi && pq) return { probe_i: pi, probe_q: pq };
+    const taps = parseSI(String(inst.settings.ffe_taps ?? 0));
+    if (pi && pq) return { probe_i: pi, probe_q: pq, ...taps >= 1 ? { eq: "ls", eq_taps: Math.round(taps) } : {} };
   }
   return null;
 }

@@ -145,17 +145,7 @@ function lcCoupled(line, cap, rate = LC_RATE) {
 const lcDroop = (run, cap, rate = LC_RATE) => 1 - Math.exp(-run / rate / (LC_OHMS * cap));
 
 // ---------------- statistics ----------------
-// How many runs of each length there are.
-function lcRuns(line) {
-  const count = [];
-  let run = 1;
-  for (let k = 1; k <= line.length; k++) if (k < line.length && line[k] === line[k - 1]) run++; else { count[run] = (count[run] || 0) + 1; run = 1; }
-  return Array.from(count, c => c || 0);
-}
-const LC_MANY = 1 << 19;                 // bits or symbols counted
-const lcCount = labMemo(({ code }) => lcRuns(lcLine({ data: "random", code, order: 58, n: LC_MANY })));
-// Average time until fair coin flips at `rate` give `n` equal ones in a row [s].
-const lcWait = (n, rate) => (2 ** n - 1) / rate;
+const LC_MANY = 1 << 19;                 // symbols counted
 
 // Which of the first 240 payload bits come out wrong. Either the line has one wrong bit, or
 // the receiver starts with the wrong register.
@@ -222,22 +212,21 @@ const LC_KNOBS = {
   loss: { label: "Trace loss at 5 GHz", values: [0, 2, 4, 6, 8, 10], show: v => `${v} dB` },
   scr: { label: "Scrambler", values: [false, true] },
   order: { label: "Scrambler's register", values: Object.keys(LC_TAPS).map(Number), show: v => `${v} bits` },
-  stop: { label: "Longest run the receiver survives", values: labRange(10, 80, 36).map(Math.round), show: v => `${v} bits` },
   late: { label: "Receiver joins midway", values: [false, true] },
-  side: { label: "Scrambler runs on its own", values: [false, true] },
+  side: { label: "Scrambler that runs on its own", values: [false, true] },
   gray: { label: "Gray code", values: [false, true] },
   snr: { label: "Signal-to-noise ratio", values: labRange(16, 20, 41).map(x => +x.toFixed(1)), show: v => `${v.toFixed(1)} dB` },
   tap: { label: "Feedback tap", values: [0, .25, .5, .75, 1], show: v => v.toFixed(2) },
   pre: { label: "Precoding", values: [false, true] },
 };
-const LC_START = { data: "random", run: 1000, ppm: 100, cap: 1e-9, man: false, byte: 0xB5, code: "raw", loss: 0, scr: false, order: 58, stop: 20, late: false, side: false, gray: false, snr: 17.7, tap: 1, pre: false };
+const LC_START = { data: "random", run: 1000, ppm: 100, cap: 1e-9, man: false, byte: 0xB5, code: "raw", loss: 0, scr: false, order: 58, late: false, side: false, gray: false, snr: 17.7, tap: 1, pre: false };
 const LC_GUESSES = 1e7;                  // an attacker's tries per second
 const LC_SPEC = { open: .55, rate: 10.4e9, run: 66, safe: LC_YEAR, wake: 1e-5 };
 const lcHit = order => (2 ** order - 1) / LC_GUESSES;    // average time until a guess is right [s]
 
 const lcRun = labMemo(o => {
   const order = o.scr ? o.order : 0, code = o.man ? "man" : o.code, info = LC_CODES[code], rate = LC_RATE * info.cost;
-  const r = { o, order, code, info, rate, drift: o.run * o.ppm * 1e-6, droop: lcDroop(o.run, o.cap), tone: 2 ** o.order / (2 ** o.order - 1) ** 2 };
+  const r = { o, order, code, info, rate, drift: o.run * o.ppm * 1e-6, droop: lcDroop(o.run, o.cap) };
   const wave = data => lcWave({ data, code, order, loss: o.loss, cap: o.cap }), open = {};
   // Waveforms are large, so lcWave keeps only the last few and this keeps none.
   Object.defineProperty(r, "wave", { get: () => wave(o.data) });
@@ -274,12 +263,6 @@ const lcFigEye = { name: "Eye at the receiver, slicer in the middle", canvas: tr
   labDrawEye(canvas, w.v.subarray(0, 600 * LAB_OSR), w.at, [-2.1, 2.1], LAB_INKS.a, [{ top: w.open, bottom: -w.open, open: w.open, cut: 0 }], .07);
 } };
 const LC_AGES = [[1e-6, "1 µs"], [1, "1 s"], [86400, "1 day"], [10 * LC_YEAR, "10 yr"], [1e4 * LC_YEAR, "10⁴ yr"], [1e7 * LC_YEAR, "10⁷ yr"]];
-const lcFigWait = (at, name, goal) => ({ name, legend: [["a", "average"], ["ink", "now"], ["ok", goal.text]],
-  draw(svg, { now: r }) {
-    const { from, to, axis, f, x } = at(r);
-    labPlot(svg, { x: { from, to, name: axis }, y: { from: 1e-9, to: 1e18, log: true, ticks: LC_AGES, name: "Time" }, marks: [{ y: goal.at, k: "ok" }, { y: 13.8e9 * LC_YEAR, text: "age of the universe" }],
-      lines: [{ at: labRange(from, to, 60).map(v => [v, f(v)]), k: "a", wide: true }], dots: [{ x, y: f(x), k: "ink", r: 6, text: lcTime(f(x)) }] });
-  } });
 const lcBits = w => `\\texttt{${w}}`;
 const lcSinc = x => x ? Math.sin(Math.PI * x) / (Math.PI * x) : 1;
 // Power density of random data as sent, times the payload's bit rate.
@@ -435,81 +418,37 @@ const LC_CHAPTERS = [
     ask: "Keep sending all zeros, and open the eye.",
     goal({ now: r, tried }) {
       const ok = r.o.scr && r.o.data === "idle";
-      return [ok, ok ? `${labPct(r.wave.open)} open, at the same line rate. In the picture only the header is left of the pattern: the two columns at the left edge.` : tried.size > 1 && r.o.data !== "idle" ? "Go back to all zeros." : ""];
+      return [ok, ok ? `${labPct(r.wave.open)} open, at the same line rate. In the picture only the header is left of the pattern: the two columns at the left edge. Long runs can still come up by chance, but each extra bit makes them half as likely.` : tried.size > 1 && r.o.data !== "idle" ? "Go back to all zeros." : ""];
     },
     stats: r => [lcRunStat(r), lcOpenStat(r), lcOnesStat(r), lcRateStat(r)],
     figs: [lcFigPicture(66, "Line bits, one block of 66 to a row"), lcFigEye],
   },
   {
-    name: "Tones", start: { ...LC_START, data: "idle", scr: true, order: 7 }, knobs: ["order"],
-    text: "A shift register has a finite number of states, so its output repeats. A repeating signal puts all of its power on a few frequencies, and each of them can disturb a radio nearby. Here is the scrambler alone, without 64b/66b.",
-    math: ({ now: r }) => String.raw`<p>A register of $n$ stages with well-chosen taps visits every state but zero:</p>
-      $$N=2^n-1=${r.o.order < 24 ? lcTexMany(2 ** r.o.order - 1) : labTex(2 ** r.o.order, 1)}$$
-      <p>At 10 GBd it repeats every ${lcTime((2 ** r.o.order - 1) / LC_RATE)}, so its spectrum is a comb with teeth $1/NT$ apart. Each holds</p>
-      $$\frac{P_k}{P}=\frac{N+1}{N^2}\,\text{sinc}^2\frac kN$$
-      <p>of the power. The first is the strongest:</p>
-      $$\frac{P_1}{P}\approx2^{-n}=${labDb(r.tone).toFixed(0)}\ \text{dB}$$
-      <p>The total power stays the same. A longer register spreads it over more teeth.</p>`,
-    ask: "Find the shortest register that keeps every tone below −40 dB of the total power.",
-    goal({ now: r, tried }) {
-      const ok = r.o.order === 15, db = `${labSign(labDb(r.tone), 0)} dB`;
-      return [ok, ok ? `15 stages, for ${db}. SONET used 7, and the first PCI Express used 16. With the 58 stages of 64b/66b, all zeros repeats only after ${lcTime(2 ** 58 / LC_RATE)}.` : tried.size > 1 ? r.tone > 1e-4 ? `${db} is too strong.` : `${db}. A shorter one will do.` : ""];
-    },
-    stats: r => [["Strongest tone", `${labSign(labDb(r.tone), 0)} dB`, "of the total power"], ["Repeats after", lcTime((2 ** r.o.order - 1) / LC_RATE), "of all zeros"]],
-    figs: [{ name: "Spectrum of scrambled zeros", legend: [["a", "tones"], ["ok", "−40 dB"]],
-      draw(svg, { now: r }) {
-        const N = 2 ** r.o.order - 1, tooth = f => Math.max(-199, labDb(r.tone * lcSinc(f / 10) ** 2)), few = N < 200;
-        labPlot(svg, { x: { from: 0, to: 15, name: few ? "Frequency (GHz)" : "Frequency (GHz), tones too close to draw one by one" }, y: { from: -200, to: 0, name: "Power of each tone (dB)" }, marks: [{ y: -40, k: "ok" }],
-          stems: few ? [{ at: Array.from({ length: Math.floor(N * 1.5) }, (_, k) => [(k + 1) * 10 / N, tooth((k + 1) * 10 / N)]), k: "a", base: -200 }] : [], lines: few ? [] : [{ at: labRange(.01, 15, 500).map(f => [f, tooth(f)]), k: "a", wide: true }] });
-      } }, lcFigPicture(127, "Line bits, 127 to a row")],
-  },
-  {
-    name: "Luck", start: { ...LC_START, scr: true, stop: 20 }, knobs: ["stop"],
-    text: "A scrambler promises nothing. A coin can fall the same way twenty times in a row, and at ten billion flips a second it will. 8b/10b rules long runs out. Scrambling makes them rare, and you decide how rare is enough. Here is the scrambler alone again.",
-    math: ({ now: r }) => String.raw`<p>For fair coins, the average wait for $n$ equal bits in a row is $2^n-1$ bits. At $B=${(r.rate / 1e9).toFixed(2)}$ GBd and $n=${r.o.stop}$:</p>
-      $$\bar t=\frac{2^{${r.o.stop}}-1}{B}=${labTex(lcWait(r.o.stop, r.rate), 1)}\ \text{s}$$
-      <p>Every added bit doubles the wait. The upper plot counts the runs in $${lcTexMany(LC_MANY)}$ bits of each code.</p>
-      <p>64b/66b does better than coins: the two header bits always differ, so its runs never pass 66 bits, and those near 66 are rarer than this.</p>`,
-    ask: "How long a run must the receiver survive, so that one this long comes less than once in ten years?",
-    goal({ now: r, tried }) {
-      const t = lcWait(r.o.stop, r.rate), ok = t >= 10 * LC_YEAR && lcWait(r.o.stop - 2, r.rate) < 10 * LC_YEAR;
-      return [ok, ok ? `${r.o.stop} bits, once in ${lcTime(t)} on average. In the first chapter two poor crystals could coast for 500 bits, so a scrambled line leaves them plenty of room.` : tried.size > 1 ? t < 10 * LC_YEAR ? `Once in ${lcTime(t)}.` : `Once in ${lcTime(t)}. That is more than needed.` : ""];
-    },
-    stats: r => [[`${r.o.stop} equal bits`, lcTime(lcWait(r.o.stop, r.rate)), "average wait"], ["Longest, scrambled", `${lcCount({ code: "raw" }).length - 1} bits`, `in ${lcMany(LC_MANY)}`], ["Longest, 8b/10b", `${lcCount({ code: "b8" }).length - 1} bits`, `in ${lcMany(LC_MANY)}`]],
-    figs: [{ name: "Runs counted", legend: [["a", "scrambled"], ["b", "8b/10b"], ["ref", "coin flips"]],
-      draw(svg) {
-        const at = (code, by) => lcCount({ code }).flatMap((c, n) => c ? [[n + by, c]] : []);
-        labPlot(svg, { x: { from: 0, to: 24, name: "Length of the run (bits)" }, y: { from: .5, to: 1e6, log: true, ticks: labTens(0, 1, 2, 3, 4, 5), name: "Runs" }, lines: [{ at: labRange(1, 24, 24).map(n => [n, LC_MANY * 2 ** -(n + 1)]), k: "ref", dash: true }], stems: [{ at: at("raw", -.12), k: "a", base: .5 }, { at: at("b8", .12), k: "b", base: .5 }] });
-      } }, lcFigWait(r => ({ from: 5, to: 82, axis: "Equal bits in a row", x: r.o.stop, f: n => lcWait(n, r.rate) }), "Average wait for a run", { at: 10 * LC_YEAR, text: "ten years" })],
-  },
-  {
-    name: "Three errors", start: { ...LC_START, code: "b64", scr: true }, knobs: ["late", "side"],
-    text: "This receiver mixes three line bits into each data bit, so one wrong line bit spoils three. In the other kind of scrambler the register runs on its own, and both ends just add its output. PCI Express uses that kind.",
-    math: ({ now: r }) => r.o.side ? String.raw`<p>The register never sees the data. Both ends add its output $c_k$:</p>
-      $$s_k=d_k\oplus c_k,\qquad d_k=s_k\oplus c_k$$
-      <p>A line error $e_k$ passes straight through, once:</p>
-      $$d_k\oplus e_k$$
-      <p>But if the receiver's register is at another place in the sequence, $c'_k\ne c_k$ for half of all bits, and it stays that way. The transmitter has to send a marker that says where to start.</p>`
-      : String.raw`<p>With an error $e_k$ on the line, the receiver computes</p>
-      $$d_k\oplus e_k\oplus e_{k-39}\oplus e_{k-58}$$
-      <p>so one error shows up at once, and again 39 and 58 bits later:</p>
-      $$\text{BER}_\text{data}\approx3\,\text{BER}_\text{line}$$
-      <p>But everything the receiver needs is in the last 58 bits. Whatever its register held before is gone after that.</p>`,
-    ask: "Let the receiver join midway, with each kind of scrambler. What does Ethernet get for its three errors?",
+    name: "One error, three", start: { ...LC_START, code: "b64", scr: true }, knobs: ["side", "late"],
+    text: "In the last chapter the receiver made each data bit from three line bits: the newest one, and those 39 and 58 bits before it. Turn that around: every line bit is used three times. So if noise flips one line bit, three data bits come out wrong.",
+    math: ({ now: r }) => r.o.side ? String.raw`<p>This register runs on its own and never sees the data. The transmitter adds its output $c$, and the receiver adds the same bits again:</p>
+      $$s_k=d_k\oplus c_k$$
+      $$d_k=s_k\oplus c_k$$
+      <p>Each line bit is used once, so one error stays one error.</p>
+      <p>But both registers have to be at the same place. A receiver that joins midway does not know where that is, and gets about half of its bits wrong until the transmitter sends a marker.</p>`
+      : String.raw`<p>The receiver's rule from the last chapter:</p>
+      $$d_k=s_k\oplus s_{k-39}\oplus s_{k-58}$$
+      <p>Say line bit $s_{${LC_HIT}}$ is wrong. It appears in the rule for three data bits:</p>
+      $$\begin{aligned}d_{${LC_HIT}}&=\mathbf{s_{${LC_HIT}}}\oplus s_{${LC_HIT - 39}}\oplus s_{${LC_HIT - 58}}\\d_{${LC_HIT + 39}}&=s_{${LC_HIT + 39}}\oplus\mathbf{s_{${LC_HIT}}}\oplus s_{${LC_HIT - 19}}\\d_{${LC_HIT + 58}}&=s_{${LC_HIT + 58}}\oplus s_{${LC_HIT + 19}}\oplus\mathbf{s_{${LC_HIT}}}\end{aligned}$$
+      <p>The rule only looks back 58 bits. A receiver that joins midway is right as soon as it has seen that many.</p>`,
+    ask: "Another kind of scrambler runs on its own and keeps one error at one. Let the receiver join midway with each kind. Why does Ethernet accept three errors?",
     answers: [
-      ["A receiver that needs no starting point", ({ tried }) => new Set([...tried].filter(t => t.o.late).map(t => t.o.side)).size > 1 ? "Yes. After 58 bits it is right, wherever it joined. The other kind needs a marker, but it does not multiply errors." : "Yes. Join midway with each kind to see it.", true],
-      ["Weaker tones", () => "Both kinds use the same register, and tones depend on its length."],
-      ["Fewer line bits", () => "Neither kind adds a bit."],
+      ["Its receiver can join at any time", ({ tried }) => new Set([...tried].filter(t => t.o.late).map(t => t.o.side)).size > 1 ? "Yes. After 58 bits everything is right. The other kind stays wrong until a marker tells it where to start. PCI Express uses that kind, and sends markers." : "Yes. Join midway with each kind to see it.", true],
+      ["Its line needs fewer bits", () => "Neither kind adds a bit."],
+      ["Its line has fewer long runs", () => "Both kinds make the line look like coin flips."],
     ],
     goal: s => [s.answered && new Set([...s.tried].filter(t => t.o.late).map(t => t.o.side)).size > 1, ""],
-    stats: r => [["Data bits wrong", `${r.wrong.length}`, "of the first 240"], ["Last wrong bit", `${r.wrong.at(-1)}`, r.o.late ? "after joining" : `the line error is at ${LC_HIT}`]],
-    figs: [{ name: "Wrong bits", legend: [["bad", "data"], ["b", "line"]],
+    stats: r => [["Line bits wrong", r.o.late ? "0" : "1", r.o.late ? "the line is clean" : `bit ${LC_HIT}`], ["Data bits wrong", `${r.wrong.length}`, "of the first 240"], ["Last wrong data bit", `${r.wrong.at(-1)}`, r.o.late ? "since the receiver joined" : ""]],
+    figs: [{ name: "Where the wrong bits are", legend: [["b", "wrong on the line"], ["bad", "wrong in the data"]],
       draw(svg, { now: r }) {
-        labPlot(svg, { x: { from: 0, to: 240, name: r.o.late ? "Bits since the receiver joined" : "Bits" }, y: { from: 0, to: 3, ticks: [[.8, "data"], [2.2, "line"]], name: "" }, stems: [{ at: r.wrong.map(k => [k, 1.2]), k: "bad", base: .4 }, { at: r.o.late ? [] : [[LC_HIT, 2.6]], k: "b", base: 1.8 }], marks: r.o.late ? [{ x: 58, text: "58 bits" }] : [] });
-      } }, { name: "Error rate once it runs", legend: [["a", "this scrambler"], ["ref", "same as the line"]],
-      draw(svg, { now: r }) {
-        const by = r.o.side ? 1 : 3;
-        labPlot(svg, { x: { from: 1e-6, to: 1e-3, log: true, ticks: labTens(-6, -5, -4, -3), name: "Error rate of the line" }, y: { from: 1e-6, to: 1e-2, log: true, ticks: labTens(-6, -5, -4, -3, -2), name: "Error rate of the data" }, lines: [{ at: [[1e-6, 1e-6], [1e-3, 1e-3]], k: "ref", dash: true }, { at: [[1e-6, by * 1e-6], [1e-3, by * 1e-3]], k: "a", wide: true }] });
+        const hit = r.o.late ? [] : r.wrong;
+        labPlot(svg, { x: { from: 0, to: 240, name: r.o.late ? "Bits since the receiver joined" : "Bits" }, y: { from: 0, to: 3, ticks: [[.8, "data"], [2.2, "line"]], name: "" }, stems: [{ at: r.wrong.map(k => [k, 1.1]), k: "bad", base: .5 }, { at: r.o.late ? [] : [[LC_HIT, 2.5]], k: "b", base: 1.9 }],
+          lines: hit.map(k => ({ at: [[LC_HIT, 1.85], [k, 1.15]], k: "ref", dash: true })), notes: hit.map(k => ({ x: k, y: .3, k: "bad", text: k === LC_HIT ? `bit ${k}` : `${k - LC_HIT} later` })), marks: r.o.late && !r.o.side ? [{ x: 58, text: "58 bits seen" }] : [] });
       } }],
   },
   {
@@ -517,7 +456,7 @@ const LC_CHAPTERS = [
     text: "The scrambler is public. Someone who guesses the register's state can send the very bits that cancel it, and the line goes flat. Internet traffic over SONET had this weakness, with a register of 7 stages. Say an attacker makes ten million guesses a second.",
     math: ({ now: r }) => String.raw`<p>If the register puts out $c_k$, choose the data to match:</p>
       $$d_k=c_k\;\Rightarrow\;s_k=c_k\oplus c_k=0$$
-      <p>The attacker does not know the state, only that it is one of $2^n-1$. A guess is right once in that many tries, so on average it takes</p>
+      <p>A register of $n$ stages steps through $2^n-1$ states, every one but all zeros. The attacker does not know which it is in. A guess is right once in that many tries, so on average it takes</p>
       $$\bar t=\frac{2^{${r.o.order}}-1}{10^7/\text{s}}=${labTex(lcHit(r.o.order), 1)}\ \text{s}$$
       <p>A wrong guess leaves the line as random as before. This is not encryption: anyone can read the line. It only has to be hard to predict.</p>`,
     ask: "Make the attacker wait more than a year.",
@@ -530,7 +469,11 @@ const LC_CHAPTERS = [
       draw(svg, { now: r }) {
         const n = 400, pad = 100, key = lcKey(r.o.order, n + 2 * pad), of = guess => { const line = key.slice(); for (let k = pad; k < pad + n; k++) line[k] ^= guess[k]; return lcCoupled(line, r.o.cap).map(([t, y]) => [t - pad, y]); };
         labPlot(svg, { x: { from: -pad, to: n + pad, name: "Bits after the packet starts" }, y: { from: -2.4, to: 2.4, name: "Level" }, marks: [{ y: 0 }, { x: 0 }, { x: n }], lines: [{ at: of(lcKey(r.o.order, n + 2 * pad, 8)), k: "a", thin: true }, { at: of(key), k: "bad", wide: true }] });
-      } }, lcFigWait(r => ({ from: 5, to: 60, axis: "Stages in the register", x: r.o.order, f: lcHit }), "Average time to a hit", { at: LC_YEAR, text: "a year" })],
+      } }, { name: "Average time to a hit", legend: [["a", "average"], ["ink", "now"], ["ok", "a year"]],
+      draw(svg, { now: r }) {
+        labPlot(svg, { x: { from: 5, to: 60, name: "Stages in the register" }, y: { from: 1e-9, to: 1e18, log: true, ticks: LC_AGES, name: "Time" }, marks: [{ y: LC_YEAR, k: "ok" }, { y: 13.8e9 * LC_YEAR, text: "age of the universe" }],
+          lines: [{ at: labRange(5, 60, 56).map(n => [n, lcHit(n)]), k: "a", wide: true }], dots: [{ x: r.o.order, y: lcHit(r.o.order), k: "ink", r: 6, text: lcTime(lcHit(r.o.order)) }] });
+      } }],
   },
   {
     name: "Gray code", start: { ...LC_START }, knobs: ["gray", "snr"],
@@ -627,7 +570,7 @@ function initLcLab(openInEditor) {
     stage ||= labBoard({
       id: "lc-lab", title: "Line codes and scrambling", chapters: LC_CHAPTERS, knobs: LC_KNOBS, stats: lcStats, run: lcRun,
       about: `Coders and scramblers work bit by bit. The eyes show ${lcMany(LC_BITS)} line bits that repeat, sent at full level with edges of half a bit, through a trace whose loss grows with the square root of frequency and
-        a capacitor into ${LC_OHMS} Ω. They leave out noise, jitter, reflections and equalizers. Waits for runs and for lucky guesses are averages. 64b/66b also has control blocks and 8b/10b control words, which the lab
+        a capacitor into ${LC_OHMS} Ω. They leave out noise, jitter, reflections and equalizers. The time to a lucky guess is an average. 64b/66b also has control blocks and 8b/10b control words, which the lab
         never sends. In the PAM4 chapters the noise is Gaussian, and errors with feedback are counted at ${LC_SLIP * 1000} slips per thousand symbols.`,
       edit: ({ now }) => openInEditor(lcDesign(now)),
     });

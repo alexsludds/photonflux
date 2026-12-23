@@ -2,8 +2,8 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { get, open, chapters, run } = require("./board-lab.cjs")("lc");
 
-const LC = get(`({ lcWord, lcOnes, lcEncode, lcLine, lcLongest, lcSum, lcKey, lcScramble, lcDescramble, lcPayload, lcWave, lcCoupled, lcDroop, lcDensity, lcFeedback, lcPamBer, lcWrong, lcCount,
-  LC_CODES, LC_TAPS, LC_START, LC_KNOBS, LC_RATE, lcDesign, lcChecks, labFft, labRandom, labNormals, lcSinc })`);
+const LC = get(`({ lcWord, lcOnes, lcEncode, lcLine, lcLongest, lcSum, lcKey, lcScramble, lcDescramble, lcPayload, lcWave, lcCoupled, lcDroop, lcDensity, lcFeedback, lcPamBer, lcWrong,
+  LC_CODES, LC_TAPS, LC_START, LC_KNOBS, LC_RATE, lcDesign, lcChecks, labFft, labRandom, labNormals })`);
 const near = (a, b, tol, what = "") => assert.ok(Math.abs(a - b) <= tol, `${what} ${a} is not within ${tol} of ${b}`);
 
 test("8b/10b words are the standard's, can be decoded, and stay balanced", () => {
@@ -57,17 +57,7 @@ test("every code keeps its promise about runs, with hostile data too", () => {
   }
 });
 
-test("the tones and spectra in the text are those of the bits", () => {
-  // a tone's share of the power, from the sequence itself
-  for (const order of [7, 9, 11]) {
-    const N = 2 ** order - 1, key = LC.lcKey(order, N);
-    for (const k of [1, 5, 40]) {
-      let re = 0, im = 0;
-      key.forEach((b, i) => { re += (2 * b - 1) * Math.cos(2 * Math.PI * k * i / N); im += (2 * b - 1) * Math.sin(2 * Math.PI * k * i / N); });
-      near((re * re + im * im) / N / N / ((N + 1) / N / N), 1, 1e-6, `order ${order}, tone ${k}`);
-    }
-    near(run({ ...LC.LC_START, order }).tone, (N + 1) / N / N, 1e-12);
-  }
+test("the spectra in the text are those of the bits", () => {
   // averaged power of coded random bits as a staircase, in bands, against the formulas
   for (const man of [false, true]) {
     const S = 8, M = 4096, code = man ? "man" : "raw", per = man ? S / 2 : S, line = LC.lcLine({ data: "random", code, order: 0, n: 1 << 17 }), power = new Float64Array(M / 2), parts = Math.floor(line.length * per / M);
@@ -83,13 +73,7 @@ test("the tones and spectra in the text are those of the bits", () => {
   }
 });
 
-test("runs, slips and bursts match their formulas", () => {
-  const runs = LC.lcCount({ code: "raw" });
-  for (const n of [1, 3, 6, 9]) near(runs[n] / (2 ** 19 / 2 ** (n + 1)), 1, .12, `runs of ${n}`);
-  assert.equal(LC.lcCount({ code: "b8" }).length - 1, 5);
-  // average wait for n equal coin flips
-  const wait = get("(n, tries) => { const r = labRandom(3); let all = 0; for (let t = 0; t < tries; t++) { let run = 0, was = -1; while (run < n) { const b = r() < .5 ? 0 : 1; run = b === was ? run + 1 : 1; was = b; all++; } } return all / tries; }")(8, 20000);
-  near(wait / (2 ** 8 - 1), 1, .04, "wait for 8");
+test("slips and bursts match their formulas", () => {
   // without feedback an event is one symbol, or two with precoding. With the full tap it is 1 / (1 - 3/4).
   near(LC.lcFeedback({ tap: 0, pre: false }).mean, 1, .02);
   near(LC.lcFeedback({ tap: 0, pre: false }).rate, 2e-3, 2e-4);

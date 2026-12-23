@@ -233,7 +233,7 @@ milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
 assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
 where the run ended, without the controller, and runs 1M symbols.
 
-Seven more labs go deeper. Each has nine to thirteen chapters with their own plots, and an equation column
+Seven more labs go deeper. Each has nine to twelve chapters with their own plots, and an equation column
 that follows the sliders with the numbers filled in. They compute everything in the browser from the
 physics named below, and their tests hold the result to an independent calculation.
 
@@ -263,9 +263,9 @@ example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, 
 laser simulated in time with noise.
 
 **Line codes and scrambling** starts from a user who sends nothing but zeros. It covers clock drift, baseline wander,
-Manchester, 8b/10b, 64b/66b, scramblers (tones, run lengths, error multiplication, killer packets), Gray coding and
+Manchester, 8b/10b, 64b/66b, scramblers (error multiplication, killer packets), Gray coding and
 precoding, and ends with a link to specify. `lc-lab.js` codes every bit. `tests/lc-lab.test.cjs` decodes all 8b/10b words and
-counts runs, slips and bursts, and `tests/test_lc_lab.py` compares the waveform with the circuit solver.
+counts slips and bursts, and `tests/test_lc_lab.py` compares the waveform with the circuit solver.
 The editor plays the lab's line bits from a PWL source.
 
 To add a lab like these, write its chapters for `labBoard` in `lab-kit.js`, an entry in `labCases` (`lab.js`) and a

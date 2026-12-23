@@ -1,7 +1,7 @@
 {
  "title": "Distributed driver in a traveling-wave MZM",
  "group": "Lasers & modulators",
- "description": "SKY130 NFETs tapped along both electrodes of a push-pull silicon Mach-Zehnder, fed by one gate line down the middle, at 53 GBd PAM4. Tapered taps and a low head resistor equalize the response.",
+ "description": "SKY130 NFETs tapped along both electrodes of a push-pull silicon Mach-Zehnder, fed by one gate line down the middle, at 53 GBd PAM4. Tapered taps, tapered electrodes and a low head resistor equalize the response.",
  "analysis": {
   "mode": "transient",
   "t_stop": 4.781176470588236e-9,
@@ -20,8 +20,9 @@
     "lines": [
      "A gate line (LG, RG, CG ladder) runs down the middle. At each of 8 taps, MA and MB pull on the",
      "electrodes of the two arms. The junctions of the arms face opposite ways, so the arms push and pull.",
-     "The taps get narrower toward the tail, and RHA and RHB (15 ohm) are low on purpose: together they",
-     "equalize what the light sees. Try RHA and RHB at 45 ohm. One run takes about a minute."
+     "The taps get narrower toward the tail, the electrodes get lower in impedance (z0_ohm of PNA1..8 and",
+     "PNB1..8), and RHA and RHB are low on purpose: together they equalize what the light sees.",
+     "Try RHA and RHB at 45 ohm. One run takes about a minute."
     ]
    }
   ],
@@ -38,8 +39,8 @@
      "v0": 0.6,
      "v1": 1.7999999999999998,
      "tr": 8e-12,
-     "level1_shift": 0.00548119,
-     "level2_shift": -0.00548119
+     "level1_shift": 0.00617527,
+     "level2_shift": -0.00617527
     }
    },
    "G2": {
@@ -89,7 +90,7 @@
     "y": 60,
     "rot": 0,
     "settings": {
-     "V": 1.70039
+     "V": 1.74073
     }
    },
    "G8": {
@@ -137,7 +138,7 @@
     "y": 120,
     "rot": 0,
     "settings": {
-     "R": 15
+     "R": 20
     }
    },
    "RTA": {
@@ -146,7 +147,7 @@
     "y": 120,
     "rot": 0,
     "settings": {
-     "R": 45
+     "R": 31
     }
    },
    "RHB": {
@@ -155,7 +156,7 @@
     "y": 600,
     "rot": 0,
     "settings": {
-     "R": 15
+     "R": 20
     }
    },
    "RTB": {
@@ -164,7 +165,7 @@
     "y": 600,
     "rot": 0,
     "settings": {
-     "R": 45
+     "R": 31
     }
    },
    "PNA1": {
@@ -182,7 +183,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 129.904,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": -1,
@@ -236,7 +237,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 129.904,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": 1,
@@ -376,7 +377,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 111.035,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": -1,
@@ -430,7 +431,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 111.035,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": 1,
@@ -570,7 +571,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 94.9077,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": -1,
@@ -624,7 +625,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 94.9077,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": 1,
@@ -764,7 +765,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 81.1225,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": -1,
@@ -818,7 +819,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 81.1225,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": 1,
@@ -958,7 +959,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 69.3396,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": -1,
@@ -1012,7 +1013,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 69.3396,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": 1,
@@ -1152,7 +1153,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 59.2681,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": -1,
@@ -1206,7 +1207,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 59.2681,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": 1,
@@ -1346,7 +1347,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 50.6595,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": -1,
@@ -1400,7 +1401,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 50.6595,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": 1,
@@ -1540,7 +1541,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 43.3013,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": -1,
@@ -1594,7 +1595,7 @@
      "cj0_ff_um": 0.3,
      "rs_ohm_mm": 5,
      "rleak": 1000000000,
-     "z0_ohm": 75,
+     "z0_ohm": 43.3013,
      "n_rf": 2.4,
      "rf_loss_dB_cm": 2,
      "polarity": 1,

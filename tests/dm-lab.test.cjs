@@ -18,6 +18,15 @@ test("moving width to the head lifts Nyquist by about 1 + t / 3 at the same swin
   near(front.c.ws.reduce((a, b) => a + b), 200, 1e-9);
 });
 
+test("an electrode tapered as the current adds up needs no head resistor", () => {
+  // Ideal steps on a line without junctions or loss: every volt of the drain resistor counts at every frequency.
+  const c = { ws: [1, 1, 1, 1], rt: 25 };
+  assert.deepEqual(Array.from(get("dmIdeal")(c)), [100, 50, 100 / 3, 25]);
+  const at = o => run({ ...even, taper: .75, ...o }), flat = at({ rh: 25 }), steered = at({ rh: 25, steer: 3 });
+  near(flat.c.rt, 45, 0);
+  assert.ok(steered.c.local[0] > 1.8 * steered.c.local.at(-1) && steered.nyq > flat.nyq + 1 && steered.eye.tdecq < flat.eye.tdecq - .4);
+});
+
 test("the taps' contributions add up to what the light sees", () => {
   const f = get("DM_NYQ"), { add } = run(even).at(f), sum = add.reduce(([a, b], [c, d]) => [a + c, b + d]);
   near(Math.hypot(...sum) / 10 ** (run(even).db[get("DM_AT")] / 20), 1, .15);      // the rest passes through the gate-drain capacitance

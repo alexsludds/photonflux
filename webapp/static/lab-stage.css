@@ -31,6 +31,8 @@
 .rl-math b { font-weight:600; color:var(--ink); }
 .rl-math .katex-display { margin:8px 0 12px; padding:2px 0; overflow-x:auto; overflow-y:hidden; }
 .rl-math .katex { font-size:1.08em; }
+.rl-derive { margin-top:16px; padding-top:12px; border-top:1px solid var(--line); } .rl-derive > summary { font-size:13px; }
+.rl-derive h4 { margin:14px 0 4px; font-size:13px; font-weight:600; color:var(--ink); }
 .rl-answers { display:grid; gap:8px; margin-bottom:14px; }
 .lab-stage .rl-answers button { text-align:left; }
 .lab-stage .rl-answers .right { border-color:var(--ok); }
@@ -180,6 +182,45 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 #mlsd-lab .k-limit::before { background:linear-gradient(90deg, var(--ok) 40%, transparent 40% 60%, var(--ok) 60%); }
 #mlsd-lab .k-dfe::before { background:var(--optical); } #mlsd-lab .k-mlsd::before { background:var(--fig-1); }
 
+/* labs built on labBoard: figures that change with the chapter, and equations beside them */
+.lk-body { grid-template-columns:320px 310px minmax(0,1fr); }
+.lk-body > .rl-math { margin:0; padding:18px 20px; border-width:0 1px 0 0; border-radius:0; overflow-y:auto; font-size:13.5px; line-height:1.5; }
+.lk-body > .rl-math p { margin:0 0 4px; color:var(--ink-2); }
+.lab-stage:has(.lk-body) header { flex-wrap:nowrap; }
+.lab-stage:has(.lk-body) nav { min-width:0; } .lab-stage:has(.lk-body) nav button { padding:4px 8px; }
+.lab-stage:has(.lk-body) h2 { flex:none; max-width:240px; line-height:1.25; }
+@media (min-width:901px) and (max-width:1250px) {
+  .lk-body { grid-template-columns:320px minmax(0,1fr); grid-template-rows:minmax(0,3fr) minmax(0,2fr); }
+  .lk-body > .rl-stage { grid-row:1 / 3; grid-column:2; } .lk-body > .rl-math { grid-column:1; border-top-width:1px; }
+}
+.lk-figs { display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:minmax(190px,1fr); gap:16px 20px; min-height:0; }
+.lk-figs:is([data-count="1"], [data-count="2"]:not(.beside)) { grid-template-columns:minmax(0,1fr); }
+.lk-figs figure { display:flex; flex-direction:column; min-height:0; }
+.lk-figs figure.wide { grid-column:1 / -1; }
+.lk-figs figcaption b { color:var(--ink); font-weight:600; }
+.lk-figs figure > div { flex:1; min-height:0; position:relative; }
+.lk-figs :is(svg, canvas) { position:absolute; inset:0; width:100%; height:100%; }
+.lk-figs { --k-a:var(--electrical); --k-b:var(--optical); --k-c:var(--fig-1); --k-d:var(--fig-2); }
+.lk-figs :is(.lk-a, .lk-t-a) { --k:var(--k-a); } .lk-figs :is(.lk-b, .lk-t-b) { --k:var(--k-b); }
+.lk-figs :is(.lk-c, .lk-t-c) { --k:var(--k-c); } .lk-figs :is(.lk-d, .lk-t-d) { --k:var(--k-d); }
+.lk-figs :is(.lk-ok, .lk-t-ok) { --k:var(--ok); } .lk-figs :is(.lk-bad, .lk-t-bad) { --k:var(--err); }
+.lk-figs :is(.lk-ref, .lk-t-ref) { --k:var(--grey); } .lk-figs :is(.lk-ink, .lk-t-ink) { --k:var(--ink); }
+.lk-figs text { fill:var(--ink-2); font-size:11px; font-variant-numeric:tabular-nums; }
+.lk-figs text[class] { fill:var(--k); font-weight:600; paint-order:stroke; stroke:var(--canvas); stroke-width:3px; stroke-linejoin:round; }
+.lk-figs path { fill:none; stroke:var(--k); stroke-width:2; }
+.lk-figs .lk-grid { stroke:var(--line); stroke-width:1; }
+.lk-figs .lk-line { stroke-linejoin:round; } .lk-figs .lk-dash { stroke-dasharray:6 4; }
+.lk-figs .lk-wide { stroke-width:3.5; } .lk-figs .lk-thin { stroke-width:1; opacity:.55; }
+.lk-figs .lk-mark { stroke-width:1.2; stroke-dasharray:3 4; } .lk-figs .lk-stem { stroke-width:3; }
+.lk-band { fill:var(--k); opacity:.13; }
+.lk-dot { fill:var(--k); stroke:var(--canvas); stroke-width:1; }
+.lab-stage .lk-key::before { background:var(--k); }
+
+/* link layers lab */
+.sk-box { fill:var(--k); fill-opacity:.16; stroke:var(--k); stroke-opacity:.6; } .sk-full { fill-opacity:.8; stroke:none; } .sk-on { fill-opacity:1; }
+.lk-figs text.sk-here { fill:var(--canvas); stroke:none; }
+.lk-figs text.sk-mono { font:500 12px var(--mono); stroke:none; } .sk-mono tspan { fill:var(--k); }
+
 @media (max-width: 900px) {
   .lab-stage h2 { flex:1; }
   .lab-stage nav { order:1; }
@@ -191,5 +232,8 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
   .rl-stats, #mrm-lab .rl-stats { grid-template-columns:1fr 1fr; }
   .rl-eyes, #eq-lab .rl-eyes, #lock-lab .rl-eyes, #mrm-lab .rl-eyes, #mlsd-lab .rl-eyes, .rl-plots, #lock-lab .rl-plots, #mrm-lab .rl-plots, #lock-lab .ll-sweeping .rl-plots { grid-template-columns:minmax(0,1fr); }
   .rl-eyes figure > div { flex:none; height:210px; }
+  .lab-stage:has(.lk-body) header { flex-wrap:wrap; } .lab-stage:has(.lk-body) h2 { flex:1; max-width:none; }
+  .lk-body > .rl-math { border-width:0 0 1px; }
+  .lk-figs { display:block; } .lk-figs figure { margin-bottom:18px; } .lk-figs figure > div { flex:none; height:230px; }
   .mr-bench svg { width:780px; height:auto; } .mr-scores { overflow-x:auto; } #mrm-lab .mr-scores svg { width:660px; }
 }

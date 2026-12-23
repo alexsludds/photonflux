@@ -20,3 +20,17 @@ def test_gain_matches_the_circuit_solver(design):
     off = db[band] - np.interp(f[band], mine["f"], mine["db"])
     print(np.round(off, 3))
     assert np.abs(off).max() < 0.4
+
+
+@pytest.mark.parametrize("cells", [0, 4], ids=["single", "lines"])
+def test_ring_driver_matches_the_circuit_solver(cells):
+    mine = js("da", """(() => { const r = dvRun({ cells, rd: 35, ring: 300 }), analysis = {}, sch = {};
+        daBuild(sch, daDesign(r), analysis);
+        return { t: [...r.v.keys()].map(i => i * DV_UI / LAB_OSR), v: r.v, skip: DV.skip * DV_UI, sch, analysis }; })()""", cells=cells)
+    got = solve(mine["sch"], mine["analysis"])
+    t = np.asarray(mine["t"])
+    unit = 1e-9 if got["x"][-1] > 1e-3 else 1.0
+    late = t > mine["skip"]
+    off = (np.interp(t, got["x"] * unit, next(v for k, v in got.items() if k.startswith("ring_v"))) - mine["v"])[late]
+    print(np.sqrt(np.mean(off**2)), np.abs(off).max())
+    assert np.sqrt(np.mean(off**2)) < 0.03 and np.abs(off).max() < 0.08

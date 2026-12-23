@@ -29,3 +29,18 @@ test("drain loading retunes the inductance to preserve nominal impedance", () =>
   assert.ok(b.ld > a.ld);
   for (const r of [a, b]) assert.ok(Math.abs(Math.sqrt(r.ld / (r.cd + r.extra)) - 50) < 1e-6);
 });
+
+test("a ring that defeats every single transistor takes the lines, and a small ring needs them less", () => {
+  const best = get("[0, 4].map(cells => [300, 100].map(ring => dvBest(cells, ring).eye))");
+  assert.ok(best[1][0] > 1.6 * best[0][0] && best[1][1] < 1.3 * best[0][1], JSON.stringify(best));
+});
+
+test("every design of the ring driver settles, and none meets the targets without lines", () => {
+  const all = get(`DA_KNOBS.ring.values.flatMap(ring => DA_KNOBS.rd.values.flatMap(rd => [0, 2, 4].map(cells => {
+    const now = dvRun({ cells, rd, ring });
+    return { good: now.good, cells, ring, rd, met: DA_CHAPTERS.at(-1).goal({ now, tried: new Set([now]) })[0] };
+  })))`);
+  assert.ok(all.every(r => r.good));
+  const met = all.filter(r => r.met);
+  assert.ok(met.length > 1 && met.every(r => r.cells && r.ring === 300 && r.rd >= 35), JSON.stringify(met));
+});

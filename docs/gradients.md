@@ -2,8 +2,8 @@
 
 The **Gradient** method of the Optimize panel and of a flow's Optimize step finds
 the derivative of the objective by every parameter for about the price of one more
-run, however many parameters there are. It takes up to 1,000; Bayesian optimization
-and Nelder-Mead stop at 10.
+run, however many parameters there are. It takes up to 1,000; in a flow Bayesian
+optimization and Nelder-Mead stop at 10, in the Optimize panel Nelder-Mead at 8.
 
 ## Using it
 
@@ -16,15 +16,21 @@ and Nelder-Mead stop at 10.
 - **Write the worst case as `min(a, b, ...)`** and limits as constraints. The search
   treats every argument, every constraint and the four level spacings within RLM
   separately, so it can follow the corner where two of them trade off.
-- **Fixed lines in the results**: evaluations marked *check* are runs of the app's own
-  solver. It runs the start and the best design, and its numbers are the ones
-  reported. A constraint it finds missed is tightened and the search goes on.
+- **The app's own solver has the last word.** Evaluations marked *check* are its runs:
+  of the start and of the best design, whose numbers are the ones reported. A
+  constraint it finds missed is tightened and the search goes on. The number of
+  evaluations you allow includes these checks.
 
 It works on DC, DC sweep and transient steps, and on the figures of merit `tdecq`,
-`tdec`, `rlm`, `oma_dbm`, `er_db`, `il_db` and `rel_oma_db`. It says so and stops where
-it cannot help: PDK transistors, transient noise, AC, several corners at once, and
-parameters that are fixed when a circuit is built (a fitted channel's length, the
-number of sections of a traveling-wave device).
+`tdec`, `rlm`, `oma_dbm`, `er_db`, `il_db`, `rel_oma_db` and `opening`. It says so and
+stops where it cannot help:
+
+- PDK transistors, transient noise, AC steps, several corners at once, `bw_3db`;
+- parameters that are fixed when a circuit is built: a fitted channel's length, the
+  number of sections of a traveling-wave device, a source's symbol time or pattern;
+- settings that take only certain values (an AMI transmitter's preset), and
+  comparisons, `%` and `//` in an expression;
+- figures of merit in a circuit whose sources have different symbol times.
 
 ## Measured
 
@@ -44,8 +50,11 @@ On a 12-core M-series laptop, with other work running:
    those of the discrete solution, so they match finite differences at any time step.
 2. **Figures of merit** are computed by `photonflux/smooth.py` in a form that has
    derivatives: the reference receiver's filter, the equalizer (solved for, with its
-   limits), the threshold trims and the noise a receiver may add. TDECQ is within
-   0.08 dB of stateye's for PAM4, TDEC within 0.15 dB.
+   limits), the threshold trims and the noise a receiver may add. The levels are read
+   at the instants stateye reads them, so OMA, extinction ratio and RLM agree with the
+   app's to four digits. TDECQ and TDEC are computed from the samples and not from a
+   histogram: they are within 0.05 dB of the app's for open eyes, and 0.1 dB off for one
+   that is nearly closed (example 52, 4.5 dB).
 3. **The search** (`webapp/gradopt.py`) linearizes every figure and constraint that is
    close to deciding the score, and moves to the best point of that model within a
    trust region, with a curvature learnt from the last twelve moves.

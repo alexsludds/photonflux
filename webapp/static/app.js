@@ -2704,8 +2704,8 @@ function collectAnalysisBase() {
       .map((s) => s.trim()).filter(Boolean)
       .map((tok) => {
         const mm = tok.match(/^([\w*?]+)\.(\w+)\s*=\s*([^:]+):(.+)$/);
-        const range = mm && flowRange(mm[3], mm[4]);
-        return range && { inst: mm[1], param: mm[2], ...range };
+        // (a range that makes no sense goes along: the server says what is wrong)
+        return mm && { inst: mm[1], param: mm[2], min: flowBound(mm[3]), max: flowBound(mm[4]) };
       }).filter(Boolean);
     const obj = $("an-op-obj").value.trim();
     return {

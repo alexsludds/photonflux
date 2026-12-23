@@ -1,6 +1,7 @@
 """Optimization by gradient: the derivatives (``photonflux.tape``, ``adjoint``,
 ``smooth``, ``webapp/gradflow.py``) against finite differences and the app's own
 figures, and the search (``webapp/gradopt.py``) on problems with a known answer."""
+import ast
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -23,7 +24,7 @@ import wavesrc  # noqa: E402
 from photonflux import native, smooth  # noqa: E402
 from photonflux import tape as T  # noqa: E402
 from photonflux.adjoint import Adjoint  # noqa: E402
-from photonflux.engine import from_circulax  # noqa: E402
+from photonflux.engine import EngineError, from_circulax  # noqa: E402
 from photonflux.tape import Var, gradient, value  # noqa: E402
 
 pytestmark = pytest.mark.skipif(native.compiler() is None, reason="no C compiler")
@@ -143,19 +144,20 @@ def _eye(y, sent, levels):
                           settle=18)
 
 
-@pytest.mark.parametrize("mode, bw, more, near", [
-    ("pam4", 0.5, {}, 0.08), ("pam4", 0.6, {"compression": 0.3}, 0.08),
-    ("nrz", 0.5, {}, 0.15)])
-def test_eye_figures_are_those_of_the_app(mode, bw, more, near):
+@pytest.mark.parametrize("mode, bw, more", [
+    ("pam4", 0.5, {}), ("pam4", 0.6, {"compression": 0.3}),
+    ("pam4", 0.4, {"sequence": "prbs", "compression": 0.2}), ("nrz", 0.5, {}), ("nrz", 0.35, {})])
+def test_eye_figures_are_those_of_the_app(mode, bw, more):
     source, t, y, sent, levels = _wave(mode, bw, symbols=1500, **more)
     app = eyemeasure.measure({
         "t": list(t), "values": list(y), "unit": "mW", "ui": 1 / BAUD, "levels": levels,
         "skip_s": 16 / BAUD, "pattern": source, "cfg": {"nx": 256, "ny": 1024}})
     eye = _eye(y, sent, levels)
-    assert float(eye.tdecq) == pytest.approx(app["tdecq_db" if levels == 4 else "tdec_db"], abs=near)
-    assert float(eye.oma) == pytest.approx(app["oma"], rel=0.02)
+    assert float(eye.tdecq) == pytest.approx(app["tdecq_db" if levels == 4 else "tdec_db"], abs=0.05)
+    assert float(eye.oma) == pytest.approx(app["oma"], rel=2e-4)
+    assert float(eye.er) == pytest.approx(app["er_db"], abs=2e-3)
     if levels == 4:
-        assert float(eye.rlm) == pytest.approx(flow._rlm(app["levels_raw"]), abs=0.01)
+        assert float(eye.rlm) == pytest.approx(flow._rlm(app["levels_raw"]), abs=2e-4)
 
 
 @pytest.mark.parametrize("mode, bw", [("pam4", 0.5), ("pam4", 0.12), ("nrz", 0.5)])
@@ -259,6 +261,48 @@ def test_a_start_at_a_limit_and_a_design_that_fails():
     assert x[0] == pytest.approx(0.6, abs=0.02) and x[1] == pytest.approx(0.5, abs=0.02)
 
 
+def test_a_start_without_slopes_is_left():
+    """Where a laser is off, say, no parameter seems to do anything."""
+    problem = Known([0] * 2, [1] * 2, lambda x: [1.0 - x[0] ** 2 * (1.0 - (x[1] - 0.6) ** 2)])
+    found, x, _ = problem.solve([0.0, 0.3], 40, rough=None)
+    np.testing.assert_allclose(x, [1.0, 0.6], atol=0.01)
+
+
+def test_a_point_without_slopes_ends_the_search():
+    def back(g):
+        raise EngineError("the circuit's matrix is singular")
+
+    def figure(x):
+        f = (x[0] - 0.9) ** 2
+        return [Var(value(f), [f], back) if float(value(x[0])) > 0.5 else f]
+
+    problem = Known([0], [1], figure)
+    found, x, slope = problem.solve([0.1], 40)
+    assert x[0] > 0.5 and np.isnan(slope).all() and "singular" in problem.ended
+
+
+@pytest.mark.parametrize("evals", [1, 2, 5, 8, 11, 17])
+def test_the_budget_of_runs_is_kept(evals):
+    problem = Known([-3] * 2, [3] * 2, lambda x: [(1 - x[0]) ** 2 + 9 * (x[1] - x[0] ** 2) ** 2])
+    first = float(value(problem.figures(np.array([-2.0, 2.0]))[0]))
+    found, _, _ = problem.solve([-2, 2], evals, rough=None)
+    assert problem.runs <= evals and found <= first
+
+
+@pytest.mark.parametrize("text, trend", [
+    ("r", 1), ("-r", -1), ("2*r - 3", 1), ("1 - r/k", -1), ("k*(a - r)", -1), ("r*-2", -1),
+    ("a", 0), ("a*b", 0), ("log10(r) + min(r, a)", 1), ("sqrt(r) - r", None), ("a*r", None),
+    ("r*r", None), ("r**2", None), ("abs(r)", None), ("a/r", None), ("max(r, -r)", None)])
+def test_where_an_expression_surely_rises(text, trend):
+    fixed = {"k": 4.0}
+
+    def sign(node):
+        names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+        return None if names - set(fixed) else int(np.sign(flow._num(ast.unparse(node), fixed)))
+
+    assert gradopt._trend(ast.parse(text, mode="eval").body, "r", sign) == trend
+
+
 # -- flows ---------------------------------------------------------------------
 
 def _link(**step):
@@ -320,6 +364,127 @@ def test_derivatives_through_a_flow():
             h = 1e-4 * at[k]
             up, down = (float(value(chain({**at, k: at[k] + s * h}, {})[name])) for s in (1, -1))
             assert float(d) == pytest.approx((up - down) / (2 * h), rel=1e-3), (name, k)
+
+
+def _source(**settings):
+    """The link's flow, of which only the transient, with a changed source."""
+    sch, fl = _link()
+    sch["instances"]["PAT1"]["settings"].update(settings)
+    fl["steps"] = fl["steps"][:1]
+    fl["steps"][0]["analysis"].update(points=4000)
+    fl["steps"][0]["outputs"] = {"mean": "mean(vout)", "power": "mean(vout*vout)"}
+    return flow._Runner(simulate.with_global_ui(sch), fl, []), {"power_mw": 2.0}
+
+
+@pytest.mark.parametrize("settings, name, at", [
+    ({"ui": 1e-8, "rj_ui": 0.0, "sj_ui": 0.0, "dj_ui": 0.0}, "tr", 2e-9),       # a slow link
+    ({"mode": "pam4", "rlm_vpi": 3.0, "v0": -0.4}, "v0", -0.4),            # curved levels
+    ({"mode": "pam4", "rlm_vpi": 3.0}, "rlm_vpi", 3.0), ({}, "ffe_post", -0.1)])
+def test_derivatives_of_source_settings(settings, name, at):
+    runner, vars_ = _source(**settings)
+    runner.flow["steps"][0]["analysis"]["t_stop"] = 60 * settings.get("ui", 1e-10)
+    chain = gradflow.Chain(runner, ["eye"], vars_, {f"PAT1.{name}": at}, workers=2)
+    x = Var(at)
+    out = chain(vars_, {f"PAT1.{name}": x})
+    for k in ("mean", "power"):
+        up, down = (float(chain(vars_, {f"PAT1.{name}": at * (1 + s * 0.01)})[k]) for s in (1, -1))
+        assert float(gradient(out[k], [x])[0]) == pytest.approx(
+            (up - down) / (0.02 * at), rel=0.02, abs=1e-6 / abs(at))
+
+
+@pytest.mark.parametrize("name, at, message", [
+    ("ui", 1e-10, "fixed when the circuit is built"), ("order", 9.0, "fixed"),
+    ("tr", 0.0, "makes a step at 0"), ("rlm_vpi", 0.0, "makes a step at 0")])
+def test_source_settings_without_a_derivative(name, at, message):
+    runner, vars_ = _source(**{"mode": "pam4", "rj_ui": 0.0, "sj_ui": 0.0, "dj_ui": 0.0,
+                               name: at})
+    chain = gradflow.Chain(runner, ["eye"], vars_, {}, workers=1)
+    with pytest.raises(flow.FlowError, match=message):
+        chain(vars_, {f"PAT1.{name}": Var(at)})
+
+
+def test_only_what_the_objective_needs_is_worked_out():
+    """Lines and outputs without a derivative do no harm where nothing uses them."""
+    sch, fl = _link(inner=["look", "eye"], iters=8)
+    eye = fl["steps"][0]
+    eye["analysis"]["expressions"] = "s = spec(vout)\nbad = vout +* 2\nhalf = vout/2"
+    eye["outputs"].update(swing="2*pk2pk(half)", good="swing > 0.1")
+    fl["steps"].insert(0, {**eye, "id": "look", "outputs": {"twice": "2*power_mw"}})
+    step = _flow(sch, fl)["flow"]["steps"][-1]
+    assert step["status"] == "ok", step.get("error")
+    assert step["best_objective"] > 0.4
+    fl["steps"][-1]["objective"] = "swing + good"
+    step = _flow(sch, fl)["flow"]["steps"][-1]
+    assert step["status"] == "failed" and "comparison" in step["error"]
+
+
+@pytest.mark.parametrize("objective, best", [
+    ("(both - 0.28)**2", 1e-6), ("abs(both - 0.28)", 1e-3), ("both*swing", None)])
+def test_a_minimum_inside_an_expression(objective, best):
+    """(an output that is a min(), where the objective need not rise with it)"""
+    step = _flow(*_link(objective=objective, maximize=best is None))["flow"]["steps"][-1]
+    assert step["status"] == "ok", step.get("error")
+    assert len(step["history"]) <= 24
+    if best:
+        assert step["best_objective"] < best
+
+
+def test_the_eye_opening_is_that_of_the_app():
+    runner, vars_ = _source()
+    runner.flow["steps"][0]["outputs"] = {"open": "opening(vout)"}
+    bias = Var(0.6)
+    chain = gradflow.Chain(runner, ["eye"], vars_, {"MZM1.vbias": 0.6}, workers=2)
+    got = chain(vars_, {"MZM1.vbias": bias})["open"]
+    app = runner.chain(["eye"], vars_, {"MZM1.vbias": 0.6})[0]["open"]
+    assert float(got) == pytest.approx(app, rel=0.02)
+    up, down = (float(chain(vars_, {"MZM1.vbias": 0.6 + h})["open"]) for h in (1e-3, -1e-3))
+    assert float(gradient(got, [bias])[0]) == pytest.approx((up - down) / 2e-3, rel=0.02)
+
+
+def test_figures_of_sources_with_different_symbol_times_are_refused():
+    runner, vars_ = _source()
+    runner.flow["steps"][0]["outputs"] = {"open": "opening(vout)"}
+    inst = runner.base["instances"]
+    inst["CLK"] = {"type": "prbs", "settings": {"ui": 2e-10, "sequence": "square"}}
+    inst["RC"] = {"type": "resistor", "settings": {"R": 50.0}}
+    ground = next(k for k, i in inst.items() if i["type"] == "ground")
+    runner.base["wires"] += [["CLK,p1", "RC,p1"], ["CLK,p2", f"{ground},p1"],
+                             ["RC,p2", f"{ground},p1"]]
+    with pytest.raises(flow.FlowError, match="different symbol times"):
+        gradflow.Chain(runner, ["eye"], vars_, {}, workers=1)
+
+
+def test_a_ring_that_heats_itself_is_where_the_app_finds_it():
+    """Its operating point jumps with the power: each design starts from the app's."""
+    doc = _example("58")
+    sch = simulate.with_global_ui(doc["schematic"])
+    source = sch["instances"]["PAT1"]["settings"]
+    source.update(sequence="prbs", order=7)
+    ui = float(source["ui"])
+    fl = {"vars": {"p_mw": 2.0}, "set": {"LASH.power": "p_mw*1e-3"}, "steps": [
+        {"id": "eye", "kind": "analysis", "outputs": {"avg": "mean(p_hot)", "swing": "std(p_hot)"},
+         "analysis": {"mode": "transient", "t_stop": 100 * ui, "points": 1600}}]}
+    runner = flow._Runner(sch, fl, [])
+    chain = gradflow.Chain(runner, ["eye"], {"p_mw": 2.0}, {}, workers=2)
+    for power in (2.0, 6.0, 0.5):
+        app = runner.chain(["eye"], {"p_mw": power}, {})[0]
+        got = chain({"p_mw": power}, {})
+        chain.keep()
+        assert float(got["avg"]) == pytest.approx(app["avg"], rel=2e-3)
+        assert float(got["swing"]) == pytest.approx(app["swing"], rel=0.02)
+
+
+def test_where_parameters_start():
+    sch, _ = _link()
+    settings = sch["instances"]["RL1"]["settings"]
+    knob = [{"inst": "RL1", "param": "R", "min": 100.0, "max": 5100.0}]
+    settings["R"] = 700.0
+    assert flow._knobs(knob, {}, sch, "nelder-mead")[3] == [700.0]
+    del settings["R"]                        # the default, 1 kohm
+    assert flow._knobs(knob, {}, sch, "gradient")[3] == [1000.0]
+    assert flow._knobs(knob, {}, sch, "nelder-mead")[3] == [2600.0]
+    _, lo, hi, _ = flow._knobs([{**knob[0], "min": "-50%", "max": "50%"}], {}, sch, "bayes")
+    assert (lo, hi) == ([500.0], [1500.0])
 
 
 @pytest.mark.parametrize("change, message", [

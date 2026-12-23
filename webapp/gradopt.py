@@ -26,6 +26,8 @@ and no good start, use Bayesian optimization first.
 """
 from __future__ import annotations
 
+import ast
+import functools
 import math
 import os
 from collections import deque
@@ -36,6 +38,7 @@ import numpy as np
 
 import flow as fl
 from flow import FlowError
+from photonflux.engine import EngineError
 from photonflux.tape import Var, gradient, value
 
 LEVELS = (1 / 16, 1 / 256)     # how much a min() or max() inside a figure is rounded off
@@ -49,7 +52,12 @@ NEAR = 1e-3                    # of the range: the move that finds ripples
 RIPPLE = 0.3                   # a derivative that changes by more over it is one
 POLL, FINE = 0.1, 0.01         # of the range: the first move of such a parameter, the least
 EVEN = 0.05                    # slopes below this share of the steepest count as this much
+PROBES = 3                     # runs next to the first that look for ripples
 WORKERS = max(1, min(8, (os.cpu_count() or 2) - 2))
+
+
+class NoSlope(Exception):
+    """The figures of a point have no derivatives (a singular matrix, say)."""
 
 
 class Point:
@@ -72,7 +80,13 @@ class Point:
         new = [i for i in which if i not in self._rows]
 
         def row(i: int) -> np.ndarray:
-            return gradient(self.vars[i], [self.x])[0]
+            try:
+                out = gradient(self.vars[i], [self.x])[0]
+            except (EngineError, np.linalg.LinAlgError) as exc:
+                raise NoSlope(str(exc)) from None
+            if not np.isfinite(out).all():
+                raise NoSlope("a slope is not finite")
+            return out
 
         if len(new) > 1 and WORKERS > 1:       # (each goes back through the run)
             with ThreadPoolExecutor(min(len(new), WORKERS)) as pool:
@@ -200,8 +214,8 @@ def search(problem: Any, start: np.ndarray, evals: int, *, penalty: float = 100.
            levels: tuple = LEVELS, margins: Callable = lambda: 0.0,
            rough: list | None = None
            ) -> tuple[Point, np.ndarray] | None:
-    """(best point found from ``start`` in ``evals`` runs, the slope of the score
-    there), in the unit box.
+    """(best point found from ``start`` in at most ``evals`` runs, the slope of the
+    score there), in the unit box. (NaN slopes: it ended where there are none.)
 
     ``problem.run(x, level)`` returns (figures, constraints) at x, or None where
     there are none: the largest figure is to be small and every constraint at
@@ -249,7 +263,7 @@ def search(problem: Any, start: np.ndarray, evals: int, *, penalty: float = 100.
             near = close(p, width)
             if not model.moves:
                 model.fit(p, near)
-            q, off, size = None, np.zeros(len(p.all)), radius
+            q, off, size, promise = None, np.zeros(len(p.all)), radius, 0.0
             for attempt in range(6):
                 # after a failure, by how much each figure was off: a part a of
                 # that step is off by a^2 of it
@@ -258,6 +272,7 @@ def search(problem: Any, start: np.ndarray, evals: int, *, penalty: float = 100.
                     for a in ((1.0, 0.5, 0.25, 0.1) if off.any() else (1.0,))),
                     key=lambda x: x[1])
                 size = float(np.abs(s).max())
+                promise = promise or score(p) - hope
                 if left <= 0 or size < 1e-6 or not score(p) - hope > 1e-9 * abs(score(p)):
                     break
                 q = run(np.clip(p.z + s, 0.0, 1.0))
@@ -271,11 +286,11 @@ def search(problem: Any, start: np.ndarray, evals: int, *, penalty: float = 100.
                     off = np.zeros(len(p.all))
                     off[near] = q.all[near] - p.all[near] - p.rows(near) @ s
                 q = None
-            if q is None:
-                if not model.moves:
+            if q is None:                  # start afresh, by the slopes alone, less far
+                if not model.moves and promise < STALL * max(gained, 0.01 * abs(score(p))):
                     break
-                model.moves.clear()        # start afresh, by the slopes alone
-                radius = max(0.25 * radius, 1e-3)
+                model.moves.clear()
+                radius *= 0.25
                 continue
             model.learn(p, q, near, weight)
             gain = score(p) - score(q)
@@ -318,42 +333,55 @@ def search(problem: Any, start: np.ndarray, evals: int, *, penalty: float = 100.
     if p is None:
         return None
     problem.fit()
-    if rough is None:
-        rough = problem.rough = _ripples(p, run)
-    held = np.zeros(len(p.z), bool)
-    held[rough] = True
-    way, reach = np.ones(len(p.z)), np.full(len(p.z), POLL)
-    model = Model(penalty, held)
-    if not problem.rounded:
-        levels = levels[-1:]
-    for stage, level in enumerate(levels):
-        if stage:
-            problem.fit()
-            p = best = run(p.z) or p       # (scores differ between levels)
-        while left > 0:
-            p = descend(p)
-            if not held.any() or stage < len(levels) - 1:
-                break
-            p, moved = poll(p)
-            if not moved and (reach[held] < FINE).all():
-                break
-    p = best
-    _, _, weight = model.step(p, near := close(p, 1e-3 * (1.0 + abs(p.f.max()))), p.all, FINE)
-    return p, weight @ p.rows(near)
+    try:
+        if rough is None and left > 2 * PROBES:
+            rough, p = _surveyed(p, run, score)
+            problem.rough = rough
+        held = np.zeros(len(p.z), bool)
+        held[rough or []] = True
+        way, reach = np.ones(len(p.z)), np.full(len(p.z), POLL)
+        model = Model(penalty, held)
+        if not problem.rounded:
+            levels = levels[-1:]
+        for stage, level in enumerate(levels):
+            if stage and left > 0:             # (scores differ between levels)
+                p = min((p, best), key=score)
+                problem.fit()
+                p = best = run(p.z) or p
+            while left > 0:
+                p = descend(p)
+                if not held.any() or stage < len(levels) - 1:
+                    break
+                p, moved = poll(p)
+                if not moved and (reach[held] < FINE).all():
+                    break
+        p = best
+        near = close(p, 1e-3 * (1.0 + abs(p.f.max())))
+        _, _, weight = model.step(p, near, p.all, FINE)
+        return p, weight @ p.rows(near)
+    except (NoSlope, np.linalg.LinAlgError) as exc:
+        problem.ended = str(exc)
+        return best, np.full(len(best.z), math.nan)
 
 
-def _ripples(p: Point, run: Callable) -> list:
-    """The parameters whose derivatives change much within tiny moves."""
+def _surveyed(p: Point, run: Callable, score: Callable) -> tuple[list, Point]:
+    """The parameters whose derivatives change much within tiny moves, and where to
+    go on from: p, or next to it if some parameter has no slope at p itself (a
+    laser that is off, say), which would stay there."""
     rng = np.random.default_rng(0)
     inward = np.where(p.z > 0.5, -1.0, 1.0)
     # (next to p, not at it: a value of zero may be a corner, which is no ripple)
-    near = [run(p.z + NEAR * rng.uniform(0.5, 1.5, len(p.z)) * inward) for _ in range(3)]
-    slopes = np.array([q.rows(range(len(q.all))) for q in near if q is not None])
-    if len(slopes) < 2:
-        return []
+    near = [q for q in (run(p.z + NEAR * rng.uniform(0.5, 1.5, len(p.z)) * inward)
+                        for _ in range(PROBES)) if q is not None]
+    if not near:
+        return [], p
+    every = range(len(p.all))
+    slopes = np.array([q.rows(every) for q in near])
     change, most = np.ptp(slopes, axis=0), np.abs(slopes).max(0)
     rough = (change > RIPPLE * most) & (change > 0.05 * most.max(1, keepdims=True))
-    return np.flatnonzero(rough.any(0)).tolist()
+    if (~p.rows(every).any(0) & most.any(0)).any():
+        p = min(near, key=score)
+    return np.flatnonzero(rough.any(0)).tolist(), p
 
 
 # ---------------------------------------------------------------------------
@@ -376,16 +404,20 @@ class Problem:
         self.report, self.announce = report, announce
         self.texts, self.constraints = constraints, [self._parsed(c) for c in constraints]
         self.number, self.names = gradflow.number, gradflow.names
-        self.runs, self.failed, self.rounded = 0, "", False
+        self.runs, self.failed, self.ended, self.rounded = 0, "", "", False
         self.way: list = []                 # the designs that improved on all before, in order
         self.least = math.inf
         first = {k: float(v) for k, v in zip(keys, start)}
-        self.chain = gradflow.Chain(runner, ids, *self._design(first), workers=WORKERS)
+        self.chain = gradflow.Chain(
+            runner, ids, *self._design(first), workers=WORKERS,
+            needed=self.names([objective, *(side for c in self.constraints for side in c[::2])]))
+        # the variables that no run changes
+        changed = {name for kind, name in keys if kind == "var"}.union(
+            *(s.outputs for s in self.chain.steps))
+        self.fixed = {k: v for k, v in vars_.items() if k not in changed and v is not None}
 
     @staticmethod
     def _parsed(text: str) -> tuple:
-        import ast
-
         c = fl._comparison(text)
         if c is None or c[1] in (ast.Eq, ast.NotEq):
             raise FlowError(f"constraint {text!r}: write it as 'name >= value' "
@@ -451,19 +483,19 @@ class Problem:
 
         def apart(text: str, kind: str, ctx: dict) -> list:
             """The values whose "min" (or "max") the expression is: an own one is
-            taken apart, and that of an output it rises with."""
+            taken apart, and that of an output it always rises with."""
             terms, own = fl.objective_terms(text)
             if own == kind:
                 return [v for t in terms for v in apart(t, kind, ctx)]
-            v = self.number(text, ctx, scalars)
-            for name in sorted(self.names([text])) if isinstance(v, Var) else ():
+            for name in sorted(self.names([text])):
                 x = ctx.get(name)
                 if not isinstance(x, Var) or x.at not in made:
                     continue
                 of, parts = made[x.at]
-                if (of == kind) == (float(gradient(v, [x])[0]) > 0.0):
+                rises = _trend(ast.parse(text.strip(), mode="eval").body, name, self._sign)
+                if rises and (of == kind) == (rises > 0):
                     return [u for p in parts for u in apart(text, kind, {**ctx, name: p})]
-            return [v]
+            return [self.number(text, ctx, scalars)]
 
         ctx = {k: math.nan if v is None else v for k, v in out.items()}
         slacks = []
@@ -474,6 +506,51 @@ class Problem:
                            for y in apart(low, "max", ctx)])
         figures = apart(self.objective, "min" if self.maximize else "max", ctx)
         return [-v for v in figures] if self.maximize else figures, slacks
+
+
+    def _sign(self, node: ast.AST) -> int | None:
+        """Of a factor that stays the same in every run, else None."""
+        text = ast.unparse(node)
+        if self.names([text]) - set(self.fixed):
+            return None
+        v = float(self.number(text, self.fixed, self.chain.scalars))
+        return None if math.isnan(v) else int(np.sign(v))
+
+
+def _trend(node: ast.AST, name: str, sign: Callable) -> int | None:
+    """1 if an expression rises with a variable whatever the values, -1 if it falls,
+    0 if it does not have it in; None if its form does not tell."""
+    def both(a: int | None, b: int | None) -> int | None:
+        return None if a is None or b is None or a * b < 0 else a or b
+
+    if isinstance(node, (ast.Name, ast.Constant)):
+        return int(isinstance(node, ast.Name) and node.id == name)
+    if isinstance(node, ast.UnaryOp):
+        a = _trend(node.operand, name, sign)
+        return a if a is None or isinstance(node.op, ast.UAdd) else -a
+    if isinstance(node, ast.BinOp):
+        a, b = (_trend(n, name, sign) for n in (node.left, node.right))
+        if a == b == 0:
+            return 0
+        if isinstance(node.op, ast.Add):
+            return both(a, b)
+        if isinstance(node.op, ast.Sub):
+            return both(a, None if b is None else -b)
+        if isinstance(node.op, ast.Mult) and a == 0:
+            a, b, factor = b, a, node.left
+        else:
+            factor = node.right
+        by = sign(factor) if b == 0 and isinstance(node.op, (ast.Mult, ast.Div)) else None
+        return None if a is None or by is None else a * by
+    if isinstance(node, ast.Call):
+        parts = [_trend(n, name, sign) for n in node.args]
+        if not any(p != 0 for p in parts):
+            return 0
+        if node.func.id in ("min", "max") and len(parts) > 1:
+            return functools.reduce(both, parts)
+        if node.func.id in ("sqrt", "log", "log10", "exp"):
+            return parts[0]
+    return None
 
 
 def _computed_from(values: list, numbers: dict) -> bool:
@@ -491,10 +568,10 @@ def _computed_from(values: list, numbers: dict) -> bool:
 
 def optimize(problem: Problem, start: np.ndarray, evals: int, *, check: Callable,
              penalty: float, say: Callable) -> np.ndarray:
-    """Search from ``start`` (in the parameters' own units) with about ``evals``
-    runs; returns what the objective gains per unit of each parameter at the best
-    design, the others following: about 0, but for those at a limit (NaN where it
-    ripples, or if the search had to go back).
+    """Search from ``start`` (in the parameters' own units) with at most ``evals``
+    runs, checks among them; returns what the objective gains per unit of each
+    parameter at the best design, the others following: about 0, but for those at a
+    limit (NaN where it ripples, or if the search had to go back).
 
     ``check(x)`` runs the app's own solver at a design and returns (score, slack
     of each constraint): the lower the score the better, infinite if that failed.
@@ -504,23 +581,27 @@ def optimize(problem: Problem, start: np.ndarray, evals: int, *, check: Callable
     margins = np.full(count, MARGIN)
     z, levels = (start - lo) / wide, LEVELS
     first, _ = check(start)
-    evals = max(evals - 2, 2)
+    left = evals - 1
+    spare = min(BACK, evals // 10)              # checks that going back may take
     for turn in range(ROUNDS + 1):
         before = problem.runs
-        found = search(problem, z, evals, penalty=penalty, levels=levels,
-                       margins=lambda: margins[problem.owner], rough=problem.rough)
+        found = search(problem, z, max(left - 1 - (0 if turn else spare), 1), penalty=penalty,
+                       levels=levels, margins=lambda: margins[problem.owner],
+                       rough=problem.rough)
         if found is None:
             raise FlowError("optimize: the design it starts from cannot be scored"
                             + (f" — {problem.failed}" if problem.failed else "")
                             + ". Start from one that works")
         best, slope = found
-        evals -= problem.runs - before
+        if problem.ended:
+            say(f"  the search ends early: no slopes at a design ({problem.ended})")
         now, real = check(lo + wide * best.z)
+        left -= problem.runs - before + 1
         real = np.asarray(real, float)
-        if not count or not np.isfinite(real).all():
+        if not count or not np.isfinite(real).all() or problem.ended:
             break
         short = real < 0
-        if not short.any() or turn == ROUNDS or evals < 4:
+        if not short.any() or turn == ROUNDS or left < 3:
             break
         own = np.full(count, math.inf)
         for k, h in zip(problem.owner, best.h):
@@ -530,9 +611,9 @@ def optimize(problem: Problem, start: np.ndarray, evals: int, *, check: Callable
             + ", ".join(problem.texts[k] for k in np.flatnonzero(short))
             + " missed: searching on with a margin")
         z, levels = best.z, LEVELS[-1:]
-    slope[problem.rough] = math.nan
+    slope[problem.rough or []] = math.nan
     way = problem.way
-    for _ in range(BACK):
+    for _ in range(min(BACK, left)):
         if now < first or len(way) < 4:         # (the first two are about the start)
             break
         say("  the app's solver finds this no better than the start: going back")

@@ -14,9 +14,9 @@ It is smooth where the measurement is not:
 * where the eye is closed and TDECQ is undefined, it goes on growing with the
   error ratio, so a search finds its way out.
 
-The equalizer is differentiated through, and so is the delay of the signal. The
-sampling phase and the threshold trims are where TDECQ is smallest, so they need no
-derivative.
+The equalizer is differentiated through, and so is the delay of the signal, which
+the levels are read by. The sampling phase of TDECQ and the threshold trims are
+where TDECQ is smallest, so they need no derivative.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ import numpy as np
 from . import tape as T
 from .ref_equalizer import LIMITS
 
-__all__ = ["Eye", "latency", "measure", "opening", "reference"]
+__all__ = ["Eye", "latency", "measure", "openings", "reference"]
 
 WINDOW = {4: 0.05, 2: 0.1}      # UI from the sampling point to each window's centre
 SPREAD = 0.04 / math.sqrt(12)   # two samples this far apart stand for its 0.04 UI
@@ -55,9 +55,10 @@ def reference(baud: float, levels: int, cfg: dict | None = None) -> dict:
     bw = given("rx_bw")
     out = {"bandwidth": None if bw in (0, "off") else float(bw or 0.5),
            "order": int(cfg.get("rx_order", 4)), "noise": float(cfg.get("s_noise") or 0.0),
-           "taps": 0, "pre": 0, "dfe": 0, "limits": None, "manual": None}
+           "taps": 0, "pre": 0, "dfe": 0, "limits": None, "manual": None, "runs": (6, 7)}
     if levels == 2:
-        return {**out, "target": float(given("ber") or 1e-12)}
+        n = 8 if cfg.get("oma_type") == "8180" else 4
+        return {**out, "target": float(given("ber") or 1e-12), "runs": (n, n)}
     r = resolve_reference(baud, ser=given("ser"), ffe_taps=given("taps"),
                           ffe_pre=given("pre"), dfe_taps=given("dfe"),
                           ffe_limits="auto" if cfg.get("limits", True) else None)
@@ -100,14 +101,6 @@ class Eye:
         """Extinction ratio [dB]."""
         return 10.0 * T.log10(self.high / self.low)
 
-    @property
-    def fair(self) -> Any:
-        """TDECQ without the credit an equalizer that averages the noise away
-        (C_eq < 1) gets for it. Transmitters optimized for TDECQ alone peak too
-        much, for that credit."""
-        return self.tdecq - 10.0 * T.log10(self.ceq) if float(T.value(self.ceq)) < 1.0 \
-            else self.tdecq
-
 
 # ---------------------------------------------------------------------------
 # what depends on the pattern alone
@@ -117,9 +110,10 @@ class Eye:
 class _Pattern:
     """Symbols 0..levels-1 and where they are used: ``rows`` are the scored
     ones, ``span`` the weights whose sum with their samples is the settled
-    distance between the outer levels, ``runs`` the UI in the middle of long
-    runs of the lowest and of the highest symbol, ``pairs`` the scored symbols
-    of each level that the same one follows."""
+    distance between the outer levels, ``runs`` where the lowest and the highest
+    level are read in runs of equal symbols (in UI from the middle of symbol 0),
+    ``pairs`` the symbols of each level that the same one follows. The last two
+    use every symbol from ``first`` to ``last``."""
 
     d: np.ndarray
     u: np.ndarray
@@ -130,25 +124,32 @@ class _Pattern:
 
 
 @functools.lru_cache(maxsize=64)
-def _pattern(data: bytes, levels: int, settle: int, end: int) -> _Pattern:
+def _pattern(data: bytes, levels: int, first: int, end: int, last: int, run: tuple,
+             sps: int) -> _Pattern:
     d = np.frombuffer(data, np.int8)
     u = d / (levels - 1.0)
-    rows = np.arange(max(settle, POST), end)
+    rows = np.arange(max(first, POST), end)
     A = np.stack([u[rows - j] for j in range(-PRE, POST + 1)] + [np.ones(len(rows))], 1)
     # (a small weight: patterns too short to tell all cursors apart)
     G = A.T @ A + 1e-6 * len(rows) * np.eye(A.shape[1])
     span = A @ np.linalg.solve(G, np.r_[np.ones(PRE + POST + 1), 0.0])
 
-    def middles(symbol, length):
-        same = np.r_[False, d[:end] == symbol, False]
-        first = np.flatnonzero(same[1:-1] & ~same[:-2])
-        stop = np.flatnonzero(same[1:-1] & ~same[2:]) + 1
-        return first[(stop - first >= length) & (first >= settle)] + length / 2.0
+    def runs(symbol, length):
+        """Of PAM4 the middle two UI of the first ``length`` equal symbols, of NRZ
+        the middle fifth of every run at least that long."""
+        same = np.diff(np.r_[0, d[first:last + 1] == symbol, 0])
+        start, stop = np.flatnonzero(same > 0), np.flatnonzero(same < 0)
+        at = [np.zeros(0)]
+        for a, b in zip(start, stop):
+            if b - a >= length:
+                whole, part = (length, 2.0) if levels == 4 else (b - a, 0.2 * (b - a))
+                n = round(part * sps)
+                at.append(first + a + (whole - 1) / 2.0 + (np.arange(n) - n / 2.0) / sps)
+        return np.concatenate(at)
 
-    top, bottom = (7, 6) if levels == 4 else (8, 8)
-    runs = middles(0, bottom), middles(levels - 1, top)
-    pairs = tuple(rows[(d[rows] == k) & (d[rows + 1] == k)] for k in range(levels))
-    return _Pattern(d, u, rows, span, runs, pairs)
+    every = np.arange(first, last)
+    pairs = tuple(every[(d[every] == k) & (d[every + 1] == k)] for k in range(levels))
+    return _Pattern(d, u, rows, span, (runs(0, run[0]), runs(levels - 1, run[1])), pairs)
 
 
 @functools.lru_cache(maxsize=16)
@@ -158,10 +159,11 @@ def _receiver(order: int, bandwidth: float, sps: int) -> np.ndarray:
     return bessel(order, bandwidth, fs=sps, output="sos", norm="mag")
 
 
-def latency(y: Any, u: np.ndarray, sps: int, longest: int = 64) -> tuple[Any, bool, float]:
+def latency(y: Any, u: np.ndarray, sps: int) -> tuple[Any, bool, float]:
     """How a signal follows the symbols u: (samples from the start of a symbol
     to the middle of its pulse, whether the signal falls where they rise, how
-    closely: 1 for the symbols themselves, 0 for other data)."""
+    closely: 1 for the symbols themselves, 0 for other data). It may be late by up to
+    half the record."""
     n = min(len(u), len(T.value(y)) // sps) * sps
     u = u[:n // sps] - u[:n // sps].mean()
     x, v = np.zeros(n), T.value(y)[:n]
@@ -170,7 +172,7 @@ def latency(y: Any, u: np.ndarray, sps: int, longest: int = 64) -> tuple[Any, bo
     x[::sps] = u
     size = 1 << math.ceil(math.log2(2 * n))
     c = np.fft.irfft(np.fft.rfft(v, size) * np.conj(np.fft.rfft(x, size)),
-                     size)[:min(longest, n // sps // 2) * sps]
+                     size)[:n // sps // 2 * sps]
     # the middle of the pulse: the centre of the UI that holds the most of it
     whole = np.convolve(c, np.ones(sps), "valid")
     k = int(np.argmax(np.abs(whole)))
@@ -183,6 +185,31 @@ def latency(y: Any, u: np.ndarray, sps: int, longest: int = 64) -> tuple[Any, bo
         if float(T.value(bend)):
             at = at + (a - c) / bend * 0.5
     return at, bool(whole[k] < 0), abs(whole[k]) / most if most else 0.0
+
+
+def _clock(y: Any, average: Any, late: float, sps: int, settle: int) -> Any:
+    """Where a symbol's middle is by the signal's own clock, from the symbol's
+    start: half a UI from the average time at which it crosses its mean. That is
+    where the app reads the levels. (``late`` if it crosses nowhere.)"""
+    v, middle, half = T.value(y), float(T.value(average)), sps // 2
+    low, high = v < middle, v > middle
+    low, high = low[:-1] & low[1:], high[:-1] & high[1:]
+    i = np.arange(settle * sps, len(v) - sps - 1)        # one crossing in a UI, not a dip
+    a, b = v[i + half], v[i + half + 1]
+    up = low[i] & high[i + sps] & (a < middle) & (b >= middle)
+    down = high[i] & low[i + sps] & (a > middle) & (b <= middle)
+    at = i[up | down] + half
+    if not len(at):
+        return late
+    when = (average - y[at]) / (y[at + 1] - y[at]) + at
+    turn = (when - late) * (2.0 * math.pi / sps) - math.pi
+    s, c = T.mean(T.sin(turn)), T.mean(T.cos(turn))          # their mean on a circle
+    s0, c0 = float(T.value(s)), float(T.value(c))
+    size = s0 * s0 + c0 * c0
+    if size < 1e-6:
+        return late
+    angle = math.atan2(s0, c0) + ((s - s0) * c0 - (c - c0) * s0) * (1.0 / size)
+    return angle * (sps / (2.0 * math.pi)) + late
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +289,7 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
             settle: int = 16) -> Eye:
     """Score the waveform ``p``, ``sps`` samples per symbol from the start of
     symbol 0, whose symbols (0 to levels - 1) are known. The first ``settle``
-    symbols are not scored. ``ref`` comes from :func:`reference`."""
+    UI of the record are not scored. ``ref`` comes from :func:`reference`."""
     raw = T.value(p)
     if not np.isfinite(raw).all():
         raise ValueError("the waveform is not finite")
@@ -281,7 +308,12 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
     end = min(len(v) // sps, len(data)) - after
     if end - settle < 8 * levels:
         raise ValueError(f"only {end - settle} symbols to score")
-    S = _pattern(data.tobytes(), levels, settle, end)
+    average = T.mean(y[int(settle * sps):])
+    clock = _clock(y, average, begin, sps, settle)
+    # the symbols whose middle the app sees: it cuts the start off the waveform
+    seen = float(T.value(clock)) / sps
+    S = _pattern(data.tobytes(), levels, max(math.ceil(settle - seen), 0), end,
+                 min(int(len(v) / sps - seen), len(data) - 1), ref["runs"], sps)
 
     far = WINDOW[levels]
     windows = np.array([-far - SPREAD, -far + SPREAD, far - SPREAD, far + SPREAD])
@@ -302,16 +334,13 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
             if ladder[0] is None or ladder[-1] is None:
                 raise ValueError("the pattern has no two equal outer symbols in a row")
             return ladder[0], ladder[-1], ladder
-        t = np.arange(-sps, sps) + 0.5         # the middle two UI of each long run
-        low, high = (T.mean(T.lerp(y, (r[:, None] - 0.5) * sps + t + phase)) for r in S.runs)
-        return low, high, ladder
+        return *(T.mean(T.lerp(y, r * sps + phase)) for r in S.runs), ladder
 
-    low, high, _ = settled(v, begin)
-    size = float(high - low)
+    low, high, ladder = settled(y, clock)
+    oma = high - low
+    size = float(T.value(oma))
     if not size > 1e-9 * max(np.abs(v).max(), 1e-300):
         raise ValueError("the signal does not follow its pattern")
-    scored = slice(int(settle * sps), int((end + 1) * sps))
-    average = T.mean(y[scored] if isinstance(y, T.Var) else v[scored])
 
     q = _inverse_tail(ref["target"] * (levels / (2.0 * (levels - 1))) if levels > 2
                       else ref["target"])
@@ -321,7 +350,7 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
     def equalized(k, y, e, phase, c):
         """The outer level k behind the equalizer, from pairs of equal symbols:
         between the two, or with a DFE, which switches there, in the second."""
-        r = S.pairs[k]
+        r = S.pairs[k][(S.pairs[k] >= rows[0]) & (S.pairs[k] <= rows[-1])]
         if not dfe:
             return T.mean(T.dot(T.lerp(y, (r[:, None] + 0.5 - np.arange(n) + pre) * sps
                                        + phase), c))
@@ -357,6 +386,11 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
     above = [np.flatnonzero(d == i) for i in range(levels - 1)]    # the symbols below threshold i
     below = [np.flatnonzero(d == i + 1) for i in range(levels - 1)]
 
+    # each sample's share of the error ratio: of all symbols, or half of its own kind (NRZ)
+    kinds = len(above[0]), len(below[0])
+    share = 0.5 / len(d) if levels > 2 else np.tile(
+        np.repeat(0.25 / np.maximum(kinds, 1), kinds), 2)
+
     def log_ratio(e, thresholds):
         """log of the error ratio, as a function of the noise at the slicer"""
         # how far each sample is on the right side, for the two windows
@@ -364,7 +398,7 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
                         for r in (t - x[a], x[b] - t)]) for pair in (e[:2], e[2:])]
 
         def f(s):
-            sides = [T.total(T.tail(r / s)) * (1.0 / (2 * len(d))) + 1e-300 for r in room]
+            sides = [T.total(T.tail(r / s) * share) + 1e-300 for r in room]
             top = max(float(T.value(x)) for x in sides)
             # their maximum, rounded off where they are close
             both = ((sides[0] / top) ** 4 + (sides[1] / top) ** 4) * 0.5
@@ -409,13 +443,9 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
         s, _, start = tolerated(e, base, step, ceq)
         return -10.0 * math.log10(s) + max(start, 0.0) * CLOSED_SLOPE / math.log(10.0)
 
-    phase = _best_phase(penalty, begin, sps)
-    moving = late + (phase - begin)
-    low, high, ladder = settled(y, moving)
-    oma = high - low
-    size = float(T.value(oma))
-    if not size > 0:
-        raise ValueError("the signal does not follow its pattern")
+    # TDECQ is that of the best phase, TDEC that of the signal's own clock
+    phase = _best_phase(penalty, begin, sps) if levels > 2 else float(T.value(clock))
+    moving = late + (phase - begin) if levels > 2 else clock
     spacings: tuple = ()
     if levels == 4 and all(x is not None for x in ladder):
         half = (ladder[0] + ladder[3]) * 0.5
@@ -423,7 +453,7 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
         spacings = 3.0 * e1, 3.0 * e2, 2.0 - 3.0 * e1, 2.0 - 3.0 * e2
     rlm = min(spacings, key=lambda x: float(T.value(x)), default=math.nan)
     # (the best phase needs no derivative, but one at the end of its range moves with that)
-    stuck = abs(phase - begin) > (REACH - 2e-3) * sps
+    stuck = levels == 2 or abs(phase - begin) > (REACH - 2e-3) * sps
     e, base, step, ceq, c, g = score(y, average, moving if stuck else phase, oma)
     plain = [T.value(x) for x in e]
     s, moved, start = tolerated(plain, [T.value(b) for b in base], T.value(step), T.value(ceq))
@@ -448,10 +478,12 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
                closed, inverted, family, ladder, spacings)
 
 
-def opening(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, settle: int = 16
-            ) -> Any:
-    """The smallest gap between the samples of neighbouring levels, at the phase
-    where that is largest (in the waveform's unit; negative for a closed eye)."""
+def openings(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, settle: int = 16
+             ) -> tuple[list, float]:
+    """The gaps between the samples of neighbouring levels, at the phase where the
+    smallest is largest (in the waveform's unit; negative for a closed eye), and
+    that smallest one. The gaps are rounded off: every sample near the edge of a
+    level has a say, which makes them a little smaller."""
     v, data = T.value(p), np.asarray(symbols, np.int8)
     late, inverted, _ = latency(v, data / (levels - 1.0), sps)
     if inverted:
@@ -475,7 +507,7 @@ def opening(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, settle: i
         near = np.flatnonzero(T.value(y) > most - 20 * width)
         return T.log(T.total(T.exp((y[near] - most) * (1 / width)))) * width + most
 
-    return -T.soft_most([top(a) + top(-b) for a, b in zip(x, x[1:])], width)
+    return [-(top(a) + top(-b)) for a, b in zip(x, x[1:])], float(gaps(phase))
 
 
 def _inverse_tail(p: float) -> float:

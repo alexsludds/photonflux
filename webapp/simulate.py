@@ -1206,12 +1206,8 @@ def _circulax_transient(circuit, solver, t_stop, dt, y0, ts, params, *, full, rt
                            port=lambda name: circuit.port(ys, name))
 
 
-def _run_transient(circuit, meta, analysis, log) -> dict:
-    import numpy as np
-
-    t_stop = float(analysis.get("t_stop", 4e-9))
-    if not (0 < t_stop <= 1.0):
-        raise NetlistError(f"t_stop out of range: {t_stop}")
+def saved_points(analysis: dict, meta: dict, log: list | None = None) -> int:
+    """How many points a transient of this analysis saves, evenly spaced."""
     # 20k saved points keeps a browser run's JSON small; a flow's evaluation
     # run (a full PRBS-13Q period at >= 16 samples/UI) raises the cap
     cap = min(int(analysis.get("max_points", 20000)), MAX_FLOW_POINTS)
@@ -1220,10 +1216,22 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
         # an IBIS-AMI Rx recovers its clock from the record: ~32 samples/UI
         ui_p = min(float(p.get("ui", 100e-12))
                    for p in meta["patterns"].values())
-        want = min(int(32 * t_stop / ui_p) + 1, MAX_FLOW_POINTS)
+        want = min(int(32 * float(analysis.get("t_stop", 4e-9)) / ui_p) + 1,
+                   MAX_FLOW_POINTS)
         if want > points:
-            log.append(f"IBIS-AMI Rx: saving {want} points (32 per UI)")
+            if log is not None:
+                log.append(f"IBIS-AMI Rx: saving {want} points (32 per UI)")
             points = want
+    return points
+
+
+def _run_transient(circuit, meta, analysis, log) -> dict:
+    import numpy as np
+
+    t_stop = float(analysis.get("t_stop", 4e-9))
+    if not (0 < t_stop <= 1.0):
+        raise NetlistError(f"t_stop out of range: {t_stop}")
+    points = saved_points(analysis, meta, log)
     # BDF2 by default for OSDI devices (required), stiff devices (lasers,
     # injection rings), and pattern-driven circuits (SERDES runs want
     # uniform steps; the PID controller reject-storms on some optical link

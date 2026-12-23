@@ -310,12 +310,13 @@ def run_optimize(payload: dict) -> dict:
     # sizing (W, L)" — P and N width and length — so a full transmitter
     # co-optimization (bus gap, lock point, W, L) needs six, not four.
     # Nelder-Mead cost grows with dimension: budget iters accordingly.
+    method = str(cfg.get("method") or "nelder-mead")
+    gradient = method == "gradient"
     try:
-        keys, lo, hi, start = flow._knobs(params, {}, sch)
+        keys, lo, hi, start = flow._knobs(params, {}, sch, method)
     except flow.FlowError as exc:
         return {"ok": False, "error": str(exc)}
     names = [name for _, name in keys]
-    gradient = str(cfg.get("method") or "nelder-mead") == "gradient"
     if len(names) > 8 and not gradient:
         return {"ok": False, "error": "optimize: at most 8 parameters (the gradient "
                 "method takes more)"}

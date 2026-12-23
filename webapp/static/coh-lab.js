@@ -1,4 +1,4 @@
-// "Two lasers and a thousand kilometers": a full-screen lab on carrier recovery and
+// "Coherent link laser impairments": a full-screen lab on carrier recovery and
 // equalization-enhanced phase noise (EEPN) in a coherent 16-QAM link.
 //
 // Every number comes from a link simulated here: root-raised-cosine symbols, a random
@@ -486,7 +486,7 @@ function initCohLab(openInEditor) {
   let stage = null;
   return async () => {
     stage ||= labBoard({
-      id: "coh-lab", title: "Two lasers and a thousand kilometers", chapters: CO_CHAPTERS, knobs: CO_KNOBS, stats: coStats, run: coPlay,
+      id: "coh-lab", title: "Coherent link laser impairments", chapters: CO_CHAPTERS, knobs: CO_KNOBS, stats: coStats, run: coPlay,
       about: `16-QAM in one polarization at ${CO_LAMBDA * 1e9} nm, with root-raised-cosine pulses (roll-off ${CO_ROLL}) and ${CO_D * 1e6} ps/nm/km of dispersion. Each setting simulates the same ${CO_N.toLocaleString("en-US")} symbols and the same luck, so error rates
         below about 10⁻⁴ are not measured. Symbols at the edges of the record, where the filter runs out of samples, are not counted. The fiber has no nonlinearity and no polarization effects, and its length does not change the noise of the link. The lasers
         have white frequency noise only. Real ones also drift slowly, which the search follows easily. The limit of 2×10⁻² is typical for soft-decision error correction.`,

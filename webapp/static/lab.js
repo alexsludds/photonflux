@@ -188,7 +188,7 @@ const labCases = {
     },
   },
   "61_coherent_two_lasers": {
-    title: "Two lasers and a thousand kilometers",
+    title: "Coherent link laser impairments",
     help: "Recover a 16-QAM carrier, undo 2,000 km of dispersion, and learn which laser must be the good one.",
     icon: "M11 12 h6 M14 9 v6 M35 12 h6 M38 9 v6 M59 12 h6 M62 9 v6 M11 32 h6 M14 29 v6 M35 32 h6 M38 29 v6 M59 32 h6 M62 29 v6 M11 52 h6 M14 49 v6 M35 52 h6 M38 49 v6 M59 52 h6 M62 49 v6 M76 14 A26 26 0 0 1 80 48 M90 44 L80 48 L78 37",
     init: open => initCohLab(open),

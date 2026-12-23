@@ -245,7 +245,7 @@ a baud-rate loop. `tests/test_cdr_lab.py` compares the rest points with the `pf_
 connectors. Error rates come from the exact distribution of the interference, not a Gaussian.
 `tests/mpi-lab.test.cjs` counts errors against it, and `tests/test_mpi_lab.py` compares the fringes with example 60.
 
-**Two lasers and a thousand kilometers** recovers a 16-QAM carrier with a blind phase search, undoes the
+**Coherent link laser impairments** recovers a 16-QAM carrier with a blind phase search, undoes the
 fiber's dispersion, and shows how that turns the local oscillator's phase into noise.
 `tests/test_coh_lab.py` sends independent light through the app's own coherent receiver. The editor's
 fiber model cannot fit this much dispersion, so example 61 shows the link without fiber.

@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const zlib = require("node:zlib");
 
 const webapp = path.resolve(__dirname, "../webapp");
 const katex = require(path.join(webapp, "static/vendor/katex/katex.min.js"));
@@ -25,18 +26,30 @@ function load(id) {
   const ctx = vm.createContext({ structuredClone });
   for (const f of ["lab-stage", "lab-kit", "eq-lab", "mrm-lab", ...needs.map(k => k + "-lab"), id + "-lab", "lab"])
     vm.runInContext(fs.readFileSync(path.join(webapp, `static/${f}.js`), "utf8"), ctx);
+  if (needs.includes("fet")) {           // the browser fetches these tables when the lab opens
+    ctx.saved = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(webapp, "static/fet-lab.gz"))));
+    vm.runInContext("FET = saved", ctx);
+  }
   const get = code => vm.runInContext(code, ctx), [chapters, run, knobs, stats] = get(`[${names}]`);
-  return { ctx, get, card, moves, chapters, run, knobs, stats };
+  return { ctx, get, card, moves, needs, chapters, run, knobs, stats };
 }
 
 // Loads the lab, tests its chapters, and returns its globals for further tests.
 module.exports = function boardLab(id) {
-  const { ctx, get, card, moves, chapters, run, knobs, stats } = load(id);
+  const { ctx, get, card, moves, needs, chapters, run, knobs, stats } = load(id);
   test(`${id}: every chapter starts open, can be finished, and reads well`, () => {
     assert.ok(get("Object.values(labCases)").some(c => c.title === card));
     assert.equal(moves.length, chapters.length);
     let values = {};                     // the stage carries settings from one chapter to the next
     chapters.forEach((c, i) => {
+      if (needs.includes("fet")) {
+        for (const group of [c.predict, c.hints]) {
+          assert.equal(group.length, 3, c.name);
+          assert.ok(group.every(t => typeof t === "string" && t.trim()), c.name);
+        }
+        assert.notEqual(c.predict[1], c.predict[2], c.name);
+        assert.ok(c.takeaway.trim(), c.name);
+      }
       const s = { values, chapter: i, last: i === chapters.length - 1, tried: new Set(), found: new Set(), answered: false, met: false, revealed: false };
       const go = v => { s.values = { ...s.values, ...v }; s.now = run(s.values); s.base ||= s.now; s.found.add(s.now); s.tried.add(s.now); };
       const read = () => {               // everything the chapter writes for these settings

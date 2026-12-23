@@ -281,6 +281,27 @@ test interleaving and precoding against DFE error bursts. A product code exercis
 of codes for four example links. `tests/fec-lab.test.cjs` checks the probability calculations.
 The editor opens the selected link before decoding.
 
+Five more labs are about transistors, all in SKY130. They read BSIM4 tables of the PDK's own model
+(`fet-lab.gz`, made by `python scripts/capture_fet_tables.py`) and solve small circuits in the browser with
+`fet-lab.js`. For each one a Python test solves the design that **Open this design in the editor** makes, and compares
+it with the lab. Flicker noise, mismatch and layout parasitics are not included.
+
+**One transistor, three amplifiers** puts the common source, gate and drain through the same jobs, then
+adds degeneration and the cascode.
+
+**Sizing by gm/ID** derives the equations of the transistor, from triode to weak inversion, and checks them
+against the device. It then sizes an amplifier from tables for speed, gain, noise and swing, and shows why bias is distributed as a current.
+
+**A quiet receiver front end** maps noise against bandwidth for a transimpedance amplifier at 25 Gb/s, judged by
+receiver sensitivity. It then designs the amplifier together with its
+equalizer, and shows on its own what group delay variation does and how the taps of an FFE undo it.
+
+**Twice the supply** stacks 1.8 V transistors to drive a ring modulator at 16 Gb/s. Every setting is a
+transient, because the stress that matters appears only while the output moves.
+
+**Transistors on a wave** builds a distributed amplifier: artificial lines, velocity match, the best number
+of cells, cascode cells and noise, against a single transistor of the same width and power.
+
 **Line codes and scrambling** starts from a user who sends nothing but zeros. It covers clock drift, baseline wander,
 Manchester, 8b/10b, 64b/66b, scramblers (error multiplication, killer packets), Gray coding and
 precoding, and ends with a link to specify. `lc-lab.js` codes every bit. `tests/lc-lab.test.cjs` decodes all 8b/10b words and

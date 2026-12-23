@@ -326,6 +326,50 @@ const labCases = {
   },
 };
 
+// The labs that size SKY130 transistors draw their own schematic, so any example will do to start from.
+const labFets = (build, name, tab = "plots") => ({
+  example: "22_common_source_amp", name,
+  apply: (sch, design, { analysis }) => build()(sch, design, analysis),
+  async show() { await runSim(); return [tab]; },
+});
+Object.assign(labCases, {
+  amp: {
+    ...labFets(() => amBuild, d => `${d.name}, ${amUnit(d.amps, "A")}`),
+    title: "One transistor, three amplifiers",
+    help: "Common source, gate and drain: what each one is for, what it costs, and why the cascode stacks two.",
+    icon: "M4 34 H12 M16 22 V46 M20 20 V48 M20 24 H28 V10 M20 44 H28 V56 M38 52 H46 M46 22 V46 M50 20 V48 M50 24 H58 V10 M50 44 H58 V56 M58 52 H38 M68 34 H76 M80 22 V46 M84 20 V48 M84 24 H92 V10 M84 44 H92 V56 M92 50 H98",
+    init: open => initAmpLab(open),
+  },
+  gm: {
+    ...labFets(() => gmBuild, d => `5 GHz amplifier, ${amUnit(d.amps, "A")}`),
+    title: "Sizing by gm/ID",
+    help: "Size an amplifier for speed, gain, noise and swing from device tables, and find where weak inversion stops paying.",
+    icon: "M6 56 H96 M6 56 V6 M8 14 C36 14 42 18 54 34 S78 52 94 53 M8 53 C30 53 40 50 52 34 S72 14 94 12 M53 28 V56",
+    init: open => initGmLab(open),
+  },
+  tia: {
+    ...labFets(() => tiBuild, d => `TIA, ${d.w} µm and ${amOhm(d.rf)}`),
+    title: "A quiet receiver front end",
+    help: "Trade noise, bandwidth and group delay in a transimpedance amplifier, then let an equalizer change the answer.",
+    icon: "M34 14 L70 32 L34 50 Z M6 32 H34 M70 32 H96 M22 32 V6 H82 V32 M44 6 l3 -4 l5 8 l5 -8 l5 8 l3 -4 M14 32 V44 M8 44 H20 M8 49 H20 M14 49 V58",
+    init: open => initTiaLab(open),
+  },
+  drv: {
+    ...labFets(() => drBuild, d => `Stacked driver, ${d.vh.toFixed(1)} V`),
+    title: "Twice the supply",
+    help: "Stack transistors to drive a ring modulator beyond the 1.8 V they can hold, and find the stress that a DC check misses.",
+    icon: "M50 2 V8 H40 V20 H50 V24 H40 V36 H50 V28 M34 8 V20 M34 24 V36 M50 32 H72 M50 36 V40 H40 V52 H50 V60 M34 40 V52 M44 60 H56 M10 14 H34 M10 46 H34 M84 32 m-12 0 a12 12 0 1 0 24 0 a12 12 0 1 0 -24 0",
+    init: open => initDrvLab(open),
+  },
+  da: {
+    ...labFets(() => daBuild, d => `Distributed amplifier, ${d.n} cells`),
+    title: "Transistors on a wave",
+    help: "Hide transistor capacitance in two transmission lines and triple the bandwidth of SKY130, then find what it costs.",
+    icon: "M4 12 H14 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H48 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H96 M4 54 H14 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H48 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H96 M42 12 V26 H34 M34 22 V38 M30 22 V38 M30 30 H26 V54 M34 34 H42 V42 M78 12 V26 H70 M70 22 V38 M66 22 V38 M66 30 H62 V54 M70 34 H78 V42",
+    init: open => initDaLab(open),
+  },
+});
+
 function labDocument(doc, spec, design) {
   const d = structuredClone(doc);
   spec.apply(d.schematic, design, d);

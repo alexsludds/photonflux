@@ -22,7 +22,7 @@ def test_gain_matches_the_circuit_solver(design):
     assert np.abs(off).max() < 0.4
 
 
-@pytest.mark.parametrize("cells", [0, 4], ids=["single", "lines"])
+@pytest.mark.parametrize("cells", [0, 1, 4], ids=["single", "peaked", "lines"])
 def test_ring_driver_matches_the_circuit_solver(cells):
     mine = js("da", """(() => { const r = dvRun({ cells, rd: 35, ring: 300 }), analysis = {}, sch = {};
         daBuild(sch, daDesign(r), analysis);

@@ -89,9 +89,11 @@ const daRun = labMemo(o => {
 // ---------------- driving a ring ----------------
 // The same NFETs as a driver, DC coupled: gates between .5 and 1 V from a 50 ohm source, a drain resistor
 // `rd` to the 1.8 V supply, and at the far end of the drain line only the ring, a lumped capacitor.
-//   cells   0 is one transistor without lines. The total width follows from `rd`, for a swing of 1 V
-//   ring    its capacitance with pads [fF]. Both drivers reach it through the same coil, R^2 C / 2
+//   cells   0 is one transistor. 1 adds the coils DV_PEAK to its gate and drain resistor, about the best for 300 fF.
+//           More are cells on two lines. The total width follows from `rd`, for a swing of 1 V
+//   ring    its capacitance with pads [fF]. Every driver reaches it through the same coil, R^2 C / 2
 const DV = { baud: 40e9, bits: 64, skip: 6, lo: .5, hi: 1, swing: 1, vdd: 1.8, rise: .3 };
+const DV_PEAK = { gate: .6, drain: .6 };  // coils against (25 ohm)^2 Cgate and R^2 Cring
 const DV_UI = 1 / DV.baud, DV_MID = (DV.lo + DV.hi) / 2, DV_BITS = (() => { const r = labRandom(5); return Array.from({ length: DV.bits }, () => r() < .5 ? 0 : 1); })();
 const dvSource = b => DV_MID + (DV.hi - DV.lo) * (2 * b - 1);     // before its 50 ohms, so twice the gates' swing
 const DV_WAVE = Float64Array.from({ length: DV.bits * LAB_OSR }, (_, i) => {
@@ -100,11 +102,11 @@ const DV_WAVE = Float64Array.from({ length: DV.bits * LAB_OSR }, (_, i) => {
 });
 const dvRest = (w, rd, vg) => { const o = new Float64Array(16); return labRoot(v => { fetLarge("n", vg, v, 0, o); return v + o[0] * w * rd - DV.vdd; }, 0, DV.vdd); };
 const dvWidth = labMemo(({ rd }) => labRoot(w => dvRest(w, rd, DV.lo) - dvRest(w, rd, DV.hi) - DV.swing, 10, 3000));
-function dvNet({ cells: n, rd, ring }) {
-  const z = DA.z, wide = dvWidth({ rd }), w = wide / Math.max(1, n), m = fetBody(DV_MID, DV.vdd - DV.swing / 2, 0), cg = m.cgg * w, cd = m.c[0][0] * w, rg = DA.finger / (w / 5);
+function dvNet({ cells, rd, ring }) {
+  const n = cells > 1 ? cells : 0, peak = cells === 1, z = DA.z, wide = dvWidth({ rd }), w = wide / Math.max(1, n), m = fetBody(DV_MID, DV.vdd - DV.swing / 2, 0), cg = m.cgg * w, cd = m.c[0][0] * w, rg = DA.finger / (w / 5);
   // Equal delays on lines of unequal impedance: L C is the same, L / C is not.
   const extra = n ? Math.max(0, cg * z / rd - cd) : 0, lg = n ? cg * z * z : 0, ld = n ? (cd + extra) * rd * rd : 0, last = rd * rd * ring * 1e-15 / 2;
-  const nodes = ["gi", "d0"], parts = [{ r: z, a: "in", b: "gi" }, { r: rd, a: "d0", b: "vdd" }], fets = [], coil = (l, a, b) => parts.push({ l, rs: l * DA.coil, a, b });
+  const nodes = ["gi", ...peak ? ["gc", "dc"] : [], "d0"], parts = [{ r: z, a: "in", b: "gi" }, { r: rd, a: peak ? "dc" : "d0", b: "vdd" }], fets = [], coil = (l, a, b) => parts.push({ l, rs: l * DA.coil, a, b });
   const fet = (k, d, g) => { parts.push({ r: rg, a: g, b: "q" + k }); fets.push({ kind: "n", w, d, g: "q" + k, s: "gnd", b: "gnd" }); };
   for (let k = 1; k <= n; k++) {
     nodes.push("g" + k, "q" + k, "d" + k);
@@ -113,12 +115,14 @@ function dvNet({ cells: n, rd, ring }) {
     fet(k, "d" + k, "g" + k);
     parts.push({ c: extra, a: "d" + k, b: "gnd" });
   }
-  if (n) { nodes.push("ge"); coil(lg / 2, "g" + n, "ge"); } else { nodes.push("q1"); fet(1, "d0", "gi"); }
+  if (n) { nodes.push("ge"); coil(lg / 2, "g" + n, "ge"); } else { nodes.push("q1"); fet(1, "d0", peak ? "gc" : "gi"); }
+  const gateCoil = DV_PEAK.gate * (z / 2) ** 2 * cg, drainCoil = DV_PEAK.drain * rd * rd * ring * 1e-15;
+  if (peak) { coil(gateCoil, "gi", "gc"); coil(drainCoil, "dc", "d0"); }
   nodes.push("do");
   parts.push({ r: z, a: n ? "ge" : "gi", b: "bias" }, { c: ring * 1e-15, a: "do", b: "gnd" });
   coil(last, "d" + n, "do");
   const all = parts.filter(p => p.l).map(p => p.l);
-  return { nodes, parts, fets, n, w, wide, m, cg, cd, extra, lg, ld, last, rg, coils: all.length, henry: all.reduce((a, b) => a + b) };
+  return { nodes, parts, fets, n, peak, gateCoil, drainCoil, w, wide, m, cg, cd, extra, lg, ld, last, rg, coils: all.length, henry: all.reduce((a, b) => a + b) };
 }
 const dvRun = labMemo(o => {
   const { nodes, parts, fets, ...c } = dvNet(o), h = DV_UI / LAB_OSR, start = Object.fromEntries(nodes.map(k => [k, /^[gq]/.test(k) ? DV_MID : DV.vdd - DV.swing / 2]));
@@ -144,7 +148,7 @@ const DA_KNOBS = {
   pad: { label: "Drain capacitance trim, L follows", values: labRange(0, 2, 9), show: v => `${v}×` },
   lift: { label: "Gate-line inductance", values: [.6, .8, 1, 1.2, 1.4, 1.6], show: v => `${v}×` },
   casc: { label: "Cascode cells", values: [false, true] },
-  cells: { label: "Driver", values: [0, 2, 4, 6, 8], show: v => v ? `${v} cells on lines` : "One transistor" },
+  cells: { label: "Driver", values: [0, 1, 2, 4, 6, 8], show: v => v > 1 ? `${v} cells on lines` : v ? "One, with peaking coils" : "One transistor" },
   rd: { label: "Drain resistor, width follows", values: [20, 25, 30, 35, 40, 50, 60, 75, 100], show: v => `${v} Ω` },
   ring: { label: "Ring and pads", values: [100, 200, 300, 400], show: v => `${v} fF` },
 };
@@ -242,33 +246,35 @@ const daFigOne = { name: "The circuit now: one transistor",
   } };
 
 // ---------------- figures of the driver ----------------
-const dvOne = r => dvRun({ ...r.o, cells: 0 }), dvBest = (cells, ring) => DA_KNOBS.rd.values.map(rd => dvRun({ cells, rd, ring })).reduce((a, b) => b.eye > a.eye ? b : a);
+const dvOne = r => dvRun({ ...r.o, cells: 0 }), dvBest = (cells, ring) => DA_KNOBS.rd.values.map(rd => dvRun({ cells, rd, ring })).filter(r => r.watts <= DV_LAST.watts).reduce((a, b) => b.eye > a.eye ? b : a);
 const dvV = x => `${labFloor(x, 2)} V`;
-const DV_LAST = { eye: .65, watts: 28e-3, coils: 10, ring: 300 };
+const DV_LAST = { eye: .62, watts: 28e-3, coils: 10, ring: 300 };
 const dvFigSheet = { name: "The driver and its ring", wide: true,
   draw(svg, { now: r }) {
     const d = [];
     if (r.n) { const box = daSheet(r, d); fetDraw(svg, d, box); return; }
-    const { line, fet, coil, res, cap, gnd, dot, wave, text } = fetArt, x = 280, low = 137, top = 70;
-    d.push('<g class="fa-big">', wave(20, low), gnd(20, low + 34), line([20, low], [36, low]), res(36, low, false), text(56, low - 14, "source, 50 Ω", "b", "middle"), line([76, low], [x - 34, low]), dot(150, low), res(150, low), gnd(150, low + 40), text(162, low + 26, "50 Ω", "ref"));
-    d.push(fet(x, low - 25, "a"), gnd(x, low + 25), text(x + 10, low + 4, `${Math.round(r.wide)} µm, gate ${amUnit(r.cg, "F")}`, "a"), line([x, low - 25], [x, top]), dot(x, top), res(x, top - 40), line([x - 8, top - 40], [x + 8, top - 40]), text(x + 14, top - 36, "1.8 V", "ref"), text(x + 14, top - 14, `${r.o.rd} Ω`, "a"));
+    const { line, fet, coil, res, cap, gnd, dot, wave, text } = fetArt, x = 280, up = r.peak ? 50 : 0, low = 137 + up, top = 70 + up;
+    d.push('<g class="fa-big">', wave(20, low), gnd(20, low + 34), line([20, low], [36, low]), res(36, low, false), text(56, low - 14, "source, 50 Ω", "b", "middle"), line([76, low], [172, low]), r.peak ? coil(172, low) : line([172, low], [222, low]), line([222, low], [x - 34, low]), dot(150, low), res(150, low), gnd(150, low + 40), text(162, low + 26, "50 Ω", "ref"));
+    d.push(fet(x, low - 25, "a"), gnd(x, low + 25), text(x + 10, low + 4, `${Math.round(r.wide)} µm, gate ${amUnit(r.cg, "F")}`, "a"), line([x, low - 25], [x, top]), dot(x, top), res(x, top - up - 40), line([x - 8, top - up - 40], [x + 8, top - up - 40]), text(x + 14, top - up - 36, "1.8 V", "ref"), text(x + 14, top - up - 14, `${r.o.rd} Ω`, "a"));
+    if (r.peak) d.push(`<g transform="rotate(90 ${x} ${top - 50})">${coil(x, top - 50)}</g>`);
     d.push(line([x, top], [x + 50, top]), coil(x + 50, top), line([x + 100, top], [x + 150, top]), dot(x + 150, top), cap(x + 150, top), gnd(x + 150, top + 34), text(x + 164, top + 22, `ring, ${r.o.ring} fF`, "ok"), "</g>");
-    fetDraw(svg, d, "0 0 560 192");
+    fetDraw(svg, d, `0 0 560 ${192 + up}`);
   } };
 const dvEye = (canvas, r, rgb) => labDrawEye(canvas, r.v.subarray(DV.skip * LAB_OSR), r.phase % LAB_OSR, [.55, 2], rgb, [{ top: r.low + r.eye, bottom: r.low, open: r.eye, cut: DV.vdd - DV.swing / 2, label: dvV(r.eye) }], .2);
 const dvFigOne = { name: "One transistor, same resistor and power", canvas: true, draw(canvas, { now: r }) { dvEye(canvas, dvOne(r), LAB_INKS.d); } };
 const dvFigNow = { name: "Your driver", canvas: true, draw(canvas, { now: r }) { dvEye(canvas, r, LAB_INKS.a); } };
-const dvFigDrain = { name: "Eye against the drain resistor", legend: [["d", "one transistor"], ["a", "on lines"], ["ink", "now"]],
+const dvInk = r => r.n ? "a" : r.peak ? "c" : "d", DV_KEYS = [["d", "one transistor"], ["c", "with peaking"]];
+const dvFigDrain = { name: "Eye by drain resistor", legend: [...DV_KEYS, ["a", "on lines"]],
   draw(svg, s) {
     const r = s.now, { ring } = r.o, line = cells => DA_KNOBS.rd.values.map(rd => [rd, dvRun({ cells, rd, ring }).eye]), tried = [...s.tried].filter(q => q.o.ring === ring);
     labPlot(svg, { x: { from: 18, to: 110, log: true, ticks: [20, 30, 40, 60, 100], name: "Drain resistor (Ω), more power to the left" }, y: { from: 0, to: 1, name: "Eye at 40 Gb/s (V)" }, marks: [{ y: DV_LAST.eye, k: "ok", text: `${DV_LAST.eye} V` }],
-      lines: [{ at: s.solved || tried.filter(q => !q.n).length > 2 ? line(0) : [], k: "d", wide: true }, { at: s.solved && r.n ? line(r.n) : [], k: "a", wide: true }],
-      dots: [...tried.map(q => ({ x: q.o.rd, y: q.eye, k: q.n ? "a" : "d", r: 4 })), { x: r.o.rd, y: r.eye, k: "ink", r: 6 }] });
+      lines: [{ at: s.solved || tried.filter(q => !q.o.cells).length > 2 ? line(0) : [], k: "d", wide: true }, { at: s.solved ? line(1) : [], k: "c", wide: true }, { at: s.solved && r.n ? line(r.n) : [], k: "a", wide: true }],
+      dots: [...tried.map(q => ({ x: q.o.rd, y: q.eye, k: dvInk(q), r: 4 })), { x: r.o.rd, y: r.eye, k: "ink", r: 6 }] });
   } };
-const dvFigRing = { name: "Best eye for each ring", legend: [["d", "one transistor"], ["a", "4 cells"], ["ink", "now"]],
+const dvFigRing = { name: `Best eye within ${DV_LAST.watts * 1e3} mW`, legend: [...DV_KEYS, ["a", "4 cells"]],
   draw(svg, s) {
     const r = s.now, line = cells => DA_KNOBS.ring.values.map(ring => [ring, dvBest(cells, ring).eye]);
-    labPlot(svg, { x: { from: 60, to: 440, ticks: DA_KNOBS.ring.values, name: "Ring and pads (fF), each with its best resistor" }, y: { from: 0, to: 1, name: "Eye at 40 Gb/s (V)" }, lines: s.solved ? [{ at: line(0), k: "d", wide: true }, { at: line(4), k: "a", wide: true }] : [], dots: [{ x: r.o.ring, y: r.eye, k: "ink", r: 6 }],
+    labPlot(svg, { x: { from: 60, to: 440, ticks: DA_KNOBS.ring.values, name: "Ring and pads (fF), each with its best resistor" }, y: { from: 0, to: 1, name: "Eye at 40 Gb/s (V)" }, lines: s.solved ? [{ at: line(0), k: "d", wide: true }, { at: line(1), k: "c", wide: true }, { at: line(4), k: "a", wide: true }] : [], dots: [{ x: r.o.ring, y: r.eye, k: "ink", r: 6 }],
       notes: s.solved ? [] : [{ x: 250, y: .9, text: "The curves appear when you meet the targets", k: "ref" }] });
   } };
 
@@ -420,18 +426,18 @@ const DA_CHAPTERS = [
   {
     name: "A ring at the end", start: { ...DA_START, view: "drive", cells: 0, rd: 50, ring: 300 }, knobs: ["cells", "rd", "ring"],
     predict: ["One transistor must keep a swing of 1 V. You halve its drain resistor. What happens to its gate capacitance?", "It doubles", "It halves"],
-    hints: ["Half the resistance needs twice the current for the same swing, and so twice the width. Lines can hide that gate. They cannot hide the ring.", "One transistor has two time constants, 25 Ω · Cgate and R · Cring. The lines remove the first.", "Start with 4 cells and 35 Ω."],
-    takeaway: "Lines hide the transistors, not the load. A distributed driver wins when a large load asks for a small resistor, and so for a wide gate. It pays in coils, area and delay.",
+    hints: ["Half the resistance needs twice the current for the same swing, and so twice the width. Lines can hide that gate. They cannot hide the ring.", "One transistor has two time constants, 25 Ω · Cgate and R · Cring. Peaking coils sharpen both a little. The lines remove the first.", "Start with 4 cells and 35 Ω."],
+    takeaway: "Lines hide the transistors, not the load. They win when a large load needs a wide gate, driven from 50 Ω. For a small ring, a few peaking coils do as well. A strong pre-driver right beside one transistor also removes the gate delay, for power of its own.",
     text: `To its driver a ring modulator is a capacitor: 300 fF here, with its pads. It sits in one place, so no line can hide it as it hid the gates. Give it 1 V at 40 Gb/s. The transistor width follows the resistor to keep that swing.`,
     math: ({ now: r }) => String.raw`<p>The swing needs a current, and the current needs a width:</p>
       $$I=\frac{1\ \text{V}}{R}=${amTexU(DV.swing / r.o.rd, "A")}\ \Rightarrow\ W=${r.wide.toFixed(0)}\ \mu\text{m}$$
       <p>One transistor of that width has two capacitors to charge, and a bit lasts 25 ps:</p>
       $$\begin{aligned}\tau_{gate}&\approx\tfrac{Z_0}{2}\,C_{gate}=${(r.tauGate * 1e12).toFixed(1)}\ \text{ps}\\\tau_{ring}&\approx R\,C_{ring}=${(r.tauRing * 1e12).toFixed(1)}\ \text{ps}\end{aligned}$$
       <p>$W\propto1/R$, so a smaller $R$ helps one and hurts the other. Their product stays the same.</p>
-      <p>${r.n ? `On the lines the gate time constant has become a delay of ${(r.delay * 1e12).toFixed(0)} ps. The ring's is still there.` : "Only a different circuit gets around that."}</p>
+      <p>${r.n ? `On the lines the gate time constant has become a delay of ${(r.delay * 1e12).toFixed(0)} ps. The ring's is still there.` : r.peak ? "Peaking coils hold the current back from each capacitor's resistor for a moment, so the edges get steeper. Both time constants are still there." : "Coils can soften that. Lines remove one of the two."}</p>
       <p>The power follows from the resistor, not from the circuit:</p>
       $$P\approx V_{DD}\,\frac{1\ \text{V}}{2R}=${(r.watts * 1e3).toFixed(1)}\ \text{mW}$$`,
-    ask: "Try several resistors with one transistor. Then add cells and meet all four targets.",
+    ask: "Try several resistors with one transistor. Then try peaking coils, then lines, and meet all four targets.",
     spec: ({ now: r }) => [
       [r.eye >= DV_LAST.eye, `Eye of ${DV_LAST.eye} V at 40 Gb/s`, dvV(r.eye)],
       [r.o.ring >= DV_LAST.ring, `Ring of ${DV_LAST.ring} fF or more`, `${r.o.ring} fF`],
@@ -441,13 +447,16 @@ const DA_CHAPTERS = [
     goal(s) {
       const r = s.now, { ring } = r.o, ok = r.eye >= DV_LAST.eye && ring >= DV_LAST.ring && r.watts <= DV_LAST.watts && r.coils <= DV_LAST.coils, one = dvBest(0, ring);
       if (ok) {
-        const small = dvBest(0, 100);
-        return [ok, `${dvV(r.eye)} into ${ring} fF. One transistor reaches ${dvV(dvOne(r).eye)} for the same power, and ${dvV(one.eye)} with its best resistor. The lines cost ${r.coils} coils, ${amUnit(r.henry, "H")} in all, and ${(r.delay * 1e12).toFixed(0)} ps of delay.
-          A small ring changes the answer: into 100 fF, one transistor with ${small.o.rd} Ω opens ${dvV(small.eye)} for ${daMw(small.watts)}.`];
+        const small = dvBest(1, 100), peak = dvBest(1, ring);
+        return [ok, `${dvV(r.eye)} into ${ring} fF. One transistor reaches ${dvV(one.eye)} within this power, and ${dvV(peak.eye)} with peaking coils. This driver has ${r.coils} coils against their 1 and 3, and ${(r.delay * 1e12).toFixed(0)} ps of delay.
+          A smaller ring changes the answer: at 200 fF the peaked transistor draws level, and at 100 fF it wins, with ${dvV(small.eye)} for ${daMw(small.watts)}.`];
       }
-      if (ring < DV_LAST.ring) return [ok, `${dvV(r.eye)}, into only ${ring} fF. The best one transistor does here is ${dvV(one.eye)}. The target needs ${DV_LAST.ring} fF.`];
-      if (!r.n) return [ok, [...s.tried].filter(q => !q.n && q.o.ring === ring).length < 3 ? `${dvV(r.eye)}. Try smaller and larger resistors.`
-        : `The best one transistor does is ${dvV(one.eye)}, at ${one.o.rd} Ω. With less resistance its gate is too slow, with more the ring is. Now put it on lines.`];
+      if (ring < DV_LAST.ring) return [ok, `${dvV(r.eye)}, into only ${ring} fF. One transistor with peaking coils can reach ${dvV(dvBest(1, ring).eye)} here. The target needs ${DV_LAST.ring} fF.`];
+      if (r.peak) return [ok, `${dvV(r.eye)}. Peaking coils take one transistor to ${dvV(dvBest(1, ring).eye)} at best within ${DV_LAST.watts * 1e3} mW. Now hide its gate in a line.`];
+      if (!r.n) return [ok, [...s.tried].filter(q => !q.o.cells && q.o.ring === ring).length < 3 ? `${dvV(r.eye)}. Try smaller and larger resistors.`
+        : `The best one transistor does is ${dvV(one.eye)}, at ${one.o.rd} Ω. With less resistance its gate is too slow, with more the ring is. Now add peaking coils.`];
+      const cutoff = 1 / (Math.PI * Math.sqrt(r.lg * r.cg));
+      if (r.eye < DV_LAST.eye && cutoff < .6 * DV.baud) return [ok, `${dvV(r.eye)}. ${r.n} cells this wide are too coarse to act as a line: it cuts off at ${daGhz(cutoff)}. Use more cells, or a larger resistor for less width.`];
       if (r.watts > DV_LAST.watts) return [ok, `${dvV(r.eye)} for ${daMw(r.watts)}. A larger resistor needs less current.`];
       if (r.eye >= DV_LAST.eye) return [ok, `${dvV(r.eye)}, but ${r.coils} coils. Fewer cells will do.`];
       return [ok, ring > DV_LAST.ring ? `${dvV(r.eye)}. This ring is too large for the power target. Try ${DV_LAST.ring} fF.` : `${dvV(r.eye)}. The gates are hidden, but the ring still takes ${(r.tauRing * 1e12).toFixed(0)} ps to charge. Which resistor makes that shorter?`];
@@ -508,7 +517,12 @@ function dvBuild(sch, o, analysis) {
       t.wire(gate, `LG${k},p1`).wire(drain, `LD${k},p1`);
       gate = `LG${k}R,p2`; drain = `LD${k}R,p2`;
     }
-    t.add(g, "resistor", x - 50, 400, { R: +c.rg.toPrecision(5) }, { rot: 270 }).add(m, "sky130_nfet", x, 330, fetNfet(c.w)).wire(gate, g + ",p1").wire(g + ",p2", m + ",g").wire(drain, m + ",d").gnd(m + ",s", x + 20, 420).wire(m + ",b", m + ",s");
+    if (c.peak) {
+      coil("LGP", c.gateCoil, x - 140, low - 90); coil("LDP", c.drainCoil, x - 140, top);
+      t.wire(gate, "LGP,p1").wire(drain, "LDP,p1");
+      drain = "LDPR,p2";
+    }
+    t.add(g, "resistor", x - 50, 400, { R: +c.rg.toPrecision(5) }, { rot: 270 }).add(m, "sky130_nfet", x, 330, fetNfet(c.w)).wire(c.peak ? "LGPR,p2" : gate, g + ",p1").wire(g + ",p2", m + ",g").wire(drain, m + ",d").gnd(m + ",s", x + 20, 420).wire(m + ",b", m + ",s");
     if (c.extra) t.add("CP" + k, "capacitor", x + 60, top + 60, { C: +c.extra.toPrecision(5) }, { rot: 90 }).wire(drain, `CP${k},p1`).gnd(`CP${k},p2`, x + 70, top + 140);
   }
   if (n) { coil("LGE", c.lg / 2, e - 140, low); t.wire(gate, "LGE,p1"); gate = "LGER,p2"; }
@@ -524,12 +538,13 @@ function initDaLab(openInEditor) {
     await fetLoad();
     stage ||= labBoard({
       id: "da-lab", title: "Transistors on a wave", chapters: DA_CHAPTERS, knobs: DA_KNOBS, stats: daStats, run: daGo,
-      assumptions: ({ now: r }) => r.drive ? `SKY130 TT, 27 °C · 0.5 to 1.0 V at the gates, from 50 Ω · 1.8 V supply through ${r.o.rd} Ω · ${Math.round(r.wide)} µm in all · ${r.n ? "8 Ω/nH coils, no coupling or parasitic C" : "Lumped stage, one coil to the ring"} · Large signal, 40 Gb/s` : `SKY130 TT, 27 °C · 50 Ω ports · ${r.o.vgs.toFixed(2)} V gate bias · ${r.o.casc ? "1.8 V cascode" : "1.2 V common source"} · ${r.wide} µm input width · ${r.o.n ? "8 Ω/nH coils, no coupling or parasitic C" : "Lumped stage"} · Small signal, 0.5–60 GHz`,
+      assumptions: ({ now: r }) => r.drive ? `SKY130 TT, 27 °C · 0.5 to 1.0 V at the gates, from 50 Ω · 1.8 V supply through ${r.o.rd} Ω · ${Math.round(r.wide)} µm in all · ${r.n ? "8 Ω/nH coils, no coupling or parasitic C" : `Lumped stage, ${r.coils === 1 ? "one coil" : r.coils + " coils"}`} · Large signal, 40 Gb/s` : `SKY130 TT, 27 °C · 50 Ω ports · ${r.o.vgs.toFixed(2)} V gate bias · ${r.o.casc ? "1.8 V cascode" : "1.2 V common source"} · ${r.wide} µm input width · ${r.o.n ? "8 Ω/nH coils, no coupling or parasitic C" : "Lumped stage"} · Small signal, 0.5–60 GHz`,
       about: `SKY130 nfet_01v8 at 0.15 µm, typical corner at 27 °C, at 1.2 V drain-source (cascodes: 0.45 V and 1 V, from 1.8 V), from tables of the PDK's BSIM4 model with all nine capacitances between gate, drain and source. Gates are 5 µm fingers contacted at both ends, 134 Ω each
         from 48.2 Ω per square of polysilicon. Coils lose 8 Ω per nanohenry, a Q of about 16 at 20 GHz. Series resistance is constant, so Q scales with frequency. Each line has half a coil at both ends. Bias enters through ideal chokes and blocking capacitors. Reflections are the
         worst up to 90% of the bandwidth. Not included: coil and pad capacitance, coupling between coils, wiring, large-signal compression, and the drop in the bias chokes. Real layouts lose a part of the bandwidth to these. The editor shows the
         voltage at the load for 1 V from the source, which reads 6 dB below S21. The last chapter is a transient of ${DV.bits} random bits with the same transistors, large signals included. The supply feeds the drains through the drain resistor. The ring is a fixed capacitor, without
-        photon lifetime or series resistance, and both drivers reach it through the same coil. Power counts the drain current only. A chain of CMOS inverters, as in "Twice the supply", is another way to drive a ring and is not compared here.`,
+        photon lifetime or series resistance, and every driver reaches it through the same coil. The peaked transistor adds one coil at its gate and one at its drain resistor, sized for the largest eye into 300 fF. Power counts the drain current only.
+        The ranking depends on the 50 Ω source: from about 15 Ω, one plain transistor beats these lines, at the cost of a strong pre-driver. A chain of CMOS inverters, as in "Twice the supply", is such a pre-driver and is not simulated here.`,
       edit: ({ now }) => openInEditor(daDesign(now)),
     });
     stage.open();

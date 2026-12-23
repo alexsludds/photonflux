@@ -199,17 +199,20 @@ class Circuit:
             raise EngineError("no DC operating point found")
         return y[:self.n]
 
-    def start(self, y0: np.ndarray, h: float, feed: np.ndarray | None = None) -> None:
+    def start(self, y0: np.ndarray, h: float, feed: np.ndarray | None = None,
+              t0: float = 0.0) -> None:
         self.lib.call("pf_feed", self._handle, feed)
         if not self.lib.call("pf_start", self._handle,
-                             np.ascontiguousarray(y0, dtype=float), h):
+                             np.ascontiguousarray(y0, dtype=float), t0, h):
             raise EngineError("the circuit's matrix is singular")
 
     def steps(self, count: int, save: np.ndarray | None = None,
-              feed: np.ndarray | None = None) -> np.ndarray:
-        """Take steps; the unknowns ``save`` (None: all) after each one taken."""
+              feed: np.ndarray | None = None, out: np.ndarray | None = None) -> np.ndarray:
+        """Take steps; the unknowns ``save`` (None: all) after each one taken,
+        in ``out`` if given."""
         width = self.n if save is None else len(save)
-        out = np.empty((count, width))
+        if out is None:
+            out = np.empty((count, width))
         self.lib.call("pf_feed", self._handle, feed)
         taken = self.lib.call("pf_run", self._handle, count, save, width, out)
         return out[:taken]
@@ -264,26 +267,25 @@ class Circuit:
         ok = ok and bool(np.isfinite(last).all())
         return Run(ts, values, columns, ok, {**self.stats(), "dt": h})
 
-    def backward(self, h: float, ys: np.ndarray, save: np.ndarray, g: np.ndarray
-                 ) -> tuple[np.ndarray, list[np.ndarray]]:
+    def backward(self, h: float, ys: np.ndarray, save: np.ndarray, g: np.ndarray,
+                 t0: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
         """Gradient of a function L of a transient's unknowns, by the adjoint.
 
-        ``ys`` holds every unknown at the start (which must be the operating
-        point) and after each step of length ``h``; ``g`` is dL/dy of the
-        unknowns ``save`` at the same times. Returns dL/d(:attr:`params`), and
-        for each source dL/d(its k0, k1, values...).
+        ``ys`` holds every unknown at the start ``t0`` (which must be the
+        operating point) and after each step of length ``h``; ``g`` is dL/dy of
+        the unknowns ``save`` at the same times. Returns dL/d(:attr:`params`),
+        and dL/d(each source's value) at each of those times: of what it drives
+        its equation with, k0 + k1 w(t).
         """
-        gp, sizes = np.zeros(len(self.params) + 1), [
-            2 + (0 if s.t is None else len(s.t)) for s in self.sources]
-        gt = np.zeros(sum(sizes) + 1)
+        gp, gw = np.zeros(len(self.params) + 1), np.zeros((len(ys), len(self.sources)))
         self.lib.call("pf_feed", self._handle, None)
-        self.lib.call("pf_back", self._handle, h)
+        self.lib.call("pf_back", self._handle, t0, h)
         if not self.lib.call("pf_backward", self._handle, len(ys) - 1, len(ys),
                              np.ascontiguousarray(ys, dtype=float),
                              np.asarray(save, np.int32), len(save),
-                             np.ascontiguousarray(g, dtype=float), gp, gt):
+                             np.ascontiguousarray(g, dtype=float), gp, gw):
             raise EngineError("the circuit's matrix is singular")
-        return gp[:-1], np.split(gt[:-1], np.cumsum(sizes)[:-1])
+        return gp[:-1], gw
 
     def linearized(self, y: np.ndarray) -> tuple[np.ndarray, ...]:
         """(Ap, Ai, G, C): the small-signal matrices at y, by columns."""

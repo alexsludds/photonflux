@@ -106,7 +106,7 @@ def test_gradients_match_finite_differences(prefix):
         engine.start(y0, h)
         return np.vstack([y0, engine.steps(n)])
 
-    grad, by_table = engine.backward(h, run(), save, weight)
+    grad, by_source = engine.backward(h, run(), save, weight)
     sized = np.abs(grad * np.where(engine.params == 0.0, 1.0, engine.params))
     for i in np.argsort(-sized)[:6]:
         value, off = engine.params[i], []
@@ -120,13 +120,17 @@ def test_gradients_match_finite_differences(prefix):
         engine.params[i] = value
         engine.refresh()
         assert min(off) < 1e-3, engine.params[i]
-    # a waveform's own values: all of them moved together are its offset
+    # a waveform's values at the steps: all of them moved together are its offset
     k = next((k for k, s in enumerate(engine.sources) if s.row >= 0), None)
     if k is not None:
-        g = by_table[k]
-        np.testing.assert_allclose(g[2:].sum(), engine.sources[k].k1 * g[0], rtol=1e-9)
-        np.testing.assert_allclose(g[2:] @ engine.sources[k].v, engine.sources[k].k1 * g[1],
-                                   rtol=1e-9)
+        source, sides = engine.sources[k], []
+        level = source.k0
+        for sign in (1.0, -1.0):
+            source.k0 = level + sign * 1e-5
+            engine.refresh()
+            sides.append((weight * run()[:, save]).sum())
+        np.testing.assert_allclose(by_source[:, k].sum(), (sides[0] - sides[1]) / 2e-5,
+                                   rtol=1e-4)
 
 
 def test_parameters_update_in_place():

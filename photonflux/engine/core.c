@@ -577,7 +577,8 @@ int pf_dc(pf_circuit *c, double *y, double t, int most, double tol) {
 /* ------------------------------------------------------------------------
    transient */
 
-int pf_start(pf_circuit *c, const double *y0, double h) {
+/* Start at time t0 from the unknowns y0, with steps of h. */
+int pf_start(pf_circuit *c, const double *y0, double t0, double h) {
   const int n = c->n;
   memcpy(c->y, y0, n * sizeof(double));
   c->y[n] = 0.0;
@@ -585,11 +586,11 @@ int pf_start(pf_circuit *c, const double *y0, double h) {
   charges(c, c->y, c->qc);
   memcpy(c->qc1, c->qc, (n + 1) * sizeof(double));
   for (int e = 0; e < c->ntab; e++) c->tab[e].at = 0;
-  at_time(c, 0.0, 0);
+  at_time(c, t0, 0);
   devices(c, c->y, 1);
   memcpy(c->qd, c->q, c->nn * sizeof(double));
   memcpy(c->qd1, c->q, c->nn * sizeof(double));
-  c->t0 = 0.0;
+  c->t0 = t0;
   c->h = h;
   c->step = 0;
   c->rate = 0.1;
@@ -745,9 +746,7 @@ int pf_rescue(pf_circuit *c, const double *before) {
       double *from = NEW(n, double);
       memcpy(from, c->y, n * sizeof(double));
       for (int e = 0; now && e < fed; e++) w[e] = before[e] + (now[e] - before[e]) * i / parts;
-      const double at = t0 + i * h / parts;
-      ok = pf_start(c, from, h / parts);
-      c->t0 = at;
+      ok = pf_start(c, from, t0 + i * h / parts, h / parts);
       for (int e = 0; now && e < fed; e++) w[e] = before[e] + (now[e] - before[e]) * (i + 1) / parts;
       ok = ok && advance(c, 0);
       free(from);
@@ -756,8 +755,7 @@ int pf_rescue(pf_circuit *c, const double *before) {
   if (ok) {
     memcpy(start, c->y, n * sizeof(double));
     c->feed = now;
-    ok = pf_start(c, start, h);
-    c->t0 = t0 + h;
+    ok = pf_start(c, start, t0 + h, h);
   }
   c->feed = now;
   free(start);
@@ -788,48 +786,33 @@ void pf_state(const pf_circuit *c, double *y, int64_t *counts) {
 
    backwards in time, and m_n = a0 l_n + a1 l_n+1 + a2 l_n+2. */
 
-void pf_back(pf_circuit *c, double h) {
+void pf_back(pf_circuit *c, double t0, double h) {
+  c->t0 = t0;
   c->h = h;
   memset(c->l1, 0, (c->n + 1) * sizeof(double));
   memset(c->l2, 0, (c->n + 1) * sizeof(double));
 }
 
-static void spread_table(const table *a, double t, double by, double *gt) {
-  /* gt: the gradient by k0, k1, then by each value */
-  gt[0] -= by;
-  gt[1] -= by * a->now;
-  if (a->n == 0) return;
-  by *= -a->k1;
-  if (a->n == 1 || t <= a->t[0]) gt[2] += by;
-  else if (t >= a->t[a->n - 1]) gt[1 + a->n] += by;
-  else {
-    const double x = (t - a->t[a->at]) / (a->t[a->at + 1] - a->t[a->at]);
-    gt[2 + a->at] += by * (1.0 - x);
-    gt[3 + a->at] += by * x;
-  }
-}
-
 /* Take the adjoint back over the ``count`` steps ending at step ``last``.
    y: the unknowns after each of them; g: dL/dy of the unknowns ``save`` at
-   each. Adds to gp (each device's parameters, as in pf_new) and gt (each
-   table's k0, k1 and values). Step 0 is the operating point: its y is the DC
-   solution. Returns 0 if a matrix is singular. */
+   each. Adds to gp (each device's parameters, as in pf_new); gw is dL/d(what
+   each table drives its equation with, k0 + k1 w) at each step. Step 0 is the
+   operating point: its y is the DC solution. Returns 0 if a matrix is singular. */
 int pf_backward(pf_circuit *c, int64_t last, int count, const double *y,
                 const int32_t *save, int nsave, const double *g, double *gp,
-                double *gt) {
+                double *gw) {
   const int n = c->n;
   double *l = c->v, *m = c->m, *r = c->r;
   double *at = NEW(n, double);
   int ok = 1;
   for (int i = count - 1; i >= 0 && ok; i--) {
     const int64_t step = last - (count - 1 - i);
-    const double t = step * c->h;
     /* the coefficients this step's charge has in its own and later steps */
     const double a0 = step == 0 ? 0.0 : (step == 1 ? 1.0 : 1.5) / c->h;
     const double a1 = (step == 0 ? -1.0 : -2.0) / c->h, a2 = 0.5 / c->h;
     memcpy(at, y + (size_t)i * n, n * sizeof(double));
     at[n] = 0.0;
-    at_time(c, t, 0);
+    at_time(c, c->t0 + step * c->h, 0);
     devices(c, at, 1);
     if (!(ok = factor(c, step ? &c->tr : &c->dc, a0, step ? 0.0 : 1e-12, 0))) break;
     for (int j = 0; j <= n; j++) m[j] = a1 * c->l1[j] + a2 * c->l2[j];
@@ -870,11 +853,8 @@ int pf_backward(pf_circuit *c, int64_t last, int count, const double *y,
         K->grad(v, kept, now, lf, lq, out);
       }
     }
-    for (int k = 0; k < c->ntab; k++) {
-      if (c->tab[k].row >= 0) spread_table(&c->tab[k], t, l[c->tab[k].row], gt);
-      gt += 2 + c->tab[k].n;
-    }
-    for (int k = 0; k < c->ntab; k++) gt -= 2 + c->tab[k].n;
+    for (int k = 0; k < c->ntab; k++)
+      gw[(size_t)i * c->ntab + k] = c->tab[k].row >= 0 ? -l[c->tab[k].row] : 0.0;
     double *swap = c->l2; c->l2 = c->l1; c->l1 = l; l = swap;
     c->v = l;
   }

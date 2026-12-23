@@ -129,9 +129,9 @@ class Library:
     signatures = {
         "pf_new": (_P, [_P, _P]), "pf_free": (None, [_P]),
         "pf_params": (None, [_P, _P]), "pf_dc": (_I, [_P, _P, _D, _I, _D]),
-        "pf_start": (_I, [_P, _P, _D]), "pf_feed": (None, [_P, _P]),
+        "pf_start": (_I, [_P, _P, _D, _D]), "pf_feed": (None, [_P, _P]),
         "pf_run": (_I, [_P, _I, _P, _I, _P]), "pf_state": (None, [_P, _P, _P]),
-        "pf_back": (None, [_P, _D]),
+        "pf_back": (None, [_P, _D, _D]),
         "pf_backward": (_I, [_P, ctypes.c_int64, _I, _P, _P, _I, _P, _P, _P]),
         "pf_linear": (_I, [_P] * 6),
         "pf_ac": (_I, [_I, _P, _P, _P, _P, _I, _P, _I, _P, _I, _P]),

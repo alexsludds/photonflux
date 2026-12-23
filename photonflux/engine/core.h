@@ -48,16 +48,16 @@ pf_circuit *pf_new(const int32_t *ints, const double *reals);
 void pf_free(pf_circuit *c);
 void pf_params(pf_circuit *c, const double *reals);
 int pf_dc(pf_circuit *c, double *y, double t, int most, double tol);
-int pf_start(pf_circuit *c, const double *y0, double h);
+int pf_start(pf_circuit *c, const double *y0, double t0, double h);
 void pf_feed(pf_circuit *c, const double *w);
 int pf_rescue(pf_circuit *c, const double *before);
 int pf_run(pf_circuit *c, int count, const int32_t *save, int nsave, double *out);
 void pf_last(const pf_circuit *c, const int32_t *save, int nsave, double *out);
 void pf_state(const pf_circuit *c, double *y, int64_t *counts);
-void pf_back(pf_circuit *c, double h);
+void pf_back(pf_circuit *c, double t0, double h);
 int pf_backward(pf_circuit *c, int64_t last, int count, const double *y,
                 const int32_t *save, int nsave, const double *g, double *gp,
-                double *gt);
+                double *gw);
 int pf_linear(pf_circuit *c, const double *y, int32_t *Ap, int32_t *Ai, double *G,
               double *C);
 int pf_ac(int n, const int32_t *Ap, const int32_t *Ai, const double *G,

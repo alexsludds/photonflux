@@ -115,7 +115,7 @@ static int begin(model *M, double level, int warm, double *value) {
   int ok = y != NULL;
   if (ok) {
     memcpy(y, M->y, n * sizeof(double));
-    ok = (level == 0.0 || pf_dc(M->c, y, 0.0, 300, 1e-9)) && pf_start(M->c, y, M->ts / M->m);
+    ok = (level == 0.0 || pf_dc(M->c, y, 0.0, 300, 1e-9)) && pf_start(M->c, y, 0.0, M->ts / M->m);
     if (value) *value = output(y, 1);
   }
   free(y);

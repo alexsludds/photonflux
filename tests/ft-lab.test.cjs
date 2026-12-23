@@ -18,12 +18,13 @@ test("the error rate agrees with counted errors", () => {
   near(wrong / bits / eq.ber, 1, .1);
 });
 
-test("one FFE group inverts a clean cavity, and a DFE group leaves the second bounce", () => {
+test("a group on the first echo removes every bounce, and one on the second leaves the first", () => {
   const g = .2, N = 20, h = Array.from({ length: 200 }, (_, k) => k >= 5 && (k - 5) % N === 0 ? .1 * g ** ((k - 5) / N) : 0);
-  const solve = get("ftSolve"), fixed = get("ftFixed")(4);
-  const ffe = solve({ h, at0: 5 }, [...fixed, N]), dfe = solve({ h, at0: 5 }, fixed, [N]);
-  near(ffe.rest[5 + 2 * N], 0, 2e-3);
-  near(dfe.rest[5 + 2 * N], g * g, 2e-3);
+  const [first, second] = [N, 2 * N].map(at => get("ftSolve")({ h, at0: 5 }, [...get("ftFixed")(4), at]).rest);
+  near(first[5 + N], 0, 4e-3);
+  near(first[5 + 2 * N], 0, 2e-3);
+  near(second[5 + N], g, 4e-3);
+  near(second[5 + 2 * N], 0, 4e-3);
 });
 
 test("a design opens as the lab's own channel with a full-length FFE", () => {

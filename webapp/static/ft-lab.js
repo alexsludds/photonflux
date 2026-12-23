@@ -91,14 +91,13 @@ function ftCursors(p, at) {
   for (; i < p.length * .5; i += FT_OS) h.push(p[i]);
   return { h, at0: Math.floor(at / FT_OS) };
 }
-// Minimum-mean-square FFE with taps at the given delays (0 is the main one), then a DFE
-// that removes the cursors at `back`. Returns the weights, the residual pulse by delay, and the error rate.
-function ftSolve({ h, at0 }, delays, back = []) {
+// Minimum-mean-square FFE with taps at the given delays (0 is the main one). Returns the
+// weights, the residual pulse by delay, and the error rate.
+function ftSolve({ h, at0 }, delays) {
   const H = k => h[k] || 0, s2 = FT.noise ** 2, n = delays.length, L = h.length;
-  const held = new Set(back);
   const A = delays.map((a, i) => delays.map((b, j) => {
     let s = 0;
-    for (let k = 0; k < L + 70; k++) if (!held.has(k - at0)) s += H(k - a) * H(k - b);
+    for (let k = 0; k < L + 70; k++) s += H(k - a) * H(k - b);
     return FT_ES * s + s2 * ftColour[Math.abs(a - b)];
   }));
   const w = eqSolve(A, delays.map(d => FT_ES * H(at0 - d)));
@@ -106,9 +105,9 @@ function ftSolve({ h, at0 }, delays, back = []) {
   for (let k = 0; k < L; k++) q.push(delays.reduce((s, d, i) => s + w[i] * H(k - d), 0));
   let v = 0;
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) v += w[i] * w[j] * s2 * ftColour[Math.abs(delays[i] - delays[j])];
-  const main = q[at0], unit = q.map(x => x / main), rest = unit.map((x, k) => k === at0 || held.has(k - at0) ? 0 : x), sigma = Math.sqrt(v) / main;
+  const main = q[at0], unit = q.map(x => x / main), rest = unit.map((x, k) => k === at0 ? 0 : x), sigma = Math.sqrt(v) / main;
   const isi = FT_ES * rest.reduce((s, x) => s + x * x, 0);
-  return { delays, w: w.map(x => x / main), unit, rest, at0, sigma, isi, fed: back.map(d => unit[at0 + d]),
+  return { delays, w: w.map(x => x / main), unit, rest, at0, sigma, isi,
     snr: labDb(FT_ES / (isi + sigma * sigma)), get ber() { return this.cached ??= labPam4Ber(1, rest.filter(x => Math.abs(x) > 1e-4), sigma); } };
 }
 const ftFixed = post => labRange(-FT.pre, post, FT.pre + post + 1).map(Math.round);
@@ -154,12 +153,10 @@ function ftPlace(c, o) {
 
 const ftRun = labMemo(o => {
   const { c, at } = ftPhase(o), auto = o.auto ? ftPlace(c, o) : null, q = auto ? { ...o, g1: auto.picks[0], g2: auto.picks[1], g3: auto.picks[2] } : o;
-  const extra = [q.g1, q.g2, q.g3].slice(0, o.groups).flatMap(g => ftGroup(g, o.size));
-  const fixed = ftSolve(c, ftFixed(o.post)), eq = o.dfe ? ftSolve(c, ftFixed(o.post), extra) : o.groups ? ftSolve(c, ftDelays(q)) : fixed;
+  const fixed = ftSolve(c, ftFixed(o.post)), eq = o.groups ? ftSolve(c, ftDelays(q)) : fixed;
   const fade = ftFade(o.gap, FT_NYQ) ** 2, gamma = labCx.abs(ftGammaPad(o.pad, FT_NYQ));
   const near = (r, m, d = 5) => labRms(labRange(-d, d, 2 * d + 1).map(k => r.rest[r.at0 + m + k] || 0)) * Math.sqrt(2 * d + 1);
-  return { o, q, c, at, auto, fixed, eq, p: ftPulse(o), main: c.h[c.at0], lag: ftLag(o.gap), land: ftLand(o), gamma, fade, echo: gamma * gamma * fade, near,
-    taps: (o.dfe ? fixed.delays.length + extra.length : eq.delays.length) };
+  return { o, q, c, at, auto, fixed, eq, p: ftPulse(o), main: c.h[c.at0], lag: ftLag(o.gap), land: ftLand(o), gamma, fade, echo: gamma * gamma * fade, near, taps: eq.delays.length };
 });
 
 // ---------------- the lab ----------------
@@ -174,13 +171,16 @@ const FT_KNOBS = {
   g1: { label: "Center of group 1", values: ftSpots, show: v => `tap ${v}` },
   g2: { label: "Center of group 2", values: ftSpots, show: v => `tap ${v}` },
   g3: { label: "Center of group 3", values: ftSpots, show: v => `tap ${v}` },
-  dfe: { label: "Cancel in the DFE instead", values: [false, true] },
   block: { label: "Symbols per measurement", values: [32, 64, 128, 256, 512, 1024, 4096, 16384], show: v => v.toLocaleString("en-US") },
 };
-const FT_START = { trace: 150, pad: 200, gap: 29.4, gap2: 0, post: 8, size: 3, groups: 0, g1: 12, g2: 12, g3: 12, dfe: false, block: 32, auto: false };
+const FT_START = { trace: 150, pad: 200, gap: 29.4, gap2: 0, post: 8, size: 3, groups: 0, g1: 12, g2: 12, g3: 12, block: 32, auto: false };
 const FT_THREE = { ...FT_START, trace: 100, pad: 170, gap2: 17 };
 const ftPasses = r => r.eq.ber <= FT_GOAL && r.taps <= FT_BUDGET;
-const ftPct = x => (100 * x).toFixed(1) + "%";
+const ftPct = x => (100 * x).toFixed(1) + "%", ftTexPct = x => ftPct(x).replace("%", "\\%");
+const FT_FIRST = 21, FT_SECOND = 41;     // where the two bounces of the 29.4 mm gap land [symbols]
+const ftBoth = r => [FT_FIRST, FT_SECOND].every(m => r.near(r.eq, m) < .02);
+const ftNoise = r => 20 * Math.log10(r.eq.sigma / r.fixed.sigma);                          // added by the groups [dB]
+const ftQuiet = r => labDb(FT_ES / (r.eq.isi + r.fixed.sigma ** 2));                       // SNR if they added none [dB]
 
 const FT_BY_LAG = { from: -5, to: 60, name: "Delay after the main cursor (symbols)" };
 const FT_BY_BER = { from: 1e-10, to: 1, log: true, ticks: labTens(-10, -8, -6, -4, -2, 0), name: "Bit error rate" };
@@ -197,7 +197,7 @@ const ftFigTaps = { name: "Equalizer taps", legend: [["d", "fixed"], ["c", "floa
   draw(svg, { now: r }) {
     const own = r.fixed.delays, w0 = r.eq.w[r.eq.delays.indexOf(0)], w = r.eq.delays.map((d, i) => [d, r.eq.w[i] / w0]), top = Math.max(.3, ...w.filter(x => x[0]).map(x => Math.abs(x[1]))) * 1.15;
     labPlot(svg, { x: FT_BY_LAG, y: { from: -top, to: top, name: "Weight / main tap" }, marks: [{ y: 0 }],
-      stems: [{ at: w.filter(x => own.includes(x[0])), k: "d" }, { at: r.o.dfe ? r.eq.fed.map((x, i) => [ftGroup(r.q.g1, r.o.size)[i], -x]) : w.filter(x => !own.includes(x[0])), k: "c" }], notes: [{ x: 1.2, y: top * .88, text: "main tap = 1", anchor: "start" }] });
+      stems: [{ at: w.filter(x => own.includes(x[0])), k: "d" }, { at: w.filter(x => !own.includes(x[0])), k: "c" }], notes: [{ x: 1.2, y: top * .88, text: "main tap = 1", anchor: "start" }] });
   } };
 const ftFigRest = (span = .12) => ({ name: "What the slicer still sees", legend: [["ref", "fixed taps only"], ["b", "now"]],
   draw(svg, { now: r }) {
@@ -301,24 +301,30 @@ const FT_CHAPTERS = [
     figs: [ftFigTaps, ftFigRest(), { ...ftFigSweep("g1", "Error rate by position", "Center of the group (symbols)"), wide: true }],
   },
   {
-    name: "Echo of the echo", start: { ...FT_START, pad: 250, groups: 1, size: 7, g1: 21 }, knobs: ["dfe"],
-    text: `The echo bounces again, so a weaker one follows at twice the delay. Neither the fixed taps nor the group sits there. Compare the FFE with a decision-feedback equalizer
-      (DFE), which subtracts past decisions at the same seven delays.`,
+    name: "Echo of the echo", start: { ...FT_START, pad: 250, groups: 1, size: 7, g1: 41 }, knobs: ["g1"],
+    text: "The echo bounces again between the pads, so a weaker one follows at twice the delay. You have one group. It now sits on that second bounce, at tap 41.",
     math: ({ now: r }) => String.raw`<p>With $D$ for one symbol of delay and $g$ for a round trip, all bounces together make</p>
       $$H=1+gD^N+g^2D^{2N}+\dots=\frac1{1-gD^N}$$
-      <p>An FFE multiplies by its taps. This one has a finite inverse:</p>
+      <p>A group on the second bounce takes away $g^2D^{2N}$:</p>
+      $$\left(1-g^2D^{2N}\right)H=1+gD^N$$
+      <p>A group on the first echo takes away $gD^N$:</p>
       $$\left(1-gD^N\right)H=1$$
-      <p>A DFE subtracts at its own delays only, and leaves $g^2D^{2N}$.</p>
-      <p>Interference around the second bounce, as a fraction of the main cursor:</p>
-      $$\begin{aligned}\text{fixed taps}&:\;${ftPct(r.near(r.fixed, 41)).replace("%", "\\%")}\\\text{now}&:\;${ftPct(r.near(r.eq, 41)).replace("%", "\\%")}\end{aligned}$$`,
-    ask: "What happens to the second bounce, at about 41 symbols, when the group moves to the DFE?",
+      <p>Interference around each, as a fraction of the main cursor:</p>
+      $$\begin{array}{lrr}&\text{fixed}&\text{now}\\\text{first echo}&${ftTexPct(r.near(r.fixed, FT_FIRST))}&${ftTexPct(r.near(r.eq, FT_FIRST))}\\\text{second bounce}&${ftTexPct(r.near(r.fixed, FT_SECOND))}&${ftTexPct(r.near(r.eq, FT_SECOND))}\end{array}$$`,
+    ask: "How many groups does it take to bring both below 2%? Slide this one to find out.",
     answers: [
-      ["It goes away in both", ({ now: r }) => r.o.dfe ? "Look near 41 symbols in the residual." : "Switch to the DFE and look near 41 symbols."],
-      ["The DFE leaves it, the FFE removes it", ({ now: r, tried }) => tried.size > 1 ? `Yes. One FFE group undoes every bounce between the same two pads. A DFE needs another group at each one: here it leaves ${ftPct(ftRun({ ...r.o, dfe: true }).near(ftRun({ ...r.o, dfe: true }).eq, 41))}, against ${ftPct(ftRun({ ...r.o, dfe: false }).near(ftRun({ ...r.o, dfe: false }).eq, 41))}.` : "Switch to the DFE to check.", true],
-      ["Both need a second group there", () => "That holds for one of the two."],
+      ["Two, one on each", ({ now: r }) => ftBoth(r) ? "Look at the residual. There is only one group, and both are gone." : "Try the first echo with the one you have."],
+      ["One, on the first echo", ({ now: r }) => ftBoth(r) ? `Yes: ${ftPct(r.near(r.eq, FT_FIRST))} and ${ftPct(r.near(r.eq, FT_SECOND))} are left. The group subtracts a delayed copy of the whole signal, and that copy brings its own echo along. It lands on the second bounce and cancels it, and so on for every later one.` : "Now slide it there.", true],
+      ["One per bounce, without end", () => "The bounces never end, but they are all copies of the one before. Watch what happens to the second when the first is cancelled."],
     ],
-    goal: s => [s.answered && s.tried.size > 1, ""],
-    figs: [ftFigTaps, ftFigEcho(), { ...ftFigRest(.1), wide: true }],
+    goal: s => [s.answered && ftBoth(s.now), ""],
+    figs: [ftFigTaps, ftFigRest(.12), { name: "What is left, by position of the group", wide: true, legend: [["a", "first echo"], ["d", "second bounce"], ["ok", "2%"]],
+      draw(svg, s) {
+        const both = [[FT_FIRST, "a"], [FT_SECOND, "d"]], left = (r, m) => 100 * r.near(r.eq, m), all = s.met || s.tried.size > 5 ? ftSpots.map(g1 => ftRun({ ...s.now.o, g1 })) : [];
+        labPlot(svg, { x: { from: 8, to: 46, name: "Center of the group (symbols)" }, y: { from: 0, to: 18, name: "Interference (% of main)" }, marks: [{ y: 2, k: "ok" }],
+          lines: both.map(([m, k]) => ({ at: all.map(r => [r.o.g1, left(r, m)]), k })),
+          dots: both.flatMap(([m, k]) => [...s.tried].map(r => ({ x: r.o.g1, y: left(r, m), k, r: r === s.now ? 6 : 3 }))) });
+      } }],
   },
   {
     name: "Between two symbols", start: { ...FT_START, pad: 250, gap: 30.2, groups: 1, size: 7, g1: 21 }, knobs: ["gap"],
@@ -342,30 +348,30 @@ const FT_CHAPTERS = [
       } }],
   },
   {
-    name: "The price in noise", start: { ...FT_START, groups: 1, size: 5, g1: 21, pad: 100 }, knobs: ["pad", "dfe"],
-    text: `The FFE subtracts one noisy sample from another, so the group adds noise. A DFE subtracts a clean decision and adds none, but one wrong decision then spoils a later symbol
-      too.`,
+    name: "The price in noise", start: { ...FT_START, groups: 1, size: 5, g1: 21, pad: 100 }, knobs: ["pad", "size"],
+    text: "Every sample carries noise of its own. When the group subtracts an old sample to remove an echo, it adds that sample's noise.",
     math({ now: r }) {
-      const f = ftRun({ ...r.o, dfe: false }), w0 = f.eq.w[f.eq.delays.indexOf(0)], g2 = f.eq.w.slice(-r.o.size).reduce((s, w) => s + (w / w0) ** 2, 0);
+      const w0 = r.eq.w[r.eq.delays.indexOf(0)], g2 = r.eq.w.slice(-r.o.size).reduce((s, w) => s + (w / w0) ** 2, 0);
       return String.raw`<p>Noise behind the FFE, with noise correlation $\rho$ between samples:</p>
         $$\sigma_\text{out}^2=\sigma^2\sum_{i,j}w_iw_j\,\rho_{ij}$$
         <p>A group far from the main tap only adds its own share. For nearly white noise,</p>
         $$\frac{\sigma_\text{out}^2}{\sigma_\text{fixed}^2}\approx1+\sum_{\text{group}}w_i^2=${(1 + g2).toFixed(3)}$$
-        <p>An echo of 10% costs 1% more noise power. The square works in your favour.</p>
-        $$\begin{aligned}\text{SNR, fixed taps}&=${f.fixed.snr.toFixed(1)}\ \text{dB}\\\text{with FFE group}&=${f.eq.snr.toFixed(1)}\ \text{dB}\\\text{with DFE group}&=${ftRun({ ...r.o, dfe: true }).eq.snr.toFixed(1)}\ \text{dB}\end{aligned}$$`;
+        <p>An echo of 10% costs 1% more noise power. The square works in your favour. The echo itself counts in full:</p>
+        $$\text{SNR}=\frac{\overline{a^2}}{\overline{a^2}\sum h_k^2+\sigma_\text{out}^2}$$
+        $$\begin{aligned}\text{fixed taps}&:\;${r.fixed.snr.toFixed(1)}\ \text{dB}\\\text{with the group}&:\;${r.eq.snr.toFixed(1)}\ \text{dB}\\\text{if it were noiseless}&:\;${ftQuiet(r).toFixed(1)}\ \text{dB}\end{aligned}$$`;
     },
-    ask: "At 200 fF, how much more noise does the FFE group let through?",
+    ask: "At 200 fF, how much more noise does the group let through?",
     answers: [
-      ["Under half a dB", ({ now: r }) => { const f = ftRun({ ...r.o, dfe: false }); return `${(20 * Math.log10(f.eq.sigma / f.fixed.sigma)).toFixed(2)} dB, and it buys ${(f.eq.snr - f.fixed.snr).toFixed(1)} dB of SNR.${r.o.pad === 200 ? " An ideal DFE does no better here, and this lab leaves out its error bursts." : " Now set 200 fF."}`; }, true],
+      ["Under half a dB", ({ now: r }) => `${ftNoise(r).toFixed(2)} dB, and it buys ${(r.eq.snr - r.fixed.snr).toFixed(1)} dB of SNR.${r.o.pad === 200 ? ` A group without any noise would gain only ${(ftQuiet(r) - r.eq.snr).toFixed(1)} dB more.` : " Now set 200 fF."}`, true],
       ["About 3 dB", () => "That would take a group as strong as the main tap. Look at the tap weights."],
-      ["None", () => "Every sample carries noise, and the group adds five of them, scaled down."],
+      ["None", () => "Every sample carries noise, and the group adds more of them, scaled down."],
     ],
     goal: s => [s.answered && s.now.o.pad === 200, ""],
-    figs: [ftFigTaps, ftFigRest(), { name: "SNR at the slicer", wide: true, legend: [["ref", "fixed taps only"], ["c", "FFE group"], ["b", "DFE group"], ["ink", "now"]],
+    figs: [ftFigTaps, ftFigRest(), { name: "SNR at the slicer", wide: true, legend: [["ref", "fixed taps only"], ["c", "with the group"], ["b", "if the group added no noise"], ["ink", "now"]],
       draw(svg, { now: r }) {
-        const v = FT_KNOBS.pad.values, of = (dfe, k) => v.map(pad => [pad, ftRun({ ...r.o, pad, dfe })[k].snr]);
+        const v = FT_KNOBS.pad.values.map(pad => ftRun({ ...r.o, pad })), of = get => v.map(q => [q.o.pad, get(q)]);
         labPlot(svg, { x: { from: 0, to: 300, name: "Pad capacitance (fF)" }, y: { from: 10, to: 26, name: "SNR (dB)" },
-          lines: [{ at: of(false, "fixed"), k: "ref", dash: true }, { at: of(true, "eq"), k: "b", wide: true }, { at: of(false, "eq"), k: "c", wide: true }], dots: [{ x: r.o.pad, y: r.eq.snr, k: "ink", r: 6 }] });
+          lines: [{ at: of(q => q.fixed.snr), k: "ref", dash: true }, { at: of(ftQuiet), k: "b" }, { at: of(q => q.eq.snr), k: "c", wide: true }], dots: [{ x: r.o.pad, y: r.eq.snr, k: "ink", r: 6 }] });
       } }],
   },
   {
@@ -420,7 +426,7 @@ function ftStats({ now: r }) {
   return [
     ["Bit error rate", labErr(r.eq.ber), `SNR ${r.eq.snr.toFixed(1)} dB`],
     ["Echo", `${r.lag.toFixed(1)} symbols`, `${ftPct(r.echo)} at Nyquist, before the FFE`],
-    ["Taps", `${r.taps}`, r.o.groups ? `${r.fixed.delays.length} fixed, ${r.taps - r.fixed.delays.length} ${r.o.dfe ? "in the DFE" : "floating"}` : "all fixed"],
+    ["Taps", `${r.taps}`, r.o.groups ? `${r.fixed.delays.length} fixed, ${r.taps - r.fixed.delays.length} floating` : "all fixed"],
     ["Interference", ftPct(Math.sqrt(r.eq.isi / FT_ES)), `noise ${ftPct(r.eq.sigma)}, both of the main cursor`],
   ];
 }
@@ -445,7 +451,7 @@ function initFtLab(openInEditor) {
       id: "ft-lab", title: "Cancelling reflections with floating taps", chapters: FT_CHAPTERS, knobs: FT_KNOBS, stats: ftStats, run: ftRun,
       about: `A ${FT_BAUD / 1e9} GBd PAM4 link, solved in your browser as a cascade of transmission lines and capacitors. The board has a permittivity of ${FT.er}, a loss tangent of ${FT.tand} and ${FT.skin} dB/m of
         conductor loss at 1 GHz. Source and termination are ${FT.z} Ω, so only the pads reflect. The receiver has a fixed ${FT.peak} dB CTLE, a fourth-order filter at ${(FT.filter / 1e9).toFixed(0)} GHz and
-        ${FT.noise * 1e3} mV rms of noise at the sampler, coloured by both. Outer levels are ±${FT.volts * 1e3} mV before the loss. Taps have unlimited resolution, and the DFE makes no errors. Error rates
+        ${FT.noise * 1e3} mV rms of noise at the sampler, coloured by both. Outer levels are ±${FT.volts * 1e3} mV before the loss. Taps have unlimited resolution, and there is no DFE. Error rates
         count every combination of interference. Crosstalk, jitter and package models are left out. Real standards differ in group size and reach.`,
       async edit({ now }) {
         const file = await postJSON("/api/upload", { name: "floating-taps.s2p", content: ftTouchstone(now.o) });

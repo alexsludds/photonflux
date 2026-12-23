@@ -216,6 +216,11 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 .lk-dot { fill:var(--k); stroke:var(--canvas); stroke-width:1; }
 .lab-stage .lk-key::before { background:var(--k); }
 
+/* link layers lab */
+.sk-box { fill:var(--k); fill-opacity:.16; stroke:var(--k); stroke-opacity:.6; } .sk-full { fill-opacity:.8; stroke:none; } .sk-on { fill-opacity:1; }
+.lk-figs text.sk-here { fill:var(--canvas); stroke:none; }
+.lk-figs text.sk-mono { font:500 12px var(--mono); stroke:none; } .sk-mono tspan { fill:var(--k); }
+
 @media (max-width: 900px) {
   .lab-stage h2 { flex:1; }
   .lab-stage nav { order:1; }

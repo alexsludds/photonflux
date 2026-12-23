@@ -268,6 +268,12 @@ the chirped light with the circuit solver and runs example 64, which holds the 8
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
 
+**Link abstraction/hierarchy** follows an RDMA write down the layers of a 400GBASE-DR4 link and up again: PCIe
+reads, RoCEv2 packets, the MAC, 64b/66b blocks, transcoding, the scrambler, RS(544,514), PCS lanes with deskew, the PMA and
+the PMD. `stack-lab.js` codes and decodes four packets bit for bit, so injected errors travel through the real decoder,
+descrambler and checksums. `tests/test_stack_lab.py` checks the checksums, the scrambler, the codewords, the lane order and
+the error rates with independent code. Example 52 opens as one optical lane. PCIe and the delays are simple rate models.
+
 To add a lab like these, write its chapters for `labBoard` in `lab-kit.js`, an entry in `labCases` (`lab.js`) and a
 solution in `tests/lab-plays.json`. The solution drives both the Node test and `scripts/check_board_labs.py`.
 

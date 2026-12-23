@@ -37,12 +37,14 @@ class Group:
     names: list[str]
     at: np.ndarray
     p: np.ndarray
+    waves: np.ndarray | None = None    # (devices, nw): the tables each one reads
 
 
 @dataclass
 class Source:
-    """A driven equation: ``row`` has the offset -(k0 + k1 w(t)), with w given
-    by its points, or fed from outside where t is None."""
+    """A waveform w(t) by its points, or fed from outside where t is None. It
+    gives the equation ``row`` the offset -(k0 + k1 w(t)); with row -1, only
+    devices read it."""
 
     name: str
     row: int
@@ -108,6 +110,7 @@ class Circuit:
         return np.concatenate(
             [np.array(head)] + [g.at.reshape(-1) for g in self.groups] + [rows, cols]
             + [np.array([s.row, 0 if s.t is None else len(s.t)]) for s in self.sources]
+            + [g.waves.reshape(-1) for g in self.groups if g.waves is not None]
         ).astype(np.int32)
 
     def reals(self, params: np.ndarray | None = None) -> np.ndarray:
@@ -152,17 +155,20 @@ class Circuit:
 
     # -- analyses ------------------------------------------------------------
     def dc(self, y0: np.ndarray | None = None, *, t: float = 0.0,
-           max_steps: int = 300, tol: float = 1e-6) -> np.ndarray:
+           feed: np.ndarray | None = None, max_steps: int = 300,
+           tol: float = 1e-6) -> np.ndarray:
         """The operating point, by damped Newton from ``y0`` (zero); gmin
         stepping where that does not converge."""
         y = np.zeros(self.n + 1)
         if y0 is not None:
             y[:self.n] = y0
+        self.lib.call("pf_feed", self._handle, feed)
         if not self.lib.call("pf_dc", self._handle, y, t, max_steps, tol):
             raise EngineError("no DC operating point found")
         return y[:self.n]
 
-    def start(self, y0: np.ndarray, h: float) -> None:
+    def start(self, y0: np.ndarray, h: float, feed: np.ndarray | None = None) -> None:
+        self.lib.call("pf_feed", self._handle, feed)
         if not self.lib.call("pf_start", self._handle,
                              np.ascontiguousarray(y0, dtype=float), h):
             raise EngineError("the circuit's matrix is singular")
@@ -286,13 +292,22 @@ def _flat(params: Any) -> np.ndarray:
     return np.concatenate(out, axis=1).astype(float) if out else None
 
 
-def from_circulax(circuit: Any, params: dict[str, Any] | None = None) -> Circuit:
-    """The engine's version of a compiled circulax circuit."""
+def from_circulax(circuit: Any, params: dict[str, Any] | None = None, *,
+                  tstep: float | None = None, tstop: float | None = None) -> Circuit:
+    """The engine's version of a compiled circulax circuit.
+
+    With ``tstep`` and ``tstop``, the version for a transient of that step and
+    length (circulax's SPICE sources behave differently at DC); it has the same
+    unknowns, in the same order, as the one without.
+    """
     import jax.numpy as jnp
     from circulax.solvers.assembly import _is_osdi
+    from circulax.solvers.source_settings import waveform_groups
 
     arrays = {k: jnp.asarray(v) for k, v in (params or {}).items()}
     groups = circuit._for_analysis("tran")._with_param_values(arrays)
+    if tstop is not None:
+        groups = waveform_groups(groups, tstep=tstep, tstop=tstop)
     half, cplx = circuit.sys_size, bool(circuit.solver.is_complex)
     total = 2 * half if cplx else half
 
@@ -343,6 +358,8 @@ def from_circulax(circuit: Any, params: dict[str, Any] | None = None) -> Circuit
     out: list[Group] = []
     rows, cols, gs, cs = ([] for _ in range(4))
     offsets = np.zeros(n)
+    sources: list[Source] = []
+    known: dict[tuple, int] = {}
     for key, (model, names, at, p) in plain.items():
         masks: dict[tuple, list[int]] = {}
         for d, row in enumerate(at):
@@ -362,9 +379,18 @@ def from_circulax(circuit: Any, params: dict[str, Any] | None = None) -> Circuit
                     on = own[:, i] >= 0
                     np.add.at(offsets, own[on, i], v[on])
                 continue
-            out.append(Group(kind, [names[d] for d in which], own,
-                             np.zeros((len(which), 0)) if p is None else p[which]))
-    sources = []
+            p = np.zeros((len(at), 0)) if p is None else p
+            waves = None
+            if kind.nw:
+                waves = np.empty((len(which), kind.nw), int)
+                for i, d in enumerate(which):
+                    for j, (bank, row, dt) in enumerate(kind.waves(p[d])):
+                        waves[i, j] = known.setdefault((id(bank), row, dt), len(known))
+                        if waves[i, j] == len(sources):
+                            v = np.asarray(bank[row], float)
+                            sources.append(Source(f"{names[d]}~{j}", -1,
+                                                  np.arange(len(v)) * dt, v))
+            out.append(Group(kind, [names[d] for d in which], own, p[which], waves))
     for names, at, p, (t, v) in tables:
         scale, offset, gain = (np.broadcast_to(np.asarray(x, float), (len(names),))
                                for x in (p.scale, p.offset, p.gain))

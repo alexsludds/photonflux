@@ -16,7 +16,7 @@ import numpy as np
 
 from ..native import _EXTREME, _Scalars
 
-__all__ = ["Graph", "rebuild", "jacobian", "gradient", "evaluate", "reads"]
+__all__ = ["Graph", "HELD", "rebuild", "jacobian", "gradient", "evaluate", "reads"]
 
 Graph = _Scalars
 
@@ -24,6 +24,7 @@ _MAX, _MIN = _EXTREME["max"], _EXTREME["min"]
 _SELECT = "{} != 0.0 ? {} : {}"
 _SIGN = "(double)(({0} > 0.0) - ({0} < 0.0))"
 _LOGISTIC = "1.0 / (1.0 + exp(-{}))"
+HELD = "({})"                      # lax.stop_gradient
 
 
 def _truth(fn: Callable) -> Callable:
@@ -51,6 +52,7 @@ _NUMPY: dict[str, Callable] = {
     "0.5 * log({})": lambda a: 0.5 * np.log(a),
     _MAX: np.maximum, _MIN: np.minimum,
     _SELECT: lambda c, a, b: np.where(np.asarray(c) != 0.0, a, b),
+    HELD: lambda a: a,
     "(double)({} == 0.0)": _truth(lambda a: a == 0.0),
     "(double)({} != 0.0)": _truth(lambda a: a != 0.0),
     "(double)({} != 0.0 && {} != 0.0)": _truth(
@@ -69,7 +71,7 @@ _NUMPY: dict[str, Callable] = {
 }
 # piecewise constant: no derivative
 _FLAT = {t for t in _NUMPY if t.startswith("(double)")} | {
-    "floor({})", "ceil({})", "trunc({})", "isfinite({})"}
+    "floor({})", "ceil({})", "trunc({})", "isfinite({})", HELD}
 
 
 def _partials(s: Graph, a: int) -> list[int | None]:
@@ -122,7 +124,9 @@ def _partials(s: Graph, a: int) -> list[int | None]:
         "asinh({})": lambda: [inv(root(s.plus(sq(x[0]), one)))],
         "acosh({})": lambda: [inv(root(s.minus(sq(x[0]), one)))],
         "atanh({})": lambda: [inv(s.minus(one, sq(x[0])))],
-        "sqrt({})": lambda: [s.over(half, a)],
+        # (at zero, that of a magnitude: none, as JAX has it for |E|)
+        "sqrt({})": lambda: [s.select(s.op("(double)({} > {})", a, s.zero),
+                                      s.over(half, a), s.zero)],
         "fabs({})": lambda: [s.op(_SIGN, x[0])],
         "cbrt({})": lambda: [s.over(a, s.times(s.const(3.0), x[0]))],
         "erf({})": lambda: [s.times(s.const(2.0 / math.sqrt(math.pi)),
@@ -164,11 +168,11 @@ def rebuild(s: Graph, targets: list[int], given: dict[int, float]) -> list[int]:
         else:
             y = [new[b] for b in x]
             known = [s.known(b) for b in y]
-            if y == x:
-                new[a] = a
-            elif None not in known:
+            if None not in known:
                 with np.errstate(all="ignore"):
                     new[a] = s.const(_NUMPY[head](*known))
+            elif y == x:
+                new[a] = a
             else:
                 new[a] = simple[head](*y) if head in simple else s.op(head, *y)
     return [new[a] for a in targets]

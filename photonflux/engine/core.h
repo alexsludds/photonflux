@@ -6,13 +6,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* One kind of device, written by photonflux.engine.codegen. A device has nu
-   real unknowns u and as many equations f(u, t) + dq(u)/dt = 0. What is linear
-   in u is given once as stamps; the rest is f and q of nr equations in nz
-   unknowns. "c" are values kept from the parameters p. */
+/* One kind of device, written by photonflux.engine.kinds. A device has nu real
+   unknowns u and as many equations f(u, t) + dq(u)/dt = 0. What is linear in u
+   is given once as stamps; the rest is f and q of nr equations in nz unknowns.
+   "c" are values kept from the parameters p; t is the time, followed by the
+   device's nw waveform values. */
 typedef struct {
   const char *name;
-  int32_t np, nc, nu, nz, nr;
+  int32_t np, nc, nu, nz, nr, nw;
   int32_t ng, nq, nb, nt, ns;    /* entries of g, q, b, t, s below */
   const int32_t *z, *r;          /* the nonlinear part's unknowns, equations */
   const int32_t *g, *q;          /* linear stamps: (equation, unknown) pairs */
@@ -20,13 +21,14 @@ typedef struct {
   const int32_t *s;              /* slopes: (index into r, index into z) pairs */
   void (*setup)(const double *p, double *c);
   void (*stamp)(const double *p, double *g, double *q, double *b);
-  void (*drive)(const double *c, double t, double *b);
-  void (*eval)(const double *u, const double *c, double t, double *f, double *q);
-  void (*slope)(const double *u, const double *c, double t, double *f,
+  void (*drive)(const double *c, const double *t, double *b);
+  void (*eval)(const double *u, const double *c, const double *t, double *f,
+               double *q);
+  void (*slope)(const double *u, const double *c, const double *t, double *f,
                 double *q, double *df, double *dq);
   /* gp += lf . df/dp + lq . dq/dp, u: all nu unknowns; or null */
-  void (*grad)(const double *u, const double *c, double t, const double *lf,
-               const double *lq, double *gp);
+  void (*grad)(const double *u, const double *c, const double *t,
+               const double *lf, const double *lq, double *gp);
 } pf_kind;
 
 extern const pf_kind *const pf_kinds[];
@@ -36,11 +38,11 @@ typedef struct pf_circuit pf_circuit;
 
 /* ints: 0, unknowns, groups, linear entries, tables; (kind, devices) of each
    group; every device's unknowns (-1: ground); rows then columns of the linear
-   entries; (equation, points) of each table.
+   entries; (equation, points) of each table; the nw tables each device reads.
    reals: every device's parameters; G then C of the linear entries; the offset
    of each equation; per table k0, k1, times, values.
-   A table drives its equation with -(k0 + k1 w(t)), w interpolated; one with
-   no points takes w from pf_feed. */
+   A table is a waveform w(t), interpolated; one with no points takes w from
+   pf_feed. It drives its equation, unless that is -1, with -(k0 + k1 w(t)). */
 pf_circuit *pf_new(const int32_t *ints, const double *reals);
 void pf_free(pf_circuit *c);
 void pf_params(pf_circuit *c, const double *reals);

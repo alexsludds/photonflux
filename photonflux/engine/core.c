@@ -36,11 +36,16 @@ static const double TIGHT = 1e-3;     /* converged: error in units of TOL */
 static const double DAMP = 0.5;       /* most one iteration may change y */
 static const double LEAK = 1e-9;      /* on the DC Newton matrix, not residual */
 
-typedef struct { const pf_kind *k; int n; double *p, *c; const int32_t *u; } group;
+typedef struct {
+  const pf_kind *k;
+  int n;
+  double *p, *c, *t;      /* t: per device, the time and its waveforms */
+  const int32_t *u, *w;
+} group;
 
 typedef struct {          /* w(t), piecewise linear */
-  int row, n, at;
-  double k0, k1;
+  int row, n, at;         /* row -1: only devices read it */
+  double k0, k1, now;
   const double *t, *v;
 } table;
 
@@ -70,10 +75,10 @@ struct pf_circuit {
   double *Cx;
   double *f, *q, *df, *dq;
   double *store;
-  int32_t *ustore;
+  int32_t *ustore, *wstore;
   matrix dc, tr;
   /* transient */
-  double h, *y, *y1, *qc, *qc1, *qd, *qd1, *r, *w, *w2, rate;
+  double t, h, *y, *y1, *qc, *qc1, *qd, *qd1, *r, *w, *w2, rate;
   int64_t step;
   int64_t iterations, factored, chosen;
   /* adjoint */
@@ -105,11 +110,11 @@ pf_circuit *pf_new(const int32_t *ints, const double *reals) {
   c->ntab = ints[4];
   c->g = NEW(ng, group);
   const int32_t *at = ints + 5;
-  int nu = 0, nc = 0, stamps = 0, maxq = 0;
+  int nu = 0, nc = 0, nw = 0, stamps = 0, maxq = 0;
   for (int g = 0; g < ng; g++, at += 2) {
     const pf_kind *k = c->g[g].k = pf_kinds[at[0]];
     const int m = c->g[g].n = at[1];
-    nu += m * k->nu; nc += m * k->nc; c->np += m * k->np;
+    nu += m * k->nu; nc += m * k->nc; c->np += m * k->np; nw += m * k->nw;
     c->nn += m * k->nr; c->nz += m * k->nz; c->ne += m * k->ns;
     stamps += m * k->ng; maxq += m * k->nq;
   }
@@ -199,6 +204,16 @@ pf_circuit *pf_new(const int32_t *ints, const double *reals) {
     c->tab[e].n = at[2 * e + 1];
     points += at[2 * e + 1];
   }
+  c->wstore = NEW(nw, int32_t);
+  memcpy(c->wstore, at + 2 * c->ntab, nw * sizeof(int32_t));
+  const int32_t *reads = c->wstore;
+  for (int g = 0; g < ng; g++) {
+    group *q = &c->g[g];
+    if (!q->k->nw) continue;
+    q->w = reads;
+    q->t = NEW(q->n * (1 + q->k->nw), double);
+    reads += q->n * q->k->nw;
+  }
   double *own = NEW(2 * points, double);
   const double *from = reals + c->np + 2 * nl + n;
   for (int e = 0; e < c->ntab; e++) {
@@ -279,7 +294,8 @@ void pf_free(pf_circuit *c) {
   matrix_free(&c->dc);
   matrix_free(&c->tr);
   if (c->ntab) free((void *)c->tab[0].t);
-  void *all[] = {c->g, c->tab, c->zi, c->ri, c->Ap, c->Ai, c->G, c->C, c->b, c->ls,
+  for (int g = 0; g < c->ng; g++) free(c->g[g].t);
+  void *all[] = {c->g, c->tab, c->wstore, c->zi, c->ri, c->Ap, c->Ai, c->G, c->C, c->b, c->ls,
                  c->gs, c->cs, c->es, c->ds, c->rtail, c->ctail, c->nls, c->Cp,
                  c->Ci, c->Cx, c->f, c->q, c->df, c->dq, c->store, c->ustore,
                  c->y, c->y1, c->qc, c->qc1, c->qd, c->qd1, c->r, c->w, c->w2,
@@ -312,24 +328,40 @@ static double look_up(table *a, double t) {
   return a->v[i] + (a->v[i + 1] - a->v[i]) * ((t - a->t[i]) / dt);
 }
 
-/* r += the time-varying offsets of linear equations; ahead: which of the fed
-   samples is current */
-static void drive(pf_circuit *c, double t, int64_t ahead, double *r) {
+/* Set the time, and with it every waveform. ahead: which of the fed samples
+   is current. */
+static void at_time(pf_circuit *c, double t, int64_t ahead) {
+  c->t = t;
   int fed = 0;
   for (int e = 0; e < c->ntab; e++) fed += c->tab[e].n == 0;
   const double *w = c->feed ? c->feed + ahead * fed : NULL;
+  for (int e = 0; e < c->ntab; e++)
+    c->tab[e].now = c->tab[e].n ? look_up(&c->tab[e], t) : w ? *w++ : 0.0;
+  for (int g = 0; g < c->ng; g++) {
+    const int32_t *from = c->g[g].w;
+    if (!from) continue;
+    double *to = c->g[g].t;
+    for (int d = 0; d < c->g[g].n; d++) {
+      *to++ = t;
+      for (int e = 0; e < c->g[g].k->nw; e++) *to++ = c->tab[*from++].now;
+    }
+  }
+}
+
+/* r += the time-varying offsets of linear equations */
+static void drive(pf_circuit *c, double *r) {
   for (int e = 0; e < c->ntab; e++) {
-    table *a = &c->tab[e];
-    const double v = a->n ? look_up(a, t) : w ? *w++ : 0.0;
-    r[a->row] -= a->k0 + a->k1 * v;
+    const table *a = &c->tab[e];
+    if (a->row >= 0) r[a->row] -= a->k0 + a->k1 * a->now;
   }
   for (int g = 0; g < c->ng; g++) {
     const pf_kind *k = c->g[g].k;
     if (!k->nt) continue;
-    const double *kept = c->g[g].c;
+    const double *kept = c->g[g].c, *t = k->nw ? c->g[g].t : &c->t;
     const int32_t *u = c->g[g].u;
     double b[k->nt];
-    for (int d = 0; d < c->g[g].n; d++, kept += k->nc, u += k->nu) {
+    const int more = k->nw ? 1 + k->nw : 0;
+    for (int d = 0; d < c->g[g].n; d++, kept += k->nc, u += k->nu, t += more) {
       k->drive(kept, t, b);
       for (int e = 0; e < k->nt; e++) if (u[k->t[e]] >= 0) r[u[k->t[e]]] += b[e];
     }
@@ -337,15 +369,16 @@ static void drive(pf_circuit *c, double t, int64_t ahead, double *r) {
 }
 
 /* The devices' currents and charges at y (y[n] = 0), and their slopes. */
-static void devices(pf_circuit *c, const double *restrict y, double t, int slopes) {
+static void devices(pf_circuit *c, const double *restrict y, int slopes) {
   const int *zi = c->zi;
   double *f = c->f, *q = c->q, *df = c->df, *dq = c->dq;
   for (int g = 0; g < c->ng; g++) {
     const pf_kind *k = c->g[g].k;
     if (!k->nr) continue;
-    const double *kept = c->g[g].c;
+    const double *kept = c->g[g].c, *t = k->nw ? c->g[g].t : &c->t;
     double u[k->nz + 1];
-    for (int d = 0; d < c->g[g].n; d++, kept += k->nc) {
+    const int more = k->nw ? 1 + k->nw : 0;
+    for (int d = 0; d < c->g[g].n; d++, kept += k->nc, t += more) {
       for (int i = 0; i < k->nz; i++) u[i] = y[zi[i]];
       if (slopes) k->slope(u, kept, t, f, q, df, dq);
       else k->eval(u, kept, t, f, q);
@@ -464,14 +497,15 @@ static int newton(pf_circuit *c, double *y, double t, int most, double tol,
   const int n = c->n;
   double *r = c->r, *w = c->w;
   y[n] = 0.0;
+  at_time(c, t, 0);
   for (int it = 0; it < most; it++) {
     for (int i = 0; i < n; i++) r[i] = c->b[i] + shunt * y[i];
     r[n] = 0.0;
-    drive(c, t, 0, r);
+    drive(c, r);
     for (int j = 0; j < n; j++)
       if (y[j] != 0.0)
         for (int p = c->Ap[j]; p < c->Ap[j + 1]; p++) r[c->Ai[p]] += c->G[p] * y[j];
-    devices(c, y, t, 1);
+    devices(c, y, 1);
     for (int e = 0; e < c->nn; e++) r[c->ri[e]] += c->f[e];
     if (!factor(c, &c->dc, 0.0, LEAK + shunt, 0)) return -1;
     const d_lu *F = &c->dc.F;
@@ -544,18 +578,19 @@ int pf_start(pf_circuit *c, const double *y0, double h) {
   memcpy(c->y1, c->y, (n + 1) * sizeof(double));
   charges(c, c->y, c->qc);
   memcpy(c->qc1, c->qc, (n + 1) * sizeof(double));
-  devices(c, c->y, 0.0, 1);
+  for (int e = 0; e < c->ntab; e++) c->tab[e].at = 0;
+  at_time(c, 0.0, 0);
+  devices(c, c->y, 1);
   memcpy(c->qd, c->q, c->nn * sizeof(double));
   memcpy(c->qd1, c->q, c->nn * sizeof(double));
-  for (int e = 0; e < c->ntab; e++) c->tab[e].at = 0;
   c->h = h;
   c->step = 0;
   c->rate = 0.1;
-  c->feed = NULL;
   /* the first step is backward Euler: BDF2 needs one more past value */
   return factor(c, &c->tr, 1.0 / h, 0.0, 0);
 }
 
+/* The values of the fed waveforms, a row for each coming step; stays set. */
 void pf_feed(pf_circuit *c, const double *w) { c->feed = w; }
 
 /* One step. Returns 0 if its iteration does not converge. */
@@ -567,13 +602,14 @@ static int advance(pf_circuit *c, int64_t ahead) {
   matrix *M = &c->tr;
   const d_lu *F = &M->F;
   double *restrict r = c->r, *restrict w = c->w, *restrict y = c->y1;
+  at_time(c, t, ahead);
   if (c->step == 1) {
-    devices(c, c->y, t - h, 1);
+    devices(c, c->y, 1);
     if (!factor(c, M, a0, 0.0, 0)) return 0;
   }
   for (int i = 0; i < n; i++) r[i] = c->b[i] + a1 * c->qc[i] + a2 * c->qc1[i];
   r[n] = 0.0;
-  drive(c, t, ahead, r);
+  drive(c, r);
   for (int k = 0; k < n; k++) w[k] = -r[F->pr[k]];
   d_lower(F, 0, F->k1, w);
   const int k1 = F->k1, tail = n - k1;
@@ -590,7 +626,7 @@ static int advance(pf_circuit *c, int64_t ahead) {
   int its = 0, refactored = 0, done = !tail;
   while (!done) {
     if (its == ITERATIONS) return 0;
-    devices(c, y, t, 0);
+    devices(c, y, 0);
     memcpy(w + k1, fixed, tail * sizeof(double));
     w[n] = 0.0;
     for (int e = 0; e < c->nn; e++)
@@ -638,7 +674,7 @@ static int advance(pf_circuit *c, int64_t ahead) {
       before = err;
       if (!slow) continue;
     }
-    devices(c, y, t, 1);
+    devices(c, y, 1);
     if (!factor(c, M, a0, 0.0, 0)) return 0;
     if (F->k1 != k1) return 0;                   /* (the same pattern: never) */
     refactored = 1;
@@ -701,12 +737,11 @@ void pf_back(pf_circuit *c, double h) {
   memset(c->l2, 0, (c->n + 1) * sizeof(double));
 }
 
-static void spread_table(table *a, double t, double by, double *gt) {
+static void spread_table(const table *a, double t, double by, double *gt) {
   /* gt: the gradient by k0, k1, then by each value */
-  if (a->n == 0) return;
-  const double w = look_up(a, t);
   gt[0] -= by;
-  gt[1] -= by * w;
+  gt[1] -= by * a->now;
+  if (a->n == 0) return;
   by *= -a->k1;
   if (a->n == 1 || t <= a->t[0]) gt[2] += by;
   else if (t >= a->t[a->n - 1]) gt[1 + a->n] += by;
@@ -737,7 +772,8 @@ int pf_backward(pf_circuit *c, int64_t last, int count, const double *y,
     const double a1 = (step == 0 ? -1.0 : -2.0) / c->h, a2 = 0.5 / c->h;
     memcpy(at, y + (size_t)i * n, n * sizeof(double));
     at[n] = 0.0;
-    devices(c, at, t, 1);
+    at_time(c, t, 0);
+    devices(c, at, 1);
     if (!(ok = factor(c, step ? &c->tr : &c->dc, a0, step ? 0.0 : 1e-12, 0))) break;
     for (int j = 0; j <= n; j++) m[j] = a1 * c->l1[j] + a2 * c->l2[j];
     m[n] = 0.0;
@@ -764,19 +800,21 @@ int pf_backward(pf_circuit *c, int64_t last, int count, const double *y,
     for (int k = 0; k < c->ng; k++) {
       const pf_kind *K = c->g[k].k;
       const int32_t *u = c->g[k].u;
-      const double *kept = c->g[k].c;
+      const double *kept = c->g[k].c, *now = K->nw ? c->g[k].t : &c->t;
+      const int more = K->nw ? 1 + K->nw : 0;
       if (!K->grad) { out += (size_t)c->g[k].n * K->np; continue; }
       double v[K->nu + 1], lf[K->nu + 1], lq[K->nu + 1];
-      for (int d = 0; d < c->g[k].n; d++, u += K->nu, kept += K->nc, out += K->np) {
+      for (int d = 0; d < c->g[k].n;
+           d++, u += K->nu, kept += K->nc, out += K->np, now += more) {
         for (int e = 0; e < K->nu; e++) {
           const int j = u[e] >= 0 ? u[e] : n;
           v[e] = at[j]; lf[e] = l[j]; lq[e] = m[j];
         }
-        K->grad(v, kept, t, lf, lq, out);
+        K->grad(v, kept, now, lf, lq, out);
       }
     }
     for (int k = 0; k < c->ntab; k++) {
-      spread_table(&c->tab[k], t, l[c->tab[k].row], gt);
+      if (c->tab[k].row >= 0) spread_table(&c->tab[k], t, l[c->tab[k].row], gt);
       gt += 2 + c->tab[k].n;
     }
     for (int k = 0; k < c->ntab; k++) gt -= 2 + c->tab[k].n;
@@ -798,7 +836,8 @@ int pf_linear(pf_circuit *c, const double *y, int32_t *Ap, int32_t *Ai, double *
   if (!Ap) return nnz;
   double *at = NEW(n, double);
   memcpy(at, y, n * sizeof(double));
-  devices(c, at, 0.0, 1);
+  at_time(c, 0.0, 0);
+  devices(c, at, 1);
   free(at);
   memcpy(Ap, c->Ap, (n + 1) * sizeof(int32_t));
   memcpy(Ai, c->Ai, nnz * sizeof(int32_t));

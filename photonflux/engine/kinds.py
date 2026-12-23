@@ -19,8 +19,8 @@ from typing import Any
 
 import numpy as np
 
-from ..native import Unavailable, _is_complex, _number, _Writer
-from .graph import evaluate, gradient, jacobian, reads, rebuild
+from ..native import _MAX_NODES, Unavailable, _is_complex, _number, _Writer
+from .graph import HELD, evaluate, gradient, jacobian, reads, rebuild
 
 __all__ = ["Model", "Kind", "Param", "Unavailable"]
 
@@ -43,6 +43,55 @@ class Param:
 def _leaf_name(path: tuple) -> str:
     return ".".join(str(getattr(k, "name", getattr(k, "key", getattr(k, "idx", k))))
                     for k in path)
+
+
+@dataclass(frozen=True)
+class Wave:
+    """A waveform a device reads: the row ``row`` of ``bank``, samples ``dt``
+    apart (both graph nodes that depend on parameters only)."""
+
+    bank: np.ndarray
+    dt: int
+    row: int
+
+
+class _Tracer(_Writer):
+    """The writer, with waveforms (:func:`photonflux.tables.lookup`) as inputs."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls["pf_lookup"] = self.lookup
+        self.t = self.s.add("t[0]", fixed=False)
+        self.waves: list[Wave] = []
+
+    def literal(self, x: Any, dtype: Any) -> tuple:
+        x = np.asarray(x)
+        # (too large for nodes: only a lookup can take it)
+        return (x, None, None) if x.size > _MAX_NODES else super().literal(x, dtype)
+
+    def step(self, eqn: Any, args: list) -> list:
+        if eqn.primitive.name == "stop_gradient":
+            return [tuple(None if a is None else np.vectorize(
+                lambda k: self.s.op(HELD, int(k)), otypes=[np.int64])(a)
+                for a in args[0])]
+        if any(len(a) == 3 for a in args) and eqn.params.get("name") != "pf_lookup":
+            raise Unavailable("large constant table")
+        return super().step(eqn, args)
+
+    def lookup(self, t: tuple, dt: tuple, bank: tuple, row: tuple) -> list:
+        if int(t[0]) != self.t:
+            raise Unavailable("a waveform at another time than now")
+        values = bank[0] if len(bank) == 3 else self.known(bank, np.float64)
+        dt, row = int(dt[0]), int(row[0])
+        if values is None or not (self.s.fixed[dt] and self.s.fixed[row]):
+            raise Unavailable("a waveform that varies")
+        for k, w in enumerate(self.waves):
+            if w.bank is values and (w.dt, w.row) == (dt, row):
+                break
+        else:
+            k = len(self.waves)
+            self.waves.append(Wave(values, dt, row))
+        return [(np.array(self.s.add(f"t[{k + 1}]", fixed=False), np.int64), None)]
 
 
 class Model:
@@ -69,10 +118,9 @@ class Model:
 
         closed = jax.make_jaxpr(device)(jnp.zeros(width), 0.0,
                                         *(leaf for _, leaf in named))
-        w = _Writer()
+        w = _Tracer()
         s = self.s = w.s
         self.u = [s.add(f"u[{i}]", fixed=False) for i in range(width)]
-        self.t = s.add("t", fixed=False)
         self.params, args, at = [], [], 0
         self.p: list[int] = []
         for path, leaf in named:
@@ -86,9 +134,10 @@ class Model:
             self.params.append(p)
             at += p.size
         (f, _), (q, _) = w.run(closed.jaxpr, [(np.array(self.u, np.int64), None),
-                                              (np.array(self.t, np.int64), None),
+                                              (np.array(w.t, np.int64), None),
                                               *args], closed.consts)
         self.f, self.q = [int(a) for a in f], [int(a) for a in q]
+        self.waves = w.waves
         self._quiet: dict[frozenset, frozenset] = {}
         self._kinds: dict[tuple, Kind] = {}
 
@@ -113,6 +162,7 @@ class Kind:
     def __init__(self, model: Model, live: tuple[int, ...], name: str) -> None:
         self.model, self.live, self.name = model, live, name
         self.params, self.np = model.params, len(model.p)
+        self.nw = len(model.waves)
         s = model.s
         dead = {model.u[i]: 0.0 for i in range(model.width) if i not in live}
         both = rebuild(s, [model.f[i] for i in live] + [model.q[i] for i in live], dead)
@@ -219,7 +269,8 @@ class Kind:
 
     def _write(self) -> str:
         o = self.out
-        at = "const double *restrict u, const double *restrict c, double t"
+        at = ("const double *restrict u, const double *restrict c, "
+              "const double *restrict t")
         kept = sorted(self.slot, key=self.slot.get)
         code = [self._function("setup", "const double *restrict p, double *restrict c",
                                {"c": kept}, setup=True),
@@ -230,8 +281,9 @@ class Kind:
         have = {"drive": bool(self.t), "eval": bool(self.r), "slope": bool(self.r),
                 "grad": bool(self.np)}
         if have["drive"]:
-            code.append(self._function("drive", "const double *restrict c, double t, "
-                                       "double *restrict b", {"b": o["drive"]}))
+            code.append(self._function(
+                "drive", "const double *restrict c, const double *restrict t, "
+                "double *restrict b", {"b": o["drive"]}))
         if have["eval"]:
             code.append(self._function(
                 "eval", at + ", double *restrict f, double *restrict q",
@@ -251,7 +303,8 @@ class Kind:
         for key, v in flat.items():
             code.append(f"static const int32_t @_i{key}[] = {{"
                         + ", ".join(map(str, v or [0])) + "};")
-        sizes = [self.np, self.nc, self.nu, len(self.z), len(self.r), len(self.g),
+        sizes = [self.np, self.nc, self.nu, len(self.z), len(self.r), self.nw,
+                 len(self.g),
                  len(self.c), len(self.b), len(self.t), len(self.s)]
         fns = ["@_setup", "@_stamp"] + [f"@_{k}" if v else "0" for k, v in have.items()]
         code.append(f'static const pf_kind @ = {{"{self.name}", '
@@ -272,6 +325,16 @@ class Kind:
                                  for x in got], axis=1) if got
                        else np.zeros((len(p), 0)))
         return tuple(out)
+
+    def waves(self, p: np.ndarray) -> list[tuple[np.ndarray, int, float]]:
+        """(bank, row, dt) of each waveform a device with the parameters p reads."""
+        s, m = self.graph, self.model
+        values = {a: p[i] for i, a in enumerate(m.p)}
+        out = []
+        for w in m.waves:
+            dt, row = evaluate(s, [w.dt, w.row], values)
+            out.append((w.bank, int(np.clip(int(row), 0, len(w.bank) - 1)), float(dt)))
+        return out
 
     @functools.cached_property
     def linear(self) -> bool:

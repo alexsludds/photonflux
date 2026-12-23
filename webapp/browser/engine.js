@@ -53,7 +53,8 @@ export async function loadEngine(core) {
           table.set(kind[19 + k], made[name]);
         }
       });
-      new Int32Array(x.memory.buffer, x.kinds(), kinds + 1)[kinds] = put(kind);
+      const entry = put(kind);                  // (may move the memory: view it after)
+      new Int32Array(x.memory.buffer, x.kinds(), kinds + 1)[kinds] = entry;
       return kinds++;
     },
 

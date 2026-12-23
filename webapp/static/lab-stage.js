@@ -54,7 +54,8 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back
 
 // lab = {
 //   id, title, about              dialog id, heading, "What this includes" text
-//   knobs: { name: { label, values, show(v) } }      values [false, true] make a switch, which needs no show
+//   knobs: { name: { label, values, show(v) } }      values [false, true] make a switch, which needs no show.
+//                                  hidden: true for one that the figures set, through data-go
 //   chapters: [{ name, start: {knob: value}, knobs: [names], text, ask,
 //                answers: [[label, reply(state), right]], goal(state) -> [met, message],
 //                spec(state) -> [[ok, what, got]], math(state) -> HTML with TeX in $ or $$,
@@ -62,9 +63,9 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back
 //   stage, extra                  HTML of the plots, and of a block above the buttons
 //   run(values) -> result         measured design; the same object for the same values
 //   draw(state, q)                redraw everything after a change or a resize
-//   edit(state)                   open the current design in the editor
+//   edit(state)                   open the current design in the editor. Leave it out if there is none
 // }
-// state = { now, values, chapter, last, met, answered, base, tried, found, revealed }
+// state = { now, values, chapter, last, met, solved, answered, base, tried, found, revealed }      solved stays true once the goal was met
 function labStage(lab) {
   const { chapters, knobs } = lab, last = chapters.length - 1, isSwitch = k => k.values[0] === false;
   const box = document.createElement("dialog");
@@ -103,6 +104,7 @@ function labStage(lab) {
     const c = chapters[s.chapter], [met, message] = c.goal(s);
     s.met = met;
     if (met) done.add(s.chapter);
+    s.solved = done.has(s.chapter);
     if (met && s.last) s.revealed = true;
     for (const [i, b] of [...q("nav").children].entries()) {
       b.classList.toggle("on", i === s.chapter);
@@ -126,7 +128,7 @@ function labStage(lab) {
     q(".rl-say").textContent = labText(message || reply?.(s) || "");
     q(".rl-say").classList.toggle("met", met);
     q(".rl-next").hidden = s.last || !done.has(s.chapter);
-    q(".rl-edit").hidden = !(s.last || c.edit);
+    q(".rl-edit").hidden = !lab.edit || !(s.last || c.edit);
     lab.draw(s, q);
   }
   function enter(i) {
@@ -137,7 +139,7 @@ function labStage(lab) {
     q(".rl-text").textContent = labText(c.text);
     q(".rl-ask").textContent = c.ask;
     q(".rl-side").scrollTop = 0;
-    for (const name of Object.keys(knobs)) knob(name).hidden = !c.knobs.includes(name);
+    for (const name of Object.keys(knobs)) knob(name).hidden = knobs[name].hidden || !c.knobs.includes(name);
     q(".rl-answers").replaceChildren(...(c.answers || []).map(([label, answer, right]) => {
       const b = document.createElement("button");
       b.textContent = label;

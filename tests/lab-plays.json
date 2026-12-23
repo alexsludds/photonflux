@@ -95,17 +95,30 @@
       [{"r2": 104}, {"kappa": 0.05}, {"phi": 60}, {"current": 100}]
     ]
   },
+  "ec": {
+    "card": "How error correction works",
+    "names": ["EC_CHAPTERS", "ecRun", "EC_KNOBS", "ecStats"],
+    "moves": [
+      [{"ber": 1e-9}, {"ber": 1e-17}],
+      [{"trip": 2}, {"trip": 3}],
+      [{"par": 4}, {"par": 36}],
+      [{"guess": 15}, {"guess": 13}, {"word": 2}, {"guess": 18}, {"word": 3}, {"guess": 31}],
+      [{"set": "even"}, {"at": 2}, {"set": "two"}],
+      [{"miss": 1}, {"miss": 3}, {"copies": 4}],
+      [{"off": 2}, {"off": 3}, {"aligned": true}],
+      [{"hits": 15}, {"hits": 16}],
+      [{"bursts": 16}, {"bursts": 1, "length": 141}]
+    ]
+  },
   "fec": {
-    "card": "Forward error correction",
+    "card": "Error correction on a real link",
+    "needs": ["ec"],
     "names": ["FC_CHAPTERS", "fcRun", "FC_KNOBS", "fcStats"],
     "moves": [
-      [{"flip": 3}, {"flip": 7}],
-      [{"errors": 2}, {"small": "extended"}],
-      [{"hits": 8}, {"rs": "kp4", "hits": 15}, {"hits": 16}],
-      [{"bursts": 16}, {"bursts": 1, "length": 141}],
-      [{"snr": 19.1}, {"code": "kp4"}, {"snr": 17.7}],
+      [{"snr": 17.2}],
       [{"loss": 30}, {"t": 20}],
-      [{"tap": 1}, {"depth": 2}, {"precode": true}],
+      [{"tap": 1}, {"depth": 2}, {"depth": 4}],
+      [{"precode": true}],
       [{"passes": 4}, {"shape": "square", "passes": 10}],
       [{"low": 15.25}, {"soft": 3}],
       [{"pick": "kr4"}, {"job": "cable", "pick": "kp4x4"}, {"job": "fiber", "pick": "inner"}, {"job": "metro", "pick": "ofec"}]

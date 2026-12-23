@@ -33,6 +33,10 @@ def play(page, server, lab, shots, editor):
         shot(f"{i}-start")
         for move in moves:
             for knob, value in move.items():
+                part = box.locator(f"""[data-go='{json.dumps({knob: value}, separators=(",", ":"))}']""")
+                if part.count():         # the figure sets this one
+                    part.click()
+                    continue
                 box.locator(f'[data-knob="{knob}"] input').evaluate(
                     """(e, [names, knob, value]) => {
                       if (e.type === 'checkbox') e.checked = value; else e.value = eval(names[2])[knob].values.indexOf(value);
@@ -57,7 +61,7 @@ def play(page, server, lab, shots, editor):
             page.set_viewport_size({"width": 1440, "height": 900})
         if i < len(spec["moves"]):
             box.locator(".rl-next").click()
-    if editor:
+    if editor and box.locator(".rl-edit").is_visible():
         box.locator(".rl-edit").click()
         expect(box).to_be_hidden()
         page.wait_for_selector("#run-status.ok", timeout=900000)

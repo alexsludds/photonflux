@@ -1,4 +1,4 @@
-"""The error correction lab (webapp/static/fec-lab.js) against independent arithmetic and the Link report."""
+"""The error correction labs (webapp/static/ec-lab.js and fec-lab.js) against independent arithmetic and the Link report."""
 from __future__ import annotations
 
 import numpy as np
@@ -22,7 +22,7 @@ def times(a: int, b: int) -> int:
 @pytest.mark.parametrize("parity", [14, 30])
 def test_encoded_words_vanish_at_every_root(parity):
     data = np.random.default_rng(1).integers(0, 1024, 514).tolist()
-    word = js("fec", "fcEncode(data, parity)", data=data, parity=parity)
+    word = js("ec", "ecEncode(data, parity)", data=data, parity=parity)
     assert word[:514] == data and len(word) == 514 + parity
     root = 1
     for _ in range(parity):

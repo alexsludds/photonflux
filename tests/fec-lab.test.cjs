@@ -3,26 +3,6 @@ const assert = require("node:assert/strict");
 const { get, open, chapters, run } = require("./board-lab.cjs")("fec");
 const knobs = get("FC_KNOBS"), near = (got, want, by, what) => assert.ok(Math.abs(got / want - 1) < by, `${what}: ${got} against ${want}`);
 
-test("the RS codes are those of IEEE 802.3", () => {
-  // Table 91-1, from the highest power down. A single 1 at the end of the data leaves the generator itself as parity.
-  const parity = n => [...get("fcEncode")([...new Array(513).fill(0), 1], n)].slice(514);
-  assert.deepEqual(parity(14), [904, 6, 701, 32, 656, 925, 900, 614, 391, 592, 265, 945, 290, 432]);
-  assert.deepEqual(parity(30), [575, 552, 187, 230, 552, 1, 108, 565, 282, 249, 593, 132, 94, 720, 495, 385, 942, 503, 883, 361, 788, 610, 193, 392, 127, 185, 158, 128, 834, 523]);
-});
-
-test("the RS decoder fixes t errors anywhere and flags t + 1", () => {
-  const trial = get(`(parity, hits, seed) => {
-    const n = 514 + parity, rand = labRandom(seed), flips = new Array(n).fill(0);
-    for (let k = 0; k < hits;) { const i = rand() * n | 0; if (!flips[i]) { flips[i] = 1 + (rand() * 1023 | 0); k++; } }
-    const r = fcTry(parity, flips); return [r.ok, r.left];
-  }`);
-  for (let seed = 1; seed <= 25; seed++) for (const [parity, t] of [[14, 7], [30, 15]]) {
-    assert.deepEqual([...trial(parity, 1 + seed % t, seed)], [true, 0]);
-    assert.deepEqual([...trial(parity, t, seed)], [true, 0]);
-    assert.deepEqual([...trial(parity, t + 1, seed)], [false, t + 1]);
-  }
-});
-
 test("burst sums match counted errors, with a real DFE and precoder", () => {
   // Too few words are lost at useful SNRs, so count at a low one, with codes that can fix less or more.
   const count = get(`(snr, tap, depth, precode, t, words) => {
@@ -44,9 +24,14 @@ test("burst sums match counted errors, with a real DFE and precoder", () => {
 });
 
 test("bursts lose far more words than random errors at the same rate", () => {
-  const at = o => run({ ...chapters[6].start, tap: 1, ...o }).burst, { lost, ber } = at({}), random = get("fcRs")("kp4", ber);
+  const at = o => run({ ...chapters[2].start, tap: 1, ...o }).burst, { lost, ber } = at({}), random = get("fcRs")("kp4", ber);
   assert.ok(random < 1e-10 && lost > 1e3 * random, `${lost} against ${random}`);
   assert.ok(at({ depth: 2 }).lost > 1e-12 && at({ precode: true }).lost > 1e-12 && at({ depth: 2, precode: true }).lost < 1e-12);
+});
+
+test("the precoder example in the text is right", () => {
+  const sent = [1, 2, 1, 2, 0], decided = [1, 3, 0, 3, 0], sums = c => c.map((x, k) => (x + (c[k - 1] || 0)) % 4);
+  assert.deepEqual([sums(sent), sums(decided)], [[1, 3, 3, 3, 2], [1, 0, 3, 3, 3]]);
 });
 
 test("the limits are the known ones", () => {
@@ -55,7 +40,7 @@ test("the limits are the known ones", () => {
   // Shannon for bits at rate 1/2: 11% wrong, a textbook value
   near(get("fcShannon")(.5, false), get("fcGain")(.11003, .5), .001, "bits, rate 1/2");
   // and 0.187 dB of Eb/N0 for a two-level signal decoded from its samples
-  near(20 * Math.log10(get("fcArg")(1e-15)) - 10 * Math.log10(2) - get("fcShannon")(.5, true), .187, .1, "samples, rate 1/2");
+  near(20 * Math.log10(get("ecArg")(1e-15)) - 10 * Math.log10(2) - get("fcShannon")(.5, true), .187, .1, "samples, rate 1/2");
 });
 
 test("soft decoding needs the SNR that the last chapter assumes", () => {
@@ -91,21 +76,18 @@ function met(i, seen = []) {
   const walk = (names, o) => {
     if (names.length) { for (const v of knobs[names[0]].values) walk(names.slice(1), { ...o, [names[0]]: v }); return; }
     const now = run(o);
-    if (c.goal({ now, tried: new Set([run(c.start), ...seen.map(v => run({ ...c.start, ...v })), now]) })[0]) out.push(c.knobs.map(k => o[k]));
+    if (c.goal({ now, tried: new Set([run(c.start), ...seen.map(v => run({ ...c.start, ...v })), now]), answered: true })[0]) out.push(c.knobs.map(k => o[k]));
   };
   walk(c.knobs, c.start);
   return JSON.parse(JSON.stringify(out));
 }
 test("only the right settings finish a chapter", () => {
-  assert.deepEqual(met(0), [[7]]);
-  assert.deepEqual(met(1), [["extended", 2]]);
-  assert.deepEqual(met(2, [{ rs: "kp4", hits: 15 }]), [["kp4", 16]]);
-  assert.deepEqual(met(3, [{ bursts: 1, length: 141 }]), [[8, 2], [16, 1]]);          // two bits on a border hit two symbols
-  assert.deepEqual(met(4), [["kp4", 17.7]]);
-  assert.deepEqual(met(5), [[30, 18], [30, 20], [30, 25], [30, 30]]);
-  assert.deepEqual(met(6), [[1, 2, true]]);
-  assert.deepEqual(met(7, [{ shape: 40, passes: 4 }]), [["square", 10]]);
-  assert.deepEqual(met(8), [[15.25, 3]]);
+  assert.deepEqual(met(0), [[17.2, "kp4"]]);
+  assert.deepEqual(met(1), [[30, 18], [30, 20], [30, 25], [30, 30]]);
+  assert.deepEqual(met(2), [[1, 4]]);
+  assert.deepEqual(met(3), [[2, true]]);
+  assert.deepEqual(met(4, [{ shape: 40, passes: 4 }]), [["square", 10]]);
+  assert.deepEqual(met(5), [[15.25, 3]]);
 });
 test("each link has one code that works", () => {
   const works = Object.keys(get("FC_JOBS")).map(job => Object.keys(get("FC_CODES")).filter(code => get("fcMatch")(job, code).ok.every(Boolean)));
@@ -113,7 +95,7 @@ test("each link has one code that works", () => {
 });
 
 test("a design reaches the circuit", () => {
-  const { ADC1, RXFFE1, CH1 } = open("fec", get("fcDesign")(run({ ...chapters[9].start, job: "fiber", pick: "inner" }))).instances;
+  const { ADC1, RXFFE1, CH1 } = open("fec", get("fcDesign")(run({ ...chapters[6].start, job: "fiber", pick: "inner" }))).instances;
   near(ADC1.settings.noise_rms, .0614, .01, "noise");
   assert.deepEqual([CH1.settings.loss_db, RXFFE1.settings.n_taps], [0, 5]);
 });

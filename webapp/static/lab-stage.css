@@ -225,3 +225,28 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 .lk-figs .fa .fa-p { stroke-width: 2; stroke: var(--k); }
 .lk-figs .fa .fa-dot { fill: var(--ink-2); stroke: none; }
 .lk-figs .fa text { font-size: 10.5px; } .lk-figs .fa .fa-big text { font-size: 13px; }
+
+/* Guided transistor experiments */
+.lk-predict, .lk-takeaway, .lk-hints { margin:0 0 16px; font-size:13px; line-height:1.45; }
+.lk-predict > div { display:grid; gap:5px; margin-top:7px; }
+.lk-predict button { text-align:left; padding:5px 9px; line-height:1.35; }
+.lk-predict [aria-pressed=true] { border-color:var(--electrical); background:var(--press); }
+.lk-predict p { margin:6px 0 0; color:var(--ink-2); }
+.lk-predict p:empty, .lk-hints ol:empty { display:none; }
+.lk-hints ol { margin:8px 0 0; padding-left:18px; }
+.lk-hints li + li { margin-top:6px; }
+.lk-takeaway { border-left:2px solid var(--ok); padding-left:10px; }
+.rl-stage:has(.lk-context) { grid-template-rows:auto auto minmax(200px,1fr); gap:12px; }
+.lk-context { position:sticky; top:0; z-index:1; background:var(--canvas); display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; padding-bottom:9px; border-bottom:1px solid var(--line); font-size:12px; line-height:1.5; color:var(--ink-2); }
+.lk-context > div:first-child { flex:1 1 280px; }
+.lk-context b { color:var(--ink); margin-right:5px; }
+.lk-context strong, .rl-stats dd.lk-pinned { color:var(--electrical); font-weight:600; }
+.lk-tools { display:flex; gap:4px; flex-wrap:wrap; }
+.lk-tools button { font-size:12px; padding:4px 8px; }
+.lk-context small { flex-basis:100%; font-size:12px; }
+.rl-stats dd.lk-pinned { font-size:12px; margin-top:3px; }
+.lk-context + .rl-stats > div { min-width:0; overflow-wrap:anywhere; }
+@media (max-width:900px) {
+  .lab-stage:has(.lk-context) nav { flex-wrap:nowrap; overflow-x:auto; }
+  .lab-stage:has(.lk-context) nav button { white-space:nowrap; }
+}

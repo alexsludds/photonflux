@@ -128,13 +128,15 @@ function labStage(lab) {
     lab.draw(s, q);
   }
   function enter(i) {
+    cancelAnimationFrame(frame);
+    moved = {};
     const c = chapters[i];
     Object.assign(s, { chapter: i, last: i === last, tried: new Set(), answered: false });
     reply = null;
     q("h3").textContent = c.name;
     q(".rl-text").textContent = labText(c.text);
     q(".rl-ask").textContent = c.ask;
-    q(".rl-side").scrollTop = 0;
+    for (const pane of box.querySelectorAll(".rl-body, .rl-side, .rl-math, .rl-stage")) pane.scrollTop = 0;
     for (const name of Object.keys(knobs)) knob(name).hidden = !c.knobs.includes(name);
     q(".rl-answers").replaceChildren(...(c.answers || []).map(([label, answer, right]) => {
       const b = document.createElement("button");

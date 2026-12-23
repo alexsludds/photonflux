@@ -27,10 +27,25 @@ def play(page, server, lab, shots, editor):
         assert box.locator(".lk-figs :is(svg, canvas)").evaluate_all("a => a.every(e => e.clientHeight > 80 || e.getBoundingClientRect().height > 80)")
         assert box.locator(".katex-error").count() == 0
 
+    guided = lab in {"amp", "gm", "tia", "drv", "da"}
     for i, moves in enumerate(spec["moves"], 1):
         expect(box.locator("nav .on")).to_contain_text(f"{i}. ")
         fits()
         shot(f"{i}-start")
+        if guided:
+            expect(box.locator(".lk-context span")).not_to_be_empty()
+            expect(box.locator(".lk-pinned")).to_have_count(0)
+            expect(box.locator(".lk-predict button")).to_have_count(2)
+            expect(box.locator(".lk-hints li")).to_have_count(0)
+            expect(box.locator(".lk-takeaway")).to_be_hidden()
+            if i == 1:
+                box.locator(".lk-predict button").first.click()
+                expect(box.locator(".lk-predict p")).not_to_be_empty()
+                for _ in range(3):
+                    box.locator(".lk-hints button").click()
+                expect(box.locator(".lk-hints li")).to_have_count(3)
+                before = box.locator(".rl-stats dd:first-of-type").all_text_contents()
+                box.get_by_role("button", name="Pin reference").click()
         for move in moves:
             for knob, value in move.items():
                 box.locator(f'[data-knob="{knob}"] input').evaluate(
@@ -45,6 +60,14 @@ def play(page, server, lab, shots, editor):
         expect(box.locator(".rl-say")).to_have_class("rl-say met", timeout=20000)
         fits()
         shot(f"{i}-done")
+        if guided:
+            expect(box.locator(".lk-takeaway")).to_be_visible()
+            if i == 1:
+                assert box.locator(".lk-pinned").all_text_contents() == ["Pinned " + v for v in before]
+                box.get_by_role("button", name="Restore", exact=True).click()
+                assert box.locator(".rl-stats dd:first-of-type").all_text_contents() == before
+                box.get_by_role("button", name="Clear", exact=True).click()
+                expect(box.locator(".lk-pinned")).to_have_count(0)
         if i == 2 or i == len(spec["moves"]):
             page.emulate_media(color_scheme="light")
             shot(f"{i}-light")

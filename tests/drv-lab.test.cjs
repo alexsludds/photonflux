@@ -20,3 +20,18 @@ test("resting voltages hide the stress of switching", () => {
   const r = run({ vc: .25 });
   assert.ok(r.rest < 1.95 && r.peak > 2.8);
 });
+
+test("DC drain sharing can still put a gate outside the model range", () => {
+  const [ds, gs] = get(`(() => {
+    const r = drRun({ ...DR_START, vc: .25 });
+    return [drRestWorst(r), drDcGate(r, 0).gs[1]];
+  })()`);
+  assert.ok(ds < 1.95 && Math.abs(gs - 2.05) < .01);
+});
+
+test("one open eye does not establish a skew window", () => {
+  const c = get("DR_CHAPTERS[5]"), now = get("drGo")(c.start);
+  const center = get("drGo")({ ...c.start, late: 0 });
+  assert.ok(center.eye >= 3.3);
+  assert.equal(c.goal({ now: center, tried: new Set([now, center]) })[0], false);
+});

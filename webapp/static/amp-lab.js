@@ -8,6 +8,7 @@
 const AM = { vdd: FET_VDD, vs: { cg: .3, cd: .6 }, mid: .3, room: .2 };   // source voltages, the cascode's middle node, least drain-source voltage [V]
 const AM_NAMES = { cs: "Common source", deg: "Degenerated source", cg: "Common gate", cd: "Common drain", casc: "Cascode" };
 const AM_FREQ = labLogRange(1e6, 1e11, 101);
+const AM_GHZ = AM_FREQ.findIndex(f => Math.abs(f - 1e9) < 1);
 
 // A gate voltage that makes `w` microns carry `amps`, and the device there. Null when no voltage does.
 function amBias(w, amps, vds, vsb) {
@@ -84,9 +85,9 @@ const amTexU = (x, unit) => {
 };
 // What the three jobs of the last chapter ask for.
 const AM_JOBS = [
-  { name: "Receive a 50 Ω cable", set: { rs: 50, cp: 0, rl: 0, cl: 20e-15 }, want: "Zin of 40 to 60 Ω and a gain of 2", ok: r => r.zin >= 40 && r.zin <= 60 && r.gain >= 2 && !r.starved },
-  { name: "Amplify a 10 kΩ sensor", set: { rs: 1e4, cp: 0, rl: 0, cl: 20e-15 }, want: "a gain of 5 up to 200 MHz", ok: r => r.gain >= 5 && r.bw >= 2e8 && !r.starved },
-  { name: "Drive 300 Ω from 2 kΩ", set: { rs: 2000, cp: 0, rl: 300, cl: 2e-13 }, want: "a gain of 0.7 up to 1 GHz", ok: r => r.gain >= .7 && r.bw >= 1e9 && !r.starved },
+  { name: "Receive a 50 Ω cable", set: { rs: 50, cp: 0, rl: 0, cl: 20e-15 }, want: "|Zin| of 40 to 60 Ω and source-to-output gain ≥ 2 at 1 MHz", ok: r => r.zin >= 40 && r.zin <= 60 && r.gain >= 2 && !r.starved },
+  { name: "Amplify a 10 kΩ sensor", set: { rs: 1e4, cp: 0, rl: 0, cl: 20e-15 }, want: "gain ≥ 5 at 1 MHz and −3 dB bandwidth ≥ 200 MHz", ok: r => r.gain >= 5 && r.bw >= 2e8 && !r.starved },
+  { name: "Drive 300 Ω from 2 kΩ", set: { rs: 2000, cp: 0, rl: 300, cl: 2e-13 }, want: "gain ≥ 0.7 at 1 MHz and −3 dB bandwidth ≥ 1 GHz", ok: r => r.gain >= .7 && r.bw >= 1e9 && !r.starved },
 ];
 const amDone = s => AM_JOBS.map((j, i) => [...s.tried].find(r => r.o.job === i && j.ok(r)));
 const amGo = v => amRun(v.job < 0 ? v : { ...v, ...AM_JOBS[v.job].set });
@@ -116,6 +117,7 @@ function amSheet(svg, { now: r }) {
   const far = x + (casc ? 104 : 72), oy = cd ? foot + 10 : casc ? 45 : 48;
   d.push(dot(x, oy), line([x, oy], [far, oy]), text(x + 40, oy - 6, "out", "a"), cap(far, oy), gnd(far, oy + 34), text(far + 12, oy + 21, amUnit(o.cl, "F")));
   if (o.rl) d.push(line([far, oy], [x + 134, oy]), res(x + 134, oy + 2), line([x + 134, oy], [x + 134, oy + 2]), gnd(x + 134, oy + 32), text(x + 134, oy + 52, amOhm(o.rl), "ref", "middle"));
+  if (r.c) d.push(text(165, 194, `gm ${amUnit(r.gm, "S")}   ·   ${r.starved ? "Low headroom" : `Output bias ${r.c.vout.toFixed(2)} V`}`, "ref", "middle"));
   fetDraw(svg, d, "0 0 330 200");
 }
 const AM_BY_F = { from: 1e6, to: 1e11, log: true, ticks: [[1e6, "1 MHz"], [1e7, "10 MHz"], [1e8, "100 MHz"], [1e9, "1 GHz"], [1e10, "10 GHz"], [9e10, ""]], name: "Frequency" };
@@ -127,7 +129,7 @@ const amFigGain = { name: "Gain from the source to the output", wide: true, lege
     labPlot(svg, { x: AM_BY_F, y: { from: -40, to: 25, name: "Gain (dB)" }, marks: [{ y: 0 }, ...r.bw && r.bw < 9e10 ? [{ x: r.bw, k: "a", text: amHz(r.bw) }] : []],
       lines: [...amTrail(s).slice(-4).map(x => ({ at: fig(x), k: "ref", thin: true })), { at: fig(r), k: "a", wide: true }] });
   } };
-const amFigZin = { name: "Input resistance", legend: [["b", "of the stage"], ["ref", "of the source"]],
+const amFigZin = { name: "Input impedance magnitude", legend: [["b", "of the stage"], ["ref", "of the source"]],
   draw(svg, { now: r }) {
     labPlot(svg, { x: { ...AM_BY_F, ticks: [[1e6, "1 MHz"], [1e8, "100 MHz"], [1e10, "10 GHz"]] }, y: { from: 10, to: 1e7, log: true, ticks: [[10, "10"], [1e3, "1k"], [1e5, "100k"], [1e7, "10M"]], name: "|Zin| (Ω)" },
       marks: [{ y: r.o.rs, text: `Rs ${amOhm(r.o.rs)}` }], lines: [{ at: r.zinAt.map((z, i) => [AM_FREQ[i], z]), k: "b", wide: true }] });
@@ -136,7 +138,7 @@ const amFigZin = { name: "Input resistance", legend: [["b", "of the stage"], ["r
 const amFigMap = { name: "What each stage presents to its neighbours", legend: [["a", "now"], ["ref", "tried"]],
   draw(svg, s) {
     const at = r => ({ x: Math.min(9e6, Math.max(12, r.zin)), y: Math.min(9e3, Math.max(12, r.zout)) }), seen = new Map(amTrail(s).filter(r => r.o.topo !== s.now.o.topo).map(r => [r.o.topo, r]));
-    labPlot(svg, { x: { from: 10, to: 1e7, log: true, ticks: [[10, "10"], [1e3, "1k"], [1e5, "100k"], [1e7, "10M"]], name: "Input resistance (Ω)" }, y: { from: 10, to: 1e4, log: true, ticks: [[10, "10"], [100, "100"], [1e3, "1k"], [1e4, "10k"]], name: "Output resistance (Ω)" },
+    labPlot(svg, { x: { from: 10, to: 1e7, log: true, ticks: [[10, "10"], [1e3, "1k"], [1e5, "100k"], [1e7, "10M"]], name: "|Zin| at 1 MHz (Ω)" }, y: { from: 10, to: 1e4, log: true, ticks: [[10, "10"], [100, "100"], [1e3, "1k"], [1e4, "10k"]], name: "Output resistance (Ω)" },
       notes: [{ x: 14, y: 4.5e3, text: "current in, current out", anchor: "start" }, { x: 8e6, y: 4.5e3, text: "voltage in, current out", anchor: "end" }, { x: 8e6, y: 15, text: "voltage in, voltage out", anchor: "end" }],
       dots: [...[...seen.values()].map(r => ({ ...at(r), k: "ref", text: r.name })), ...s.now.dead ? [] : [{ ...at(s.now), k: "a", r: 6, text: s.now.name }]] });
   } };
@@ -172,7 +174,7 @@ const amMa = r => amTexU(r.gm, "S");
 const amBad = r => r.dead ? "This transistor cannot carry that current at any gate voltage up to 1.8 V." : r.starved ? `RD drops ${(r.o.amps * r.o.rd).toFixed(2)} V, and the transistor has too little left to work with.` : "";
 const AM_MOVES = {
   cs: String.raw`<p>Drive the gate and take the drain. A voltage goes in, a current comes out, and $R_D$ turns it into a voltage:</p>$$A_v\approx-g_mR_D$$`,
-  cg: String.raw`<p>Drive the source and take the drain. The input takes current, and the same current leaves at the drain:</p>$$R_{in}\approx\frac1{g_m}$$`,
+  cg: String.raw`<p>Drive the source and take the drain. At low frequency, nearly all the input signal current reaches the drain:</p>$$R_{in}\approx\frac1{g_m}$$`,
   cd: String.raw`<p>Drive the gate and take the source. The source follows the gate, and it can push hard:</p>$$A_v\approx1,\quad R_{out}\approx\frac1{g_m}$$`,
   deg: String.raw`<p>A resistor under the source lifts it when the current rises, which works against the input:</p>$$A_v\approx-\frac{g_mR_D}{1+g_mR_E}$$`,
   casc: String.raw`<p>A common source feeds a common gate. The lower one makes the current, the upper one passes it on:</p>$$A_v\approx-g_mR_D$$`,
@@ -180,21 +182,27 @@ const AM_MOVES = {
 const AM_CHAPTERS = [
   {
     name: "One device, three jobs", start: AM_OPEN, knobs: ["topo"],
+    predict: ["If a gate draws no DC current, what happens to its input impedance as frequency rises?", "Its magnitude falls", "It stays infinite"],
+    hints: ["Compare the two frequency readings for a gate input.", "A capacitor has |Z| = 1/(2πfC). The source terminal also has a conductive path.", "Try common source, gate and drain. Look for an input near 1/gm."],
+    takeaway: "Connect the signal to the gate to sense voltage, or to the source to accept current. The common terminal stays at AC ground.",
     text: `A transistor has three terminals. Feed a signal into one, take it from another, hold the third still, and there are three useful amplifiers. All of them here use the same NFET at the same
       1 mA. Step through the first three stages and watch the drawing and the map.`,
-    math: ({ now: r }) => String.raw`<p>The voltage between gate and source steers the drain current. That is all the transistor does:</p>
+    math: ({ now: r }) => String.raw`<p>Start with the gate-controlled part of the drain current. Hold the drain and body voltages fixed relative to the source:</p>
       $$i_d=g_m\,v_{gs},\quad g_m=${amMa(r)}$$${AM_MOVES[r.o.topo]}
       <p>Here $1/g_m=${amTexU(1 / r.gm, "Ω")}$. Look for it on the map: each stage puts that small resistance somewhere else, or hides it.</p>`,
     ask: "Try the first three stages. Which one takes in current instead of sensing a voltage?",
     answers: [["Common source", () => "Its input is a gate, which takes no steady current."], ["Common gate", ({ now }) => `Yes. Its input is the source terminal, which looks like about 1/gm.${now.o.topo === "cg" ? "" : " Select it to see."}`, true], ["Common drain", () => "Its input is a gate as well. The low resistance is at its output."]],
     goal(s) {
       const seen = new Set([...s.tried].map(r => r.o.topo)), ok = s.answered && ["cs", "cg", "cd"].every(t => seen.has(t));
-      return [ok, ok ? "Common source: voltage in, current out. Common gate: current in, current out. Common drain: voltage in, voltage out. Every larger amplifier is made of these three moves." : ""];
+      return [ok, ok ? "Common source: voltage in, current out. Common gate: current in, current out. Common drain: voltage in, voltage out. Compare the input impedance at 1 MHz and 1 GHz. Even an insulated gate has capacitance to charge." : ""];
     },
     figs: [amFigSheet, amFigMap, amFigGain],
   },
   {
     name: "Common source: make gain", start: { ...AM_OPEN, rd: 200 }, knobs: ["rd"],
+    predict: ["At fixed current, what does doubling RD do to the output bias?", "Lowers it", "Raises it"],
+    hints: ["Track where the supply voltage drops.", "VDS = VDD − ID·RD. Gain magnitude is about gm·RD while ro is large.", "Try 1 kΩ at 1 mA. Check the remaining VDS before increasing RD."],
+    takeaway: "A larger drain resistance turns current into more voltage gain while consuming DC headroom.",
     text: "This is the only one of the three that has voltage gain and an input that takes no current. It is the default choice, and its first limit is the supply.",
     math: ({ now: r }) => String.raw`<p>The signal current flows in $R_D$ and in the transistor's own output resistance $r_o$:</p>
       $$A_v=-g_m(R_D\parallel r_o)=${labSign(r.av, 1)}$$
@@ -202,18 +210,21 @@ const AM_CHAPTERS = [
       $$V_{DS}=V_{DD}-I_DR_D=${labSign(AM.vdd - r.o.amps * r.o.rd, 2)}\ \text{V}$$
       <p>For a square law $g_m=2I_D/V_{ov}$. With half the supply across $R_D$,</p>
       $$|A_v|\approx\frac{V_{DD}}{V_{ov}}$$
-      <p>The current cancels: with a resistor as the load, more power buys no more gain.</p>`,
-    ask: "Get a gain of 6.5 or more with voltage to spare for the transistor.",
+      <p>For a fixed overdrive and the same voltage drop across the load, scaling current and width together leaves this gain estimate unchanged.</p>`,
+    ask: "Reach a gain magnitude of 6.5 at 1 MHz while leaving at least 0.2 V across the transistor.",
     goal: ({ now: r, tried }) => {
       const ok = !r.starved && r.av <= -6.5;
-      return [ok, ok ? `${amTimes(r.av)}. A larger RD would leave the transistor without voltage, and the gain collapses. Real designs use a second transistor as the load. It carries the current and drops less voltage.` : amBad(r) || (tried.size > 1 ? `${amTimes(r.av)}.` : "")];
+      return [ok, ok ? `${amTimes(r.av)}. Keep increasing RD and eventually the transistor runs out of headroom. Real designs use a second transistor as the load. It carries the current and drops less voltage.` : amBad(r) || (tried.size > 1 ? `${amTimes(r.av)}.` : "")];
     },
     figs: [amFigSheet, amFigRoom, amFigGain],
   },
   {
     name: "Its price: Miller", start: { ...AM_OPEN, rs: 1e4, rd: 1000 }, knobs: ["rd"],
+    predict: ["If the drain moved in phase with the gate, what would happen to Miller loading?", "It would decrease", "It would increase"],
+    hints: ["Think about the voltage across each capacitor.", "The input sees Cgd multiplied by 1 − Av. An inverting gain makes this factor exceed one.", "Compare the bandwidth at 1 kΩ and 400 Ω with the same 10 kΩ source."],
+    takeaway: "The drain moves opposite the gate, so a small Cgd can dominate the input charging time.",
     text: "Now the signal comes from 10 kΩ, as it would from another gain stage. The gain is still there, but only up to a frequency far below what the transistor can do.",
-    math: ({ now: r }) => String.raw`<p>The source charges the gate through $R_s$. The far plate of $C_{gd}$ sits on the output, which moves the other way, $|A_v|$ times as far. The source has to deliver the charge for both plates:</p>
+    math: ({ now: r }) => String.raw`<p>The source charges the gate through $R_s$. The far plate of $C_{gd}$ sits on the output, which moves the other way, $|A_v|$ times as far. This increases the charge that the source must supply to the gate plate:</p>
       $$C_M=C_{gd}\left(1-A_v\right)=${amTexU(r.cgd * (1 - r.av), "F")}$$
       <p>although $C_{gd}$ is only $${amTexU(r.cgd, "F")}$. Then</p>
       $$f_{3dB}\approx\frac1{2\pi R_s\left(C_{gs}+C_M\right)}=${amTexU(1 / (2 * Math.PI * r.o.rs * (r.cgs + r.cgd * (1 - r.av))), "Hz")}$$
@@ -225,6 +236,9 @@ const AM_CHAPTERS = [
   },
   {
     name: "Common gate: take current", start: { ...AM_OPEN, rs: 1e4, cp: 3e-13 }, knobs: ["topo", "amps", "rd"],
+    predict: ["With 300 fF across a current source, what helps the signal settle faster?", "Lower input resistance", "Higher input resistance"],
+    hints: ["Give the photocurrent a path away from the capacitor.", "The input pole scales as 1/[(Rs ∥ Rin)Cp], with Rin ≈ 1/(gm + gmb) at the source terminal.", "Try common gate at 2 mA and RD = 400 Ω."],
+    takeaway: "A low input impedance can preserve fast photocurrent pulses. RD then converts the current to voltage.",
     text: "A photodiode with its bond pad is a current source with 300 fF across it, drawn here as a voltage behind 10 kΩ. High input resistance is now the wrong answer: it leaves the current nowhere to go but into the capacitor.",
     math: ({ now: r }) => String.raw`<p>The current divides between the capacitor and the stage, with a corner at</p>
       $$f_{in}\approx\frac1{2\pi (R_{in}\parallel R_s)C_p}=${amTexU((1 / r.zin + 1 / r.o.rs) / (2 * Math.PI * r.o.cp), "Hz")}$$
@@ -233,7 +247,7 @@ const AM_CHAPTERS = [
       $$\left|\frac{v_{out}}{i_{in}}\right|=${amTexU(r.gain * r.o.rs, "Ω")}$$
       <p>For the common gate that is just about $R_D$. Its gate stands still, so nothing couples back through $C_{gd}$ and there is no Miller effect.</p>
       <p>The catch: the current is passed on and not multiplied, so $R_D$ adds its noise at full size. The noise figure is ${Number.isFinite(r.nf) ? r.nf.toFixed(1) : "–"} dB.</p>`,
-    ask: "Get 4.3 GHz of bandwidth, with 350 Ω or more from input current to output voltage.",
+    ask: "Reach 4.3 GHz of −3 dB bandwidth and at least 350 Ω of transimpedance at 1 MHz.",
     goal({ now: r }) {
       const ok = r.bw >= 4.3e9 && r.gain * r.o.rs >= 350 && !r.starved;
       return [ok, ok ? `${amHz(r.bw)}. The common source managed ${amHz(amRun({ ...AM_START, rs: 1e4, cp: 3e-13 }).bw)}. More bias current lowers 1/gm, and that is how this stage buys speed.` : amBad(r) || (r.o.topo !== "cg" ? "The 300 fF has only high resistances to discharge through. Which stage has a low input resistance?" : r.bw < 4.3e9 ? `${amHz(r.bw)}. It needs a lower 1/gm, or a faster output.` : "Too little output voltage.")];
@@ -242,6 +256,9 @@ const AM_CHAPTERS = [
   },
   {
     name: "Common drain: push hard", start: { ...AM_OPEN, rs: 2000, cp: 0, rl: 300, cl: 2e-13, w: 100, amps: .5e-3 }, knobs: ["topo", "amps"],
+    predict: ["Can a stage with voltage gain below one increase the voltage delivered to a heavy load?", "Yes, by reducing output resistance", "No, it must amplify voltage"],
+    hints: ["Compare the direct voltage divider with a buffered source.", "A follower presents roughly 1/(gm + gmb) to the load. Increase gm to reduce that resistance.", "Select common drain at 2 mA. Compare 1 MHz and 1 GHz separately."],
+    takeaway: "A follower isolates a high-resistance source from a load. At its −3 dB frequency the amplitude is about 71% of its low-frequency value.",
     text: `A node with 2 kΩ of resistance has to drive 300 Ω and 200 fF. Wired straight across, 13% of the signal would survive. The stage in between does not have to add gain. It has to keep the load from
       being felt.`,
     math: ({ now: r }) => String.raw`<p>In a common drain, the source terminal follows the gate. If the load pulls it down, $v_{gs}$ grows and the transistor pushes back:</p>
@@ -252,15 +269,18 @@ const AM_CHAPTERS = [
       <p>$C_{gs}$ has nearly the same signal on both plates, so its charge hardly changes:</p>
       $$C_{in}\approx C_{gd}+C_{gs}(1-A_v)$$
       <p>This is Miller's effect working for us.</p>`,
-    ask: "Deliver at least 75% of the signal, with more than 1 GHz of bandwidth.",
+    ask: "Deliver at least 75% of the signal at 1 MHz and reach a −3 dB bandwidth of at least 1 GHz.",
     goal({ now: r }) {
       const ok = r.gain >= .75 && r.bw >= 1e9;
-      return [ok, ok ? `${Math.round(r.gain * 100)}% up to ${amHz(r.bw)}. The price is headroom: the output sits ${(r.c.vg - r.c.vs).toFixed(2)} V below the gate.` : amBad(r) || (r.o.topo === "cd" ? `${Math.round(r.gain * 100)}%. The output resistance is still ${amOhm(r.zout)}, against a load of 300 Ω.` : r.o.topo === "cg" ? "The 2 kΩ source cannot feed an input that takes current." : `Gain, but only up to ${amHz(r.bw)}. This stage would have to make the gain and drive the load at once.`)];
+      return [ok, ok ? `${Math.round(r.gain * 100)}% at 1 MHz and ${Math.round(100 * 10 ** (r.db[AM_GHZ] / 20))}% at 1 GHz. The −3 dB point is ${amHz(r.bw)}. The price is headroom: the output sits ${(r.c.vg - r.c.vs).toFixed(2)} V below the gate.` : amBad(r) || (r.o.topo === "cd" ? `${Math.round(r.gain * 100)}%. The output resistance is still ${amOhm(r.zout)}, against a load of 300 Ω.` : r.o.topo === "cg" ? "The 2 kΩ source cannot feed an input that takes current." : `Gain, but only up to ${amHz(r.bw)}. This stage would have to make the gain and drive the load at once.`)];
     },
     figs: [amFigSheet, amFigMap, amFigGain],
   },
   {
     name: "Degeneration: trade gain for accuracy", start: { ...AM_OPEN, topo: "deg", re: 0, rs: 200 }, knobs: ["re"],
+    predict: ["When the source follows part of the gate signal, which voltage shrinks?", "Gate-to-source voltage", "The applied input voltage"],
+    hints: ["A rising current raises the voltage across RE.", "The gate-to-source signal shrinks by roughly 1/(1 + gm·RE). Compare harmonics and gain.", "Try RE = 100 Ω and check both distortion and gain."],
+    takeaway: "Degeneration trades voltage gain for linearity by reducing the signal across the nonlinear device.",
     text: "Back to the common source, with a 100 mV sine at its input. The transistor's curve is bent, so harmonics appear at the output. A resistor under the source straightens it.",
     math: ({ now: r }) => String.raw`<p>The current through $R_E$ lifts the source terminal against the input. This is feedback, with a loop gain of $g_mR_E=${(r.gm * r.o.re).toFixed(2)}$:</p>
       $$A_v\approx-\frac{g_mR_D}{1+g_mR_E}\ \to\ -\frac{R_D}{R_E}$$
@@ -268,7 +288,7 @@ const AM_CHAPTERS = [
       <p>The transistor itself sees only</p>
       $$v_{gs}=\frac{v_{in}}{1+g_mR_E}=${(100 / (1 + r.gm * r.o.re)).toFixed(0)}\ \text{mV}$$
       <p>of the 100 mV. Its curve is nearly straight over such a short piece, so distortion falls faster than gain.</p>`,
-    ask: "Get distortion below 1%, and keep a gain of at least 3.",
+    ask: "Get distortion below 1% and keep the stage gain magnitude at or above 3.",
     goal({ now: r }) {
       const { thd } = amCurve(r.o), ok = thd < .01 && -r.av >= 3;
       return [ok, ok ? `${(thd * 100).toFixed(2)}% distortion at a gain of ${amTimes(r.av)}. The noise figure rose from ${amRun({ ...r.o, re: 0 }).nf.toFixed(1)} to ${r.nf.toFixed(1)} dB, because RE adds its noise right at the input.` : thd >= .01 ? `${(thd * 100).toFixed(1)}% distortion.` : `Clean, but the gain is down to ${amTimes(r.av)}.`];
@@ -277,6 +297,9 @@ const AM_CHAPTERS = [
   },
   {
     name: "Cascode: combine two", start: { ...AM_OPEN, rs: 1e4 }, knobs: ["topo", "rd"],
+    predict: ["Which node should move less to reduce Miller loading of the lower FET?", "The lower drain", "The final output"],
+    hints: ["Separate the node producing current from the one producing output voltage.", "The common-gate input looks like 1/(gm + gmb), limiting the lower device’s gain.", "Compare the cascode with common source at RD = 800 Ω."],
+    takeaway: "The cascode keeps the lower drain nearly still while the output swings. The upper device needs voltage headroom.",
     text: "The Miller effect needs a drain that swings. So let a common source make the current, and put a common gate on top to hold its drain still. One bias current feeds both.",
     math: ({ now: r }) => String.raw`<p>The lower drain now sees $1/g_{m2}$ instead of $R_D$, so its own gain is small:</p>
       $$A_1\approx-\frac{g_{m1}}{g_{m2}+g_{mb2}}\approx-1$$
@@ -284,19 +307,22 @@ const AM_CHAPTERS = [
       $$R_{up}\approx r_{o1}\,g_{m2}\,r_{o2}$$
       <p>With a transistor as the load, that is what makes gains of hundreds possible.</p>
       <p>The price is headroom: the lower transistor keeps ${AM.mid} V of the 1.8 V for itself.</p>`,
-    ask: "Get a gain of 6 or more up to at least 240 MHz, from the same 10 kΩ.",
+    ask: "Get an inverting stage gain of at least 6 in magnitude at 1 MHz and a −3 dB bandwidth of at least 240 MHz from 10 kΩ.",
     goal({ now: r }) {
       const ok = r.av <= -6 && r.bw >= 2.4e8 && !r.starved;
-      return [ok, ok ? `Gain ${amTimes(r.av)} up to ${amHz(r.bw)}, against ${amHz(amRun({ ...r.o, topo: "cs" }).bw)} for one transistor with the same RD. Voltage to current, then current to current: each transistor does what it is good at.` : amBad(r) || `Gain ${amTimes(r.av)}, up to ${amHz(r.bw)}.`];
+      return [ok, ok ? `Gain ${amTimes(r.av)} at 1 MHz and bandwidth ${amHz(r.bw)}, against ${amHz(amRun({ ...r.o, topo: "cs" }).bw)} for one transistor with the same RD. Voltage to current, then current to current: each transistor does what it is good at.` : amBad(r) || `Gain ${amTimes(r.av)} at 1 MHz, bandwidth ${amHz(r.bw)}.`];
     },
     figs: [amFigSheet, amFigMiller, amFigGain],
   },
   {
     name: "Pick the stage", start: { ...AM_OPEN, job: 0 }, knobs: ["job", "topo", "amps", "w", "rd"],
+    predict: ["Which input is preferable for sensing voltage from a 10 kΩ sensor?", "High impedance", "A 10 kΩ match"],
+    hints: ["Distinguish cable termination, voltage sensing and heavy-load drive.", "For matching, Rin ≈ Rs. For voltage sensing, Rin ≫ Rs. For buffering, Rout ≪ RL.", "Try a 100 µm common gate at 2 mA for the cable, a cascode for the sensor and a follower for the 300 Ω load."],
+    takeaway: "Choose a topology from the source and load impedances first. Then check gain and bandwidth separately.",
     text: "Three jobs, with three different signal sources and loads. Ask two questions each time: does the source need to be sensed, or does it need somewhere to send its current? And how hard does the load pull?",
     math: ({ now: r }) => String.raw`<p>With $1/g_m=${amTexU(1 / r.gm, "Ω")}$ now:</p>
       $$\begin{array}{l|ccc}\text{common}&|A_v|&R_{in}&R_{out}\\\hline\text{source}&g_mR_D&\infty&R_D\\\text{gate}&g_mR_D&1/g_m&R_D\\\text{drain}&\lesssim1&\infty&1/g_m\end{array}$$
-      <p>The cascode has the first row without the Miller effect.</p>
+      <p>These are unloaded, low-frequency approximations. An insulated gate draws no DC current, but its capacitance draws AC current. Compare the measured input impedance at 1 MHz and 1 GHz. The cascode reduces Miller multiplication.</p>
       <p>A source with a high resistance needs an $R_{in}$ far above it. A cable needs $R_{in}$ equal to its own, or it echoes. A heavy load needs $R_{out}$ far below it.</p>
       <p>This job wants ${AM_JOBS[Math.max(0, r.o.job)].want}.</p>`,
     ask: "Meet all three. A finished job stays finished while you work on the next.",
@@ -304,16 +330,18 @@ const AM_CHAPTERS = [
     goal(s) {
       const done = amDone(s), r = s.now, job = AM_JOBS[Math.max(0, r.o.job)];
       if (done.every(Boolean)) return [true, `Done with ${done.map(x => x.name.toLowerCase()).join(", ")}. The editor opens the stage on screen.`];
-      return [false, job.ok(r) ? "This one is done. Move to the next job." : amBad(r) || (s.tried.size > 1 ? `Zin ${amOhm(r.zin)}, gain ${amTimes(r.gain)}, up to ${amHz(r.bw)}. This job wants ${job.want}.` : "")];
+      return [false, job.ok(r) ? "This one is done. Move to the next job." : amBad(r) || (s.tried.size > 1 ? `Zin ${amOhm(r.zin)}, gain ${amTimes(r.gain)} at 1 MHz, bandwidth ${amHz(r.bw)}. This job wants ${job.want}.` : "")];
     },
     figs: [amFigSheet, amFigMap, amFigGain],
   },
 ];
 
 const amStats = ({ now: r, chapter }) => [
-  ["Voltage gain", r.dead ? "–" : amTimes(r.av), `${r.gain.toFixed(2)}× counting the loss in Rs`],
+  [3, 4, 7].includes(chapter)
+    ? ["Source to output at 1 MHz", r.dead ? "–" : amTimes(r.gain), r.dead ? "" : `Stage gain ${amTimes(r.av)}`]
+    : ["Stage gain at 1 MHz", r.dead ? "–" : amTimes(r.av), r.dead ? "" : `Source to output ${amTimes(r.gain)}`],
   ["Bandwidth", amHz(r.bw), "where the gain is 3 dB down"],
-  ["Input resistance", amOhm(r.zin), `the source has ${amOhm(r.o.rs)}`],
+  ["|Zin| at 1 MHz", amOhm(r.zin), `${amOhm(r.zinAt[AM_GHZ])} at 1 GHz`],
   chapter === 5 ? ["Distortion", r.dead ? "–" : `${(amCurve(r.o).thd * 100).toFixed(2)}%`, "of a 100 mV sine"] : ["Output resistance", amOhm(r.zout), `${(r.o.amps * AM.vdd * 1e3).toFixed(1)} mW from 1.8 V`],
 ];
 
@@ -342,6 +370,7 @@ function initAmpLab(openInEditor) {
     await fetLoad();
     stage ||= labBoard({
       id: "amp-lab", title: "One transistor, three amplifiers", chapters: AM_CHAPTERS, knobs: AM_KNOBS, stats: amStats, run: amGo,
+      assumptions: ({ now: { o } }) => `SKY130 TT, 27 °C · 1.8 V · L 0.15 µm · W ${o.w} µm · ID ${amUnit(o.amps, "A")} · Rs ${amOhm(o.rs)} · Cp ${amUnit(o.cp, "F")} · RL ${o.rl ? amOhm(o.rl) : "open"} · CL ${amUnit(o.cl, "F")} · Gain at 1 MHz · −3 dB bandwidth`,
       about: `One SKY130 nfet_01v8 of 0.15 µm length (two in the cascode) on a 1.8 V supply, described by tables of the PDK's own BSIM4 model at typical process and 27 °C. The lab finds the gate voltage for each bias
         current, then solves the small-signal circuit with every capacitance between gate, drain and source. Distortion follows the full device curves at low frequency. The body is at ground. Bias sources are ideal. The
         noise figure counts thermal noise of the channel, RD and RE at 100 MHz, without flicker noise. Wiring capacitance is left out.`,

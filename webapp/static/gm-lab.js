@@ -34,14 +34,16 @@ const gmSize = labMemo(({ gmid, len, gp, lenp, self }) => {
   return { n, p, own, amps };
 });
 const gmAmp = labMemo(o => {
-  const { n, p, own, amps } = gmSize(o), r = { o, n, p, own, amps };
+  const { n, p, own, amps } = gmSize(o);
+  const lo = gmOverdrive(n), hi = FET_VDD - gmOverdrive(p);
+  const r = { o, n, p, own, amps, lo, hi, swing: 2 * Math.min(GM.vds - lo, hi - GM.vds) };
   if (!amps || amps > .02) return { ...r, amps: null };
   const w = amps / n.id, wp = amps / p.id, gm = n.gm * w, ro = 1 / (n.gds * w + p.gds * wp);
   const net = fetAc({ nodes: ["in", "out"], fets: [{ w, d: "out", g: "in", s: "0", m: n }], parts: [{ r: 1, a: "in", b: "0", quiet: true }, { r: 1 / (p.gds * wp), a: "out", b: "0", quiet: true }, { c: GM.cl + p.cdd * wp, a: "out", b: "0" }] });
   const db = GM_FREQ.map(f => { net.at(f, { in: 1 }); return 20 * Math.log10(Math.hypot(net.re[1] / net.re[0], net.im[1] / net.re[0])); });
   const i = db.findIndex(x => x < 0), gbw = i > 0 ? Math.exp(Math.log(GM_FREQ[i - 1]) + db[i - 1] / (db[i - 1] - db[i]) * Math.log(GM_FREQ[i] / GM_FREQ[i - 1])) : 0;
   const hiss = m => FET_KT4 * (m.gm + m.gds + m.gmb);
-  return { ...r, w, wp, gm, ro, db, gbw, gain: gm * ro, self: own * amps, cin: n.cgg * w, noise: Math.sqrt(hiss(n) * w + hiss(p) * wp) / gm, noiseN: Math.sqrt(hiss(n) * w) / gm, swing: FET_VDD - gmOverdrive(n) - gmOverdrive(p) };
+  return { ...r, w, wp, gm, ro, db, gbw, gain: gm * ro, self: own * amps, cin: n.cgg * w, noise: Math.sqrt(hiss(n) * w + hiss(p) * wp) / gm, noiseN: Math.sqrt(hiss(n) * w) / gm };
 });
 
 // One transistor on its own, for the chapters before the amplifier.
@@ -78,8 +80,8 @@ const GM_KNOBS = {
   len: { label: "Amplifier length", values: [.15, .18, .25, .35, .5, .7, 1], show: gmLen },
   gp: { label: "Load gm/ID", values: labRange(4, 13, 10), show: v => `${v} /V` },
   lenp: { label: "Load length", values: [.15, .18, .25, .35, .5, .7, 1], show: gmLen },
-  self: { label: "Count the transistors' own capacitance", values: [false, true] },
-  byCurrent: { label: "Hold the current, not the voltage", values: [false, true] },
+  self: { label: "Include device capacitance in sizing", values: [false, true] },
+  byCurrent: { label: "Hold the current", values: [false, true] },
   corner: { label: "Process corner", values: ["ss", "tt", "ff"], show: v => ({ ss: "slow", tt: "typical", ff: "fast" })[v] },
 };
 const GM_START = { view: "bias", vgs: 1.2, vds: 1.8, wide: 10, amps: 100e-6, w: 5, gmid: 18, len: .15, gp: 8, lenp: .15, self: true, byCurrent: false, corner: "tt" };
@@ -89,14 +91,14 @@ const gmV = (x, d = 1) => `${x.toFixed(d)} /V`, gmA = x => amUnit(x, "A"), gmNv 
 
 const GM_BY_V = { from: 0, to: 1.4, name: "Gate voltage (V)" }, GM_BY_GMID = { from: 5, to: 22, name: "gm/ID (1/V)" };
 const gmGrid = labRange(.15, 1.4, 70);
-const gmFigCurrent = { name: "Drain current, 10 µm wide", legend: [["a", "BSIM4 tables"], ["ink", "now"]],
+const gmFigCurrent = { name: "Drain current at the selected width", legend: [["a", "BSIM4 tables"], ["ink", "now"]],
   draw(svg, { now: r }) {
-    labPlot(svg, { x: GM_BY_V, y: { from: 1e-9, to: 1e-2, log: true, ticks: [[1e-9, "1 nA"], [1e-6, "1 µA"], [1e-3, "1 mA"]], name: "ID" }, lines: [{ at: gmGrid.map(v => [v, fetAt("n", v, GM.vds, r.o.len).id * 10]), k: "a", wide: true }], dots: [{ x: r.m.vgs, y: r.id, k: "ink", r: 6 }] });
+    labPlot(svg, { x: GM_BY_V, y: { from: 1e-9, to: 1e-2, log: true, ticks: [[1e-9, "1 nA"], [1e-6, "1 µA"], [1e-3, "1 mA"]], name: "ID" }, lines: [{ at: gmGrid.map(v => [v, fetAt("n", v, GM.vds, r.o.len).id * r.w]), k: "a", wide: true }], dots: [{ x: r.m.vgs, y: r.id, k: "ink", r: 6 }] });
   } };
-const gmFigEff = { name: "Transconductance per ampere", wide: true, legend: [["a", "BSIM4 tables"], ["ref", "square law, 2/(VGS − VT)"], ["ink", "now"]],
+const gmFigEff = { name: "Transconductance per ampere", wide: true, legend: [["a", "BSIM4 tables"], ["ink", "now"]],
   draw(svg, { now: r }) {
     labPlot(svg, { x: GM_BY_V, y: { from: 0, to: 32, name: "gm/ID (1/V)" }, marks: [{ y: 15, k: "ok", text: "15" }],
-      lines: [{ at: gmGrid.map(v => [v, v > .69 ? 2 / (v - .63) : NaN]), k: "ref", dash: true }, { at: gmGrid.map(v => [v, fetAt("n", v, GM.vds, r.o.len).gmid]), k: "a", wide: true }], dots: [{ x: r.m.vgs, y: r.m.gmid, k: "ink", r: 6 }],
+      lines: [{ at: gmGrid.map(v => [v, fetAt("n", v, GM.vds, r.o.view === "corner" ? GM_HELD.len : r.o.len, r.o.corner).gmid]), k: "a", wide: true }], dots: [{ x: r.m.vgs, y: r.m.gmid, k: "ink", r: 6 }],
       notes: [{ x: .3, y: 28, text: "weak inversion" }, { x: .76, y: 22, text: "moderate", anchor: "start" }, { x: 1.2, y: 7, text: "strong inversion" }] });
   } };
 const gmFigOutput = { name: "Current against drain voltage", wide: true, legend: [["a", "BSIM4 tables"], ["ref", "the equations"], ["ok", "VDS = Vov"], ["ink", "now"]],
@@ -160,6 +162,22 @@ const gmFigMerit = { name: "Their product", legend: [["a", "gm/ID × fT"], ["ink
     labPlot(svg, { x: GM_BY_GMID, y: { from: 0, to: 400, name: "GHz/V" }, lines: [{ at: s.tried.size > 4 || s.met ? GM_SWEEP.map(g => [g, f(gmDevice("n", g, r.o.len))]) : [], k: "a" }],
       dots: [...[...s.tried].map(x => ({ x: x.o.gmid, y: f(x.m), k: "a", r: 3 })), { x: r.o.gmid, y: f(r.m), k: "ink", r: 6 }] });
   } };
+const gmFigSheet = { name: "Common source with a current-source load", wide: true,
+  draw(svg, { now: r }) {
+    const { line, fet, rail, dot, text, gnd, cap } = fetArt;
+    const parts = [rail(162, 12), text(180, 16, "1.8 V"), fet(162, 12, "b", true),
+      line([128, 37], [110, 37]), text(104, 41, "Fixed bias", "b", "end"),
+      line([162, 62], [162, 92]), dot(162, 77), line([162, 77], [517, 77]),
+      fet(162, 92, "a"), gnd(162, 142), line([128, 117], [110, 117]), text(104, 121, "Ideal input", "a", "end"),
+      text(180, 41, "PFET load", "b"), text(180, 121, "NFET", "a"), text(370, 64, "Output at 0.9 V bias", "ref", "middle")];
+    for (const [x, label, value, k] of [[316, "Cdd,p", r.p.cdd * r.wp, "b"], [416, "Cdd,n", r.n.cdd * r.w, "a"], [517, "CL", GM.cl, "ref"]]) {
+      parts.push(dot(x, 77), cap(x, 77), gnd(x, 111), text(x + 15, 96, label, k), text(x, 140, amUnit(value, "F"), k, "middle"));
+    }
+    if (r.amps) parts.push(text(310, 22, `gm,n = ${amUnit(r.gm, "S")} · ID = ${gmA(r.amps)}`),
+      text(310, 40, `gds,n = ${amUnit(r.n.gds * r.w, "S")} · gds,p = ${amUnit(r.p.gds * r.wp, "S")}`));
+    else parts.push(text(310, 33, "No feasible sizing at this bias", "bad"));
+    fetDraw(svg, parts, "0 0 600 160");
+  } };
 const gmFigBode = { name: "Gain of the finished amplifier", wide: true, legend: [["a", "every capacitance counted"], ["ok", "the target"]],
   draw(svg, { now: r }) {
     labPlot(svg, { x: AM_BY_F, y: { from: -20, to: 40, name: "Gain (dB)" }, marks: [{ y: 0 }, { x: GM.gbw, k: "ok", text: "5 GHz" }], lines: [{ at: r.amps ? r.db.map((v, i) => [GM_FREQ[i], v]) : [], k: "a", wide: true }], dots: r.amps ? [{ x: r.gbw, y: 0, k: "ink", r: 6, text: amUnit(r.gbw, "Hz") }] : [] });
@@ -168,7 +186,7 @@ const gmFigCaps = { name: "What the output has to charge", legend: [["a", "the l
   draw(svg, { now: r }) {
     const own = r.amps ? r.self * 1e15 : 0;
     labPlot(svg, { x: { from: 0, to: 2.4, ticks: [[.6, "load"], [1.7, "transistors"]], name: "" }, y: { from: 0, to: 160, name: "Capacitance (fF)" }, bands: [{ x: [.25, .95], y: [0, 100], k: "a" }, { x: [1.35, 2.05], y: [0, Math.min(160, own)], k: "bad" }],
-      notes: [{ x: .6, y: 104, text: "100 fF", k: "a" }, { x: 1.7, y: Math.min(148, own + 4), text: `${own.toFixed(0)} fF`, k: "bad" }] });
+      notes: [{ x: .6, y: 104, text: "100 fF", k: "a" }, { x: 1.7, y: Math.min(148, own + 4), text: r.amps ? `${own.toFixed(0)} fF` : "No sizing", k: "bad" }] });
   } };
 const gmFigCost = { name: "Current for 5 GHz into 100 fF", legend: [["ref", "load only"], ["a", "with its own capacitance"], ["ink", "now"]],
   draw(svg, s) {
@@ -198,11 +216,11 @@ const gmFigLoad = { name: "The load's share of the noise", legend: [["bad", "PFE
     const v = GM_KNOBS.gp.values.map(gp => gmAmp({ ...r.o, gp })).filter(x => x.amps);
     labPlot(svg, { x: { from: 4, to: 13, name: "Load gm/ID (1/V)" }, y: { from: 0, to: 60, name: "Share of the power (%)" }, marks: [{ y: GM_PART * 100, k: "ok" }], lines: [{ at: v.map(x => [x.o.gp, gmLoadPart(x) * 100]), k: "bad", wide: true }], dots: r.amps ? [{ x: r.o.gp, y: gmLoadPart(r) * 100, k: "ink", r: 6 }] : [] });
   } };
-const gmFigSwing = { name: "Room for the output", legend: [["ok", "free to swing"], ["bad", "needed by a transistor"]],
+const gmFigSwing = { name: "Estimated swing around 0.9 V", legend: [["ok", "symmetric swing"], ["bad", "device headroom"]],
   draw(svg, { now: r }) {
-    const lo = gmOverdrive(r.n), hi = FET_VDD - gmOverdrive(r.p);
-    labPlot(svg, { x: { from: 0, to: 1, ticks: [], name: "" }, y: { from: 0, to: 1.8, name: "Output voltage (V)" }, bands: [{ y: [0, lo], k: "bad" }, { y: [lo, hi], k: "ok" }, { y: [hi, 1.8], k: "bad" }],
-      notes: [{ x: .5, y: lo / 2 - .03, text: `amplifier ${(lo * 1e3).toFixed(0)} mV`, k: "bad" }, { x: .5, y: (lo + hi) / 2, text: `${r.swing.toFixed(2)} V`, k: "ok" }, { x: .5, y: (hi + 1.8) / 2 - .03, text: `load ${(gmOverdrive(r.p) * 1e3).toFixed(0)} mV`, k: "bad" }] });
+    const { lo, hi, swing } = r;
+    labPlot(svg, { x: { from: 0, to: 1, ticks: [], name: "" }, y: { from: 0, to: 1.8, name: "Output voltage (V)" }, bands: [{ y: [0, lo], k: "bad" }, { y: [GM.vds - swing / 2, GM.vds + swing / 2], k: "ok" }, { y: [hi, 1.8], k: "bad" }],
+      notes: [{ x: .5, y: lo / 2 - .03, text: `amplifier ${(lo * 1e3).toFixed(0)} mV`, k: "bad" }, { x: .5, y: GM.vds, text: `${swing.toFixed(2)} Vpp`, k: "ok" }, { x: .5, y: (hi + 1.8) / 2 - .03, text: `load ${(gmOverdrive(r.p) * 1e3).toFixed(0)} mV`, k: "bad" }] });
   } };
 const gmFigCorner = { name: "Transconductance across the corners", wide: true, legend: [["bad", "gate voltage held"], ["ok", "current held"], ["ref", "± 10%"]],
   draw(svg, { now: r }) {
@@ -213,10 +231,13 @@ const gmFigCorner = { name: "Transconductance across the corners", wide: true, l
 
 const gmProduct = r => r.m.gmid * r.m.ft, gmBest = labMemo(({ len }) => Math.max(...GM_KNOBS.gmid.values.map(g => { const m = gmDevice("n", g, len); return m.gmid * m.ft; })));
 const gmLeast = o => Math.min(...GM_KNOBS.gmid.values.map(gmid => gmSize({ ...o, gmid }).amps || Infinity));
-const gmStuck = "No width can do this. Every micron adds more capacitance than its gm can drive at 5 GHz.";
+const gmStuck = "Self-loading leaves too little drive for a practical 5 GHz design. Try a lower gm/ID or a shorter device.";
 const GM_CHAPTERS = [
   {
     name: "From charge to current", start: { ...GM_START, view: "curve", vgs: .8, vds: 1.8 }, knobs: ["vgs", "vds"],
+    predict: ["At fixed gate bias above threshold, where is ID least sensitive to drain voltage?", "In saturation", "Near zero drain voltage"],
+    hints: ["Set the gate voltage for the target current before reducing drain voltage.", "The square law gives Vov ≈ √(2ID L/KW). Saturation starts at VDS ≈ Vov.", "At 200 µA the estimate is 0.43 V overdrive. Add 0.59 V for the gate bias, then try 0.45 V at the drain."],
+    takeaway: "Gate overdrive sets both strong-inversion current and the approximate minimum drain voltage for saturation.",
     text: `Start with the equations. A gate and a channel are the two plates of a capacitor. The gate sets how much charge there is, and the drain pulls it along. Here is a long transistor, 10 µm wide and
       1 µm long, with its source and body grounded.`,
     math: ({ now: r }) => { const L = GM_LAW[1], ov = r.m.vgs - L.vt; return String.raw`<p>Where the channel sits at $V(x)$, the charge per area is what the gate has beyond threshold:</p>
@@ -227,7 +248,7 @@ const GM_CHAPTERS = [
       $$I_D=K\frac WL\left(V_{ov}V_{DS}-\frac{V_{DS}^2}2\right)$$
       <p>This is the <b>triode</b> region. At $V_{DS}=V_{ov}$ the charge at the drain runs out, and the current stops growing. That is <b>saturation</b>:</p>
       $$I_D=\frac K2\frac WL\,V_{ov}^2\,(1+\lambda V_{DS})$$
-      <p>The small $\lambda$ stands for the channel getting shorter as the drain pulls harder. A fit to this device gives $K=220\ \mu\text{A/V}^2$, $V_T=${L.vt}$ V and $\lambda=${L.lam}\ \text{V}^{-1}$. Now:</p>
+      <p>The small $\lambda$ models channel shortening as the drain pulls harder. For a continuous fit the plot multiplies both regions by $1+\lambda V_{DS}$. A fit to this device gives $K=220\ \mu\text{A/V}^2$, $V_T=${L.vt}$ V and $\lambda=${L.lam}\ \text{V}^{-1}$. Now:</p>
       ${ov <= 0 ? `$$V_{ov}=${ov.toFixed(2)}\\ \\text{V}$$<p>Below threshold these equations give no current at all.</p>`
         : `$$V_{ov}=${ov.toFixed(2)}\\ \\text{V},\\quad I_D=${amTexU(gmSquare(r.m.vgs, r.m.vds) * 10, "A")}$$<p>from the ${r.m.vds < ov ? "triode" : "saturation"} equation. The device model says $${amTexU(r.id, "A")}$.</p>`}
       <p>A PFET obeys the same equations with every sign flipped and a smaller $\mu$.</p>`; },
@@ -241,6 +262,9 @@ const GM_CHAPTERS = [
   },
   {
     name: "Slopes: gm and gds", start: { ...GM_START, view: "slope", wide: 10 }, knobs: ["wide"],
+    predict: ["In the square law, what width increase doubles gm at fixed current?", "Fourfold", "Twofold"],
+    hints: ["A wider device carries the same current at less overdrive.", "At constant ID and L, gm scales as √W. Compare that prediction with the device table.", "Start at 40 µm, then try the next width if the model falls short."],
+    takeaway: "The square law predicts diminishing returns with width. Near threshold the measured gm grows even more slowly.",
     text: "An amplifier lives on small changes, so differentiate the current. The same gm comes out in three forms, and each answers a different question. The current is held at 100 µA here, and only the width moves.",
     math: ({ now: r }) => { const L = GM_LAW[1], ov = Math.sqrt(2 * r.id / (L.k * r.w * (1 + L.lam * GM.vds))); return String.raw`<p>In saturation, leaving out the small $\lambda$ term, the gate's slope is</p>
       $$g_m=\frac{\partial I_D}{\partial V_{GS}}=K\frac WL V_{ov}$$
@@ -250,7 +274,7 @@ const GM_CHAPTERS = [
       $$g_{ds}=\frac{\partial I_D}{\partial V_{DS}}\approx\lambda I_D,\quad \frac{g_m}{g_{ds}}\approx\frac2{\lambda V_{ov}}$$
       <p>Divide the last form of $g_m$ by the current:</p>
       $$\boxed{\frac{g_m}{I_D}=\frac2{V_{ov}}}$$
-      <p>So gm/ID is overdrive by another name: how much transconductance each ampere buys. Now:</p>
+      <p>The ratio measures how much transconductance each ampere buys. Only in this square-law approximation is it exactly twice the reciprocal of overdrive. Now:</p>
       $$\begin{array}{l|cc}&\text{equation}&\text{device}\\\hline V_{GS}-V_T\ (\text{V})&${ov.toFixed(3)}&${(r.m.vgs - L.vt).toFixed(3)}\\g_m\ (\text{mS})&${(2e3 * r.id / ov).toFixed(2)}&${(r.gm * 1e3).toFixed(2)}\\g_m/I_D\ (\text{V}^{-1})&${(2 / ov).toFixed(1)}&${r.m.gmid.toFixed(1)}\end{array}$$`; },
     ask: "Double gm to at least 1.31 mS at the same current, in the least width. Which form of gm tells you the width?",
     goal({ now: r, tried }) {
@@ -262,6 +286,9 @@ const GM_CHAPTERS = [
   },
   {
     name: "Below threshold", start: { ...GM_START, view: "weak", vgs: .9 }, knobs: ["vgs"],
+    predict: ["As gate bias falls below threshold, what happens to gm/ID?", "Approaches a finite ceiling", "Grows without limit"],
+    hints: ["Compare the exponential current law to the square law.", "If ID is exponential, its derivative is proportional to ID. Find where ID equals the reference current for IC = 1.", "Try VGS near 0.62 V and read IC."],
+    takeaway: "In weak inversion, gm/ID tends to 1/(nUT). The inversion coefficient locates the transition without a sharp threshold.",
     text: "As overdrive goes to zero, 2/Vov goes to infinity. No device does that. Near threshold a second kind of current takes over, and one more equation joins the two.",
     math: ({ now: r }) => { const L = GM_LAW[1], ic = gmInv(r), root = Math.sqrt(ic); return String.raw`<p>Below threshold the channel is a barrier. Carriers climb it by heat and diffuse across, so the current is exponential, as in a bipolar transistor. With $U_T=kT/q=25.9$ mV,</p>
       $$I_D\propto\frac WL\,e^{(V_{GS}-V_T)/nU_T}$$
@@ -284,6 +311,9 @@ const GM_CHAPTERS = [
   },
   {
     name: "A short transistor", start: GM_START, knobs: ["vgs"],
+    predict: ["At high overdrive, how does velocity saturation affect gm/ID relative to the square law?", "Reduces it", "Raises it"],
+    hints: ["High electric fields limit how fast charge moves.", "The correction subtracts θ/(1 + θVov) from 2/Vov in strong inversion. Use the device curve near threshold.", "Approach 0.74 V from above while watching gm/ID."],
+    takeaway: "A short device departs from the square law. Use measured or simulated device tables at the intended length and bias.",
     text: "Fast circuits use the shortest length, 0.15 µm. The same K still holds, but the field along the channel is almost seven times higher, and carriers stop getting faster. One more factor repairs the equation.",
     math: ({ now: r }) => String.raw`<p>Velocity levels off near $v_{sat}$, so strong inversion loses current as overdrive grows:</p>
       $$I_D=\frac K2\frac WL\,\frac{V_{ov}^2}{1+\theta V_{ov}},\quad\theta\approx\frac{\mu}{2v_{sat}L}$$
@@ -292,12 +322,15 @@ const GM_CHAPTERS = [
       <p>A fit gives $\theta=${GM_LAW[.15].th}\ \text{V}^{-1}$, and other constants moved too: $V_T=${GM_LAW[.15].vt}$ V, $n=${GM_LAW[.15].n}$, and $\lambda=${GM_LAW[.15].lam}\ \text{V}^{-1}$, eight times larger. Joined to weak inversion as before:</p>
       $$\begin{array}{l|c}&g_m/I_D\ (\text{V}^{-1})\\\hline 2/V_{ov}&${r.m.vgs > GM_LAW[.15].vt + .01 ? (2 / (r.m.vgs - GM_LAW[.15].vt)).toFixed(1) : "-"}\\\text{full equation}&${gmEkv(r.m.vgs, .15).gmid.toFixed(1)}\\\text{device}&${r.m.gmid.toFixed(1)}\end{array}$$
       <p>So the equations explain the shape. But every length, drain voltage and process corner needs its own constants, and the capacitances need more. From here on, read the numbers from tables, and use the equations to know what to expect.</p>`,
-    ask: "Bias the transistor at a gm/ID of 15, within half a unit.",
+    ask: "Bias the transistor at a gm/ID of 15, within 0.55 /V.",
     goal: ({ now: r, tried }) => { const ok = Math.abs(r.m.gmid - 15) <= .55; return [ok, ok ? `${r.m.gmid.toFixed(1)} at ${r.m.vgs.toFixed(2)} V, only ${((r.m.vgs - GM_LAW[.15].vt) * 1e3).toFixed(0)} mV above threshold. This is moderate inversion, where 2/Vov is far off and many good analog designs sit.` : tried.size > 1 ? `${r.m.gmid.toFixed(1)}. ${r.m.gmid < 15 ? "Less gate voltage makes it more efficient." : "Too close to weak inversion."}` : ""]; },
     figs: [gmFigCurrent, gmFigShort],
   },
   {
     name: "Width drops out", start: { ...GM_START, view: "size", amps: 100e-6, w: 5 }, knobs: ["amps", "w"],
+    predict: ["If ID and W both double at fixed length and drain voltage, what happens to gm/ID?", "It stays constant", "It doubles"],
+    hints: ["Keep the current per micron fixed to preserve the inversion level.", "Compute ID = gm/(gm/ID), then use the density curve to get W = ID/(ID/W).", "Try 130 µA and 16 µm. Check the two tolerances independently."],
+    takeaway: "Current density fixes gm/ID for a given device and bias. Scaling width and current together scales gm.",
     text: "Two of the same transistor side by side carry twice the current and have twice the gm. So gm/ID cannot depend on width or current alone, only on their ratio. Every width falls on one curve.",
     math: ({ now: r }) => String.raw`<p>Current, $g_m$ and every capacitance grow with $W$, so</p>
       $$\frac{g_m}{I_D}=f\!\left(\frac{I_D}W\right),\quad \frac{I_D}W=${(r.id / r.w * 1e6).toFixed(1)}\ \frac{\mu\text{A}}{\mu\text{m}}$$
@@ -314,6 +347,9 @@ const GM_CHAPTERS = [
   },
   {
     name: "Speed costs efficiency", start: { ...GM_START, view: "speed", gmid: 20 }, knobs: ["gmid"],
+    predict: ["Does the highest gm/ID also maximize transit frequency?", "No, capacitance per ampere rises", "Yes, gm/ID sets speed by itself"],
+    hints: ["Follow the speed and efficiency curves as the bias weakens.", "Compare (gm/ID)·fT with fT ≈ gm/(2πCgg) across the bias range.", "Try gm/ID near 10 /V and compare the product on either side."],
+    takeaway: "A useful compromise depends on the speed target. Maximizing gm/ID alone can leave too much gate capacitance.",
     text: "Then why not always sit in weak inversion? Because a transistor that carries little current per micron still has all the capacitance of that micron.",
     math: ({ now: r }) => String.raw`<p>The transit frequency says how fast a transistor can drive another one like itself:</p>
       $$f_T=\frac{g_m}{2\pi C_{gg}}=${amTexU(r.m.ft, "Hz")}$$
@@ -327,60 +363,78 @@ const GM_CHAPTERS = [
   },
   {
     name: "A first amplifier", start: { ...GM_START, view: "amp", gmid: 16, self: false }, knobs: ["gmid", "self"],
+    predict: ["If sizing ignores both drain capacitances, where will unity gain occur?", "Below the 5 GHz target", "Above the 5 GHz target"],
+    hints: ["Pin the load-only result and inspect the two drain contributions.", "Use gm = 2πfu(CL + Cdd,n + Cdd,p). Both devices grow as the required current rises.", "Keep gm/ID at 16 /V and enable device capacitance in sizing."],
+    takeaway: "Extra width buys transconductance and adds capacitance. Include both effects when solving for current, then verify the AC crossing.",
     text: "Now size something. A common source with a PFET as its load must drive 100 fF with unity gain at 5 GHz. That fixes gm, gm/ID fixes the current, and the table fixes the widths.",
-    math: ({ now: r }) => String.raw`<p>The gain falls to 1 where</p>
+    math: ({ now: r }) => String.raw`<p>For high DC gain and a dominant output pole, unity gain occurs approximately where</p>
       $$g_m=2\pi f_u C$$
       <p>With only the load, $g_m=2\pi\cdot5\ \text{GHz}\cdot100\ \text{fF}=3.14$ mS.</p>
       <p>But the drains hang on the output too, and they grow with the current:</p>
       $$C=C_L+\underbrace{\left(\frac{C_{dd}}{I_D}\bigg|_n+\frac{C_{dd}}{I_D}\bigg|_p\right)}_{c}I_D$$
       <p>Solve both for the current:</p>
       $$I_D=\frac{2\pi f_uC_L}{g_m/I_D-2\pi f_u\,c}${r.amps ? `=${amTexU(r.amps, "A")}` : ""}$$
-      <p>${r.o.self ? "Both terms are counted now." : "The second term is switched off now."}</p>`,
-    ask: "The hand calculation misses the target. Fix it at the same gm/ID, or find another way.",
+      <p>${r.o.self ? "Sizing now counts both drain capacitances." : "Sizing currently assumes only the 100 fF load. The AC simulation always includes both devices."}</p>`,
+    ask: "Include both drain capacitances in sizing and reach at least 4.925 GHz (98.5% of target).",
     goal({ now: r }) { const ok = !!r.amps && r.gbw >= .985 * GM.gbw && r.o.self; return [ok, ok ? `${amUnit(r.gbw, "Hz")} with ${gmA(r.amps)}, in ${r.w.toFixed(0)} µm. The hand calculation gave ${gmA(gmSize({ ...r.o, self: false }).amps)}. The difference is the current that the amplifier needs to drive itself.` : !r.amps ? gmStuck : `${amUnit(r.gbw, "Hz")}. ${r.o.self ? "" : `The transistors themselves add ${(r.self * 1e15).toFixed(0)} fF to the output.`}`]; },
-    figs: [gmFigCaps, gmFigCost, gmFigBode],
+    figs: [gmFigSheet, gmFigCaps, gmFigCost, gmFigBode],
   },
   {
     name: "The cheapest bias", start: { ...GM_START, view: "amp", gmid: 8 }, knobs: ["gmid"],
+    predict: ["At fixed bandwidth, will the highest available gm/ID minimize current?", "No, self-loading can dominate", "Yes, higher efficiency always wins"],
+    hints: ["Follow the required width toward weak inversion.", "The denominator gm/ID − 2πfu·c must stay positive. The capacitance per ampere c rises sharply at low current density.", "Compare 12, 17 and 21 /V. Look for the lowest feasible current."],
+    takeaway: "Choose a bias near the current minimum. A slightly stronger inversion level can save considerable input capacitance.",
     text: "Same target, and the sizing now counts everything. Move toward weak inversion to save current, and keep going.",
     math: ({ now: r }) => String.raw`<p>In the formula</p>
       $$I_D=\frac{2\pi f_uC_L}{g_m/I_D-2\pi f_u\,c}$$
       <p>$g_m/I_D$ rises slowly to the right. The capacitance per ampere $c$ explodes there, because</p>
       $$c=\frac{C_{dd}/W}{I_D/W}$$
       <p>and the current per width falls by decades. Now $g_m/I_D=${r.o.gmid}$, and the amplifier's own capacitance takes $${(2 * Math.PI * GM.gbw * r.own).toFixed(1)}$ of it.</p>
-      <p>Where the two meet, the current is infinite: ${r.amps ? "there is still room" : "that has happened here"}.</p>`,
+      <p>Required current diverges as the denominator approaches zero. The lab stops when less than 2% of the drive remains or current exceeds 20 mA.</p>`,
     ask: "Find the gm/ID that needs the least current.",
     goal({ now: r, tried }) { const ok = !!r.amps && r.amps <= 1.01 * gmLeast(r.o); return [ok, ok ? `${gmA(r.amps)} at gm/ID = ${r.o.gmid}, and ${r.w.toFixed(0)} µm wide. The optimum is flat. One or two units to the left cost a few percent of current and save half of the ${(r.cin * 1e15).toFixed(0)} fF that the stage before has to drive.` : !r.amps ? gmStuck : tried.size > 1 ? `${gmA(r.amps)}, ${r.w.toFixed(0)} µm.` : ""]; },
-    figs: [gmFigCost, gmFigWidth, gmFigBode],
+    figs: [gmFigSheet, gmFigCost, gmFigWidth, gmFigBode],
   },
   {
     name: "Length buys gain", start: { ...GM_START, view: "amp", gmid: 14 }, knobs: ["len", "lenp"],
+    predict: ["Which device should you lengthen first for more gain at fixed gm?", "The one with larger gds", "The one with smaller gds"],
+    hints: ["Both drains share the output voltage, so their currents add.", "The gain magnitude is gm,n/(gds,n + gds,p). Compare the conductances per ampere before changing length.", "Try 0.25 µm for each device and check the 280 µA limit."],
+    takeaway: "Use length where it reduces the largest output conductance. Recheck the current required to drive the added capacitance.",
     text: "At the shortest length, the drain voltage reaches through to the channel, and the gain is poor. Longer transistors hold their current better. They are slower as well, so length is not free.",
     math: ({ now: r }) => String.raw`<p>One transistor alone has at most the intrinsic gain</p>
       $$\frac{g_m}{g_{ds}}=${(r.n.gm / r.n.gds).toFixed(0)}$$
-      <p>which width and current cannot change. The load has its own $g_{ds}$. Per ampere,</p>
+      <p>which is independent of width at a fixed current density. The load has its own $g_{ds}$. Per ampere,</p>
       $$|A|=\frac{(g_m/I_D)_n}{(g_{ds}/I_D)_n+(g_{ds}/I_D)_p}${r.amps ? `=${r.gain.toFixed(0)}` : ""}$$
       $$\begin{aligned}(g_{ds}/I_D)_n&=${(r.n.gds / r.n.id).toFixed(2)}\ \text{V}^{-1}\\(g_{ds}/I_D)_p&=${(r.p.gds / r.p.id).toFixed(2)}\ \text{V}^{-1}\end{aligned}$$
-      <p>The larger one decides. Lengthening the other does nothing but add capacitance.</p>`,
+      <p>Start with the larger term. Reducing the smaller one gives diminishing returns and usually adds capacitance.</p>`,
     ask: "Reach a gain of 25 with no more than 280 µA.",
     goal({ now: r }) { const ok = !!r.amps && r.gain >= 25 && r.amps <= 280e-6; return [ok, ok ? `Gain ${r.gain.toFixed(0)} with ${gmA(r.amps)}. The PFET was the weak one: at 0.15 µm its gm/gds is only ${(gmDevice("p", 8, .15).gm / gmDevice("p", 8, .15).gds).toFixed(0)}.` : !r.amps ? gmStuck : r.gain < 25 ? `Gain ${r.gain.toFixed(0)}. Compare the two gds terms: which transistor leaks more?` : `Gain ${r.gain.toFixed(0)}, but ${gmA(r.amps)} is too much.`]; },
-    figs: [gmFigGain, gmFigCaps, gmFigBode],
+    figs: [gmFigSheet, gmFigGain, gmFigCaps, gmFigBode],
   },
   {
     name: "The load wants the opposite", start: { ...GM_START, view: "amp", gmid: 14, len: .25, lenp: .25, gp: 10 }, knobs: ["gp"],
+    predict: ["At fixed current, how does reducing load gm/ID affect its noise and headroom?", "Less noise, more headroom required", "Less noise, less headroom required"],
+    hints: ["Move toward a quieter PFET until its saturation boundary constrains the output.", "Use 2/(gm/ID) to estimate each voltage margin. Double the smaller distance from 0.9 V to obtain symmetric Vpp.", "Compare load gm/ID of 5, 6 and 7 /V. Watch which target fails at each end."],
+    takeaway: "A quieter load can constrain swing. The nearer saturation boundary limits a sine centered at the chosen bias.",
     text: "The load should only supply current. Its gm does nothing useful, because its gate stands still, but its noise arrives at the output all the same. So bias it for as little gm as you can afford.",
     math: ({ now: r }) => String.raw`<p>Both channels make noise in proportion to their $g_m$. Seen from the input,</p>
       $$\overline{v_n^2}\approx\frac{4kT\gamma}{g_{m,n}}\left(1+\frac{(g_m/I_D)_p}{(g_m/I_D)_n}\right)$$
       <p>The current is common to both, so it cancels in the ratio. Now</p>
       $$\frac{${r.o.gp}}{${r.o.gmid}}=${(r.o.gp / r.o.gmid).toFixed(2)},\quad v_n=${r.amps ? (r.noise * 1e9).toFixed(2) : "–"}\ \text{nV}/\sqrt{\text{Hz}}$$
       <p>Low $g_m/I_D$ means high overdrive, and that takes headroom. To stay saturated a transistor needs about</p>
-      $$V_{DS}\gtrsim\frac{2}{g_m/I_D}=${(gmOverdrive(r.p) * 1e3).toFixed(0)}\ \text{mV}$$`,
-    ask: "Keep the load's share of the noise power to 32%, and leave the output 1.3 V of swing.",
-    goal({ now: r }) { const ok = !!r.amps && gmLoadPart(r) <= GM_PART && r.swing >= 1.3; return [ok, ok ? `${(gmLoadPart(r) * 100).toFixed(0)}% and ${r.swing.toFixed(2)} V. The amplifier wants a high gm/ID, the current source a low one. That holds for every current mirror you will draw.` : !r.amps ? gmStuck : gmLoadPart(r) > GM_PART ? `The load makes ${(gmLoadPart(r) * 100).toFixed(0)}% of the noise.` : `Quiet, but only ${r.swing.toFixed(2)} V of swing.`]; },
-    figs: [gmFigLoad, gmFigSwing, { ...gmFigCost, wide: true }],
+      $$|V_{DS,p}|\gtrsim\frac{2}{(g_m/I_D)_p}=${(gmOverdrive(r.p) * 1e3).toFixed(0)}\ \text{mV}$$
+      <p>By that estimate, the output can lie between $${r.lo.toFixed(2)}$ and $${r.hi.toFixed(2)}$ V. A sine centered at $V_Q=0.9$ V reaches the nearer limit first.</p>
+      $$V_{pp}=2\min(V_Q-V_{min},V_{max}-V_Q)$$
+      <p>At this bias the estimate is ${r.swing.toFixed(2)} Vpp.</p>`,
+    ask: "Keep the load’s noise power share at or below 32% with at least 1.10 Vpp of symmetric swing.",
+    goal({ now: r }) { const ok = !!r.amps && gmLoadPart(r) <= GM_PART && r.swing >= 1.1; return [ok, ok ? `${(gmLoadPart(r) * 100).toFixed(0)}% and ${r.swing.toFixed(2)} Vpp. Lower load gm/ID reduces its noise contribution but costs headroom.` : !r.amps ? gmStuck : gmLoadPart(r) > GM_PART ? `The load makes ${(gmLoadPart(r) * 100).toFixed(0)}% of the noise.` : `Quiet, but only ${r.swing.toFixed(2)} Vpp of swing.`]; },
+    figs: [gmFigSheet, gmFigLoad, gmFigSwing, { ...gmFigCost, wide: true }],
   },
   {
     name: "Hold the current", start: { ...GM_START, view: "corner" }, knobs: ["corner", "byCurrent"],
+    predict: ["If threshold shifts, which bias method should keep gm steadier here?", "Hold ID fixed", "Hold VGS fixed"],
+    hints: ["Compare slow and fast devices at the same gate voltage first.", "At fixed VGS, ΔID/ID ≈ −(gm/ID)ΔVT. Fixing ID lets the gate voltage absorb the shift.", "Visit both slow and fast corners, then hold 250 µA and compare gm with the ±10% band."],
+    takeaway: "For this device a current bias reduces process sensitivity by letting gate voltage track threshold.",
     text: "The wafer that comes back is not the typical one. Threshold and mobility shift from run to run. Take a 25 µm device that carries 250 µA when typical, and look at the slow and the fast corner.",
     math: ({ now: r }) => String.raw`<p>With the gate voltage held, a threshold shift changes the current, exponentially so near weak inversion:</p>
       $$\frac{\Delta I_D}{I_D}\approx-\frac{g_m}{I_D}\,\Delta V_T$$
@@ -399,7 +453,10 @@ const GM_CHAPTERS = [
   },
   {
     name: "Your amplifier", start: { ...GM_START, view: "amp", gmid: 8, gp: 12 }, knobs: ["gmid", "len", "gp", "lenp"],
-    text: "Four choices fix the whole design: a gm/ID and a length for each transistor. Widths and current follow. Unity gain stays at 5 GHz into 100 fF.",
+    predict: ["If only the PFET limits swing, can increasing its gm/ID help?", "Yes, it reduces required headroom", "No, only the NFET controls swing"],
+    hints: ["Separate the gain, noise and headroom constraints before reducing current.", "At 0.9 V bias, 1.35 Vpp leaves 0.225 V at each rail. The 2/(gm/ID) estimate requires both ratios above 8.88 /V.", "Try lengths of 0.35 µm and a load gm/ID of 9 /V. Sweep the amplifier around 18 /V."],
+    takeaway: "Size for speed, then check gain, thermal noise, symmetric swing and current together. A feasible bias must satisfy all four.",
+    text: "Four choices fix the whole design: a gm/ID and a length for each transistor. Widths and current follow. Sizing targets 5 GHz into 100 fF. Check the simulated crossing and estimate symmetric swing around 0.9 V.",
     math: ({ now: r }) => r.amps ? String.raw`<p>What follows from your four numbers:</p>
       $$\begin{array}{l|cc}&\text{amplifier}&\text{load}\\\hline g_m/I_D&${r.o.gmid}&${r.o.gp}\\L\ (\mu\text{m})&${r.o.len}&${r.o.lenp}\\W\ (\mu\text{m})&${r.w.toFixed(1)}&${r.wp.toFixed(1)}\\|V_{GS}|\ (\text{V})&${r.n.vgs.toFixed(2)}&${r.p.vgs.toFixed(2)}\end{array}$$
       $$I_D=${amTexU(r.amps, "A")},\quad C_{in}=${amTexU(r.cin, "F")}$$
@@ -408,18 +465,18 @@ const GM_CHAPTERS = [
     spec: ({ now: r }) => [
       [!!r.amps && r.gain >= GM_LAST.gain, `Gain of ${GM_LAST.gain}`, r.amps ? labFloor(r.gain, 1) : "–"],
       [!!r.amps && r.noise <= GM_LAST.noise, `Noise of ${GM_LAST.noise * 1e9} nV/√Hz or less`, r.amps ? `${(Math.ceil(r.noise * 1e11) / 100).toFixed(2)}` : "–"],
-      [!!r.amps && r.swing >= GM_LAST.swing, `Swing of ${GM_LAST.swing} V`, r.amps ? `${labFloor(r.swing, 2)} V` : "–"],
+      [!!r.amps && r.swing >= GM_LAST.swing, `Symmetric swing ≥ ${GM_LAST.swing} Vpp`, r.amps ? `${labFloor(r.swing, 2)} Vpp` : "–"],
       [!!r.amps && r.amps <= GM_LAST.amps, `${GM_LAST.amps * 1e6} µA or less`, r.amps ? `${Math.ceil(r.amps * 1e6)} µA` : "–"],
     ],
     goal({ now: r }) {
       const ok = !!r.amps && r.gain >= GM_LAST.gain && r.noise <= GM_LAST.noise && r.swing >= GM_LAST.swing && r.amps <= GM_LAST.amps;
       return [ok, ok ? `Done: ${gmA(r.amps)}, ${(r.amps * FET_VDD * 1e3).toFixed(2)} mW. The editor opens the amplifier with these widths, and its gain should cross 1 at ${amUnit(r.gbw, "Hz")}.` : !r.amps ? gmStuck : r.gain < GM_LAST.gain ? "More gain first. Whose gds is larger?" : r.noise > GM_LAST.noise ? "Too noisy. More gm in the amplifier, or less in the load." : r.swing < GM_LAST.swing ? "Too little swing. One of the two has too much overdrive." : "Too much current. Shorten what does not limit the gain, or move the amplifier's gm/ID."];
     },
-    figs: [gmFigGain, gmFigShare, gmFigCost, gmFigSwing],
+    figs: [gmFigSheet, gmFigGain, gmFigShare, gmFigCost, gmFigSwing],
   },
 ];
 
-function gmStats({ now: r }) {
+function gmStats({ now: r, chapter }) {
   if (r.o.view === "curve") {
     const v = r.m.vgs - GM_LAW[1].vt;
     return [["Drain current", gmA(r.id), "10 µm wide, 1 µm long"], ["By the equation", gmA(gmSquare(r.m.vgs, r.m.vds) * 10), "square law"],
@@ -428,7 +485,12 @@ function gmStats({ now: r }) {
   if (r.o.view !== "amp") return [
     ["gm/ID", gmV(r.m.gmid), `at a gate voltage of ${r.m.vgs.toFixed(2)} V`], ["gm", amUnit(r.gm, "S"), `${r.w} µm wide`],
     ["Drain current", gmA(r.id), `${amUnit(r.id / r.w, "A")} per µm`], ["Transit frequency", amUnit(r.m.ft, "Hz"), "gm over 2π times gate capacitance"]];
-  if (!r.amps) return [["Unity gain at", "–", "no width works"], ["Current", "–", ""], ["Gain", "–", ""], ["Width", "–", ""]];
+  if (chapter === 9 || chapter === 11) return [
+    ["Gain", r.amps ? `${r.gain.toFixed(1)}×` : "–", "low frequency"],
+    chapter === 9 ? ["Load noise share", r.amps ? `${(gmLoadPart(r) * 100).toFixed(1)}%` : "–", "of input noise power"] : ["Input noise", r.amps ? gmNv(r.noise) : "–", "thermal density"],
+    ["Symmetric swing", r.amps ? `${r.swing.toFixed(2)} Vpp` : "–", "estimate at 0.9 V bias"],
+    ["Current", r.amps ? gmA(r.amps) : "–", r.amps ? `Unity gain at ${amHz(r.gbw)}` : "outside sizing range"]];
+  if (!r.amps) return [["Unity gain at", "–", "outside sizing range"], ["Current", "–", ""], ["Gain", "–", ""], ["Width", "–", ""]];
   return [["Unity gain at", amUnit(r.gbw, "Hz"), "into 100 fF, target 5 GHz"], ["Current", gmA(r.amps), `${(r.amps * FET_VDD * 1e3).toFixed(2)} mW from 1.8 V`],
     ["Gain", `${r.gain.toFixed(1)}×`, `${(20 * Math.log10(r.gain)).toFixed(1)} dB`], ["Width", `${r.w.toFixed(1)} µm`, `load ${r.wp.toFixed(1)} µm, input ${(r.cin * 1e15).toFixed(0)} fF`]];
 }
@@ -451,6 +513,12 @@ function initGmLab(openInEditor) {
     await fetLoad();
     stage ||= labBoard({
       id: "gm-lab", title: "Sizing by gm/ID", chapters: GM_CHAPTERS, knobs: GM_KNOBS, stats: gmStats, run: gmRun,
+      assumptions: ({ now: r }) => {
+        const o = r.o, process = `SKY130 ${o.corner.toUpperCase()}, 27 °C`;
+        if (o.view === "amp") return `${process} · 1.8 V · Output bias 0.9 V · Ideal input · 100 fF · Thermal noise only · Sizing ${o.self ? "with Cdd" : "load only"} · AC includes Cdd`;
+        const len = o.view === "corner" ? GM_HELD.len : ["curve", "slope", "weak"].includes(o.view) ? 1 : o.len;
+        return `${process} · NFET · L ${len} µm · W ${r.w} µm · VDS ${r.m.vds.toFixed(2)} V · Body tied to source${o.view === "corner" ? o.byCurrent ? " · Fixed ID" : " · Fixed VGS" : ""}`;
+      },
       about: `SKY130 nfet_01v8 and pfet_01v8 at 27 °C with half of the 1.8 V supply across each, from tables of the PDK's own BSIM4 model at seven lengths and three process corners. The constants in the equations are fits to those tables. Widths are multiples of a 5 µm finger,
         fractions allowed. The finished amplifier is solved with all of its device capacitances and an ideal voltage at its input, so its input capacitance is a cost for the stage before it. The noise is thermal
         channel noise, without flicker noise, which would favour longer devices. Overdrive uses the rule 2/(gm/ID). Drain junctions are the PDK model's defaults, so a real layout adds capacitance.`,

@@ -1,7 +1,7 @@
 // "A quiet receiver front end": a full-screen lab on the noise and the bandwidth of an
 // inverter transimpedance amplifier in SKY130, and on what an equalizer after it changes.
 //
-// Every design is judged by its receiver sensitivity: the least optical modulation amplitude for a bit error rate of 1e-12.
+// Every design is judged by its receiver sensitivity: the least optical modulation amplitude for a bit error rate of 1e-12, or 2.4e-4 with FEC.
 // tests/test_tia_lab.py holds the amplifier to the circuit solver.
 // Needs lab-stage.js, lab-kit.js, eq-lab.js (eqTail), fet-lab.js and amp-lab.js (amUnit, amTexU).
 
@@ -128,7 +128,7 @@ const tiRun = labMemo(o => {
     delay[i] = -Math.atan2(b, a) / 2 / Math.PI / TI_DF;
   }
   delay[0] = delay[1];
-  const band = delay.slice(0, Math.round(TI_NYQ / TI_DF) + 1), sum = a => a.reduce((s, x) => s + x, 0) * TI_DF, own = front.noise, rfPart = sum(own.rf), fetPart = sum(own.fet), m = o.r ? null : tiDevice({});
+  const band = delay.slice(0, Math.round(TI_NYQ / TI_DF) + 1), sum = a => (a.reduce((s, x) => s + x, 0) - .5 * a[0]) * TI_DF, own = front.noise, rfPart = sum(own.rf), fetPart = sum(own.fet), m = o.r ? null : tiDevice({});
   const r = { o, front, z0, db, bw, peak: Math.max(...db), delay, gdv: Math.max(...band) - Math.min(...band), rfPart, fetPart, vn: Math.sqrt(rfPart + fetPart), pulse: pick.pulse, best: pick.best, watts: m ? m.id * o.w * FET_VDD : 0 };
   r.hiss = r.vn / z0;                       // input-referred noise, rms
   r.amps = r.best ? r.best.amps : Infinity;
@@ -186,6 +186,11 @@ const tiEye = r => r.eyeSeen ||= (() => {
     a[i] = a[n - i] = x * g[2 * i]; b[i] = x * g[2 * i + 1]; b[n - i] = -b[i];
   }
   labFft(a, b, true);
+  // The sampler adds independent noise before the FFE, as in tiLeast.
+  if (r.o.view !== "link") {
+    const noise = labNormals(n, 11);
+    for (let i = 0; i < n; i++) a[i] += TI.slicer * noise[i];
+  }
   const y = new Float64Array(n), phase = at + pre * LAB_OSR, size = h * TI_SHOW;
   for (let i = 0; i < n; i++) {
     let s = 0;
@@ -243,7 +248,7 @@ const tiArt = d => ({
     if (b) d.push(fetArt.text(x + w / 2, top + 27, b, k, "middle"));
   },
   // the comparator that decides, from x on
-  decide: (x, y, note) => d.push(`<path class="fa-p lk-ink" d="M${x} ${y - 22}v44L${x + 38} ${y}z"/>`, fetArt.line([x + 14, y - 40], [x + 14, y - 14]), fetArt.text(x + 14, y - 46, "clock, 25 GHz", "ref", "middle"), note ? fetArt.text(x + 44, y - 12, note) : ""),
+  decide: (x, y) => d.push(`<path class="fa-p lk-ink" d="M${x} ${y - 22}v44L${x + 38} ${y}z"/>`, fetArt.line([x + 14, y - 40], [x + 14, y - 14]), fetArt.text(x + 14, y - 46, "clock, 25 GHz", "ref", "middle")),
 });
 // Everything between the light and the decided bits, as the settings have it now. `coil` shows the coil's place even when it is empty.
 const tiBench = coil => ({ name: coil ? "The testbench, with a coil between the two capacitances" : "The testbench", wide: true,
@@ -254,17 +259,17 @@ const tiBench = coil => ({ name: coil ? "The testbench, with a coil between the 
     d.push(text(8, 68, "25 Gb/s light", "b"), rail(74, 16), line([74, 16], [74, 31]), line([74, 49], [74, y]));
     shape("M64 49h20L74 32zM64 31h20", "b");
     d.push(line([74, y], [112, y]), dot(112, y), cap(112, y), gnd(112, y + 34), text(112, y + 56, coil ? "diode, 80 fF" : "80 fF", "ref", "middle"));
-    under(92, "photodiode");
+    under(92, "diode, 0.9 A/W");
     // the front end
     if (coil || o.lin) d.push(line([112, y], [128, y]), o.lin ? turns(128, y) : line([128, y], [178, y]), line([178, y], [206, y]), text(153, y - 14, o.lin ? `${Math.round(o.lin * 1e12)} pH` : "coil: none", "a", "middle")); else d.push(line([112, y], [206, y]));
-    if (coil) d.push(dot(190, y), cap(190, y), gnd(190, y + 34), text(190, y + 56, `gate, ${(tiDevice({}).cgg * o.w * 1e15).toFixed(0)} fF`, "a", "middle"));
+    if (!o.r) d.push(dot(190, y), cap(190, y), gnd(190, y + 34), text(190, y + 56, `gate, ${(tiDevice({}).cgg * o.w * 1e15).toFixed(0)} fF`, "a", "middle"));
     if (o.r) d.push(line([206, y], [300, y]), dot(224, y), res(224, y), gnd(224, y + 40), text(238, y + 24, amOhm(o.r), "a"));
     else {
       d.push(dot(200, y), line([200, y], [200, 26], [215, 26]), res(215, 26, false), line([255, 26], [272, 26], [272, y]), dot(272, y), line([250, y], [300, y]), text(235, 14, amOhm(o.rf), "a", "middle"));
       shape(`M206 ${y - 21}v42L242 ${y}zM242 ${y}a4 4 0 1 0 8 0a4 4 0 1 0 -8 0`, "a");
       d.push(text(234, y + 32, `${o.w} µm`, "a", "middle"));
     }
-    under(236, o.r ? "a resistor" : "transimpedance amplifier");
+    under(236, o.r ? "a resistor" : "inverter, Wp = 2 Wn");
     d.push(dot(300, y), cap(300, y), gnd(300, y + 34), text(300, y + 56, "30 fF", "ref", "middle"));
     // what lies between the front end and the decision
     let x = 300;
@@ -278,7 +283,9 @@ const tiBench = coil => ({ name: coil ? "The testbench, with a coil between the 
       d.push(line([sum + 8, y], [end, y]), dot(end + 50, y), line([end + 50, y], [end + 50, y + 55], [end + 34, y + 55]), line([end - 26, y + 55], [sum, y + 55], [sum, y + 8]));
       box(end - 26, 60, y + 38, "DFE", o.dfe > 1 ? `${o.dfe} taps` : "1 tap", "a");
     }
-    decide(end, y, "1 mV rms noise");
+    decide(end, y);
+    const sample = o.gd ? 398 : 312;
+    d.push(text(404, 18, "1 mV rms sampler noise", "ref", "middle"), line([404, 25], [sample, 25], [sample, y]), dot(sample, y));
     if (o.fec) { box(end + 62, 42, y - 17, "FEC", "", "a"); d.push(line([end + 104, y], [end + 114, y])); }
     d.push(line([end + 38, y], [end + (o.fec ? 62 : 66), y]), text(end + (o.fec ? 118 : 70), y + 4, "bits", "ink"));
     under(end + 20, "decision");
@@ -309,7 +316,7 @@ const tiLinkBench = taps => ({ name: "The testbench: no receiver, no noise, no l
     fetDraw(svg, d, `0 0 ${end + 110} 184`);
   } });
 const TI_LOW = labRange(0, 12.5, 51), TI_TO_NYQ = { from: 0, to: 12.5, name: "Frequency (GHz)" };
-const tiLinkLoss = taps => ({ name: "Loss", legend: taps ? [["d", "link"], ["b", "FFE"], ["a", "both"]] : [["d", "link: none, at any delay"]],
+const tiLinkLoss = taps => ({ name: "Magnitude response", legend: taps ? [["d", "link"], ["b", "FFE"], ["a", "both"]] : [["d", "link: none, at any delay"]],
   draw(svg, { now: r }) {
     const ffe = TI_LOW.map(f => [f, tiFilter(r.taps, 1, f * 1e9).db]);
     labPlot(svg, { x: TI_TO_NYQ, y: { from: -8, to: 8, name: "dB" }, lines: taps ? [{ at: ffe, k: "a", wide: true }, { at: ffe, k: "b", dash: true }, { at: [[0, 0], [12.5, 0]], k: "d" }] : [{ at: [[0, 0], [12.5, 0]], k: "d", wide: true }] });
@@ -327,36 +334,12 @@ const tiFigHalves = { name: "One bit, in two halves", legend: [["b", "below 6 GH
 const tiFigWhole = { name: "One bit", legend: [["ref", "before the FFE"], ["a", "after it"], ["ink", "sampled"]],
   draw(svg, { now: r }) { labPlot(svg, { x: TI_ONE, y: { from: -.5, to: 1.2, name: "Of the bit" }, marks: [{ y: 0 }], lines: [{ at: tiBits(r.before), k: "ref", dash: true }, { at: tiBits(r.pulse.map(x => x / r.h)), k: "a", wide: true }], dots: tiSampled(r, r.h) }); } };
 
-// The same receiver with and without the delay: the magnitude is the same curve.
-const tiFigSame = { name: "Loss: the delay slider does not touch it", legend: [["ref", "without delay"], ["a", "with delay"]],
-  draw(svg, { now: r }) {
-    const line = q => q.db.map((v, i) => [TI_HZ[i] / 1e9, v]).slice(0, 65);
-    labPlot(svg, { x: { from: 0, to: 20, name: "Frequency (GHz)" }, y: { from: -15, to: 5, name: "Against DC (dB)" }, marks: [{ x: 12.5, k: "ok", text: "Nyquist" }], lines: [{ at: line(r), k: "a", wide: true }, { at: line(tiRun({ ...r.o, gd: 0 })), k: "ref", dash: true }] });
-  } };
-const tiFigUndo = { name: "Group delay: all that changes", legend: [["d", "before"], ["b", "FFE"], ["a", "after"]],
-  draw(svg, { now: r }) {
-    const at = i => r.delay[i] - r.delay[1], ffe = i => r.o.ffe ? tiFilter(r.best.taps, r.best.pre, TI_HZ[i]).delay : 0, bins = labRange(1, 32, 32), line = f => bins.map(i => [TI_HZ[i] / 1e9, f(i) * 1e12]);
-    labPlot(svg, { x: TI_TO_NYQ, y: { from: -60, to: 100, name: "Against DC (ps)" }, marks: [{ y: 0 }], lines: r.best ? [{ at: line(at), k: "d" }, ...r.o.ffe ? [{ at: line(i => ffe(i) - ffe(1)), k: "b" }, { at: line(i => at(i) + ffe(i) - ffe(1)), k: "a", wide: true }] : []] : [{ at: line(at), k: "d" }] });
-  } };
-const tiStems = r => r.best && r.o.ffe ? r.best.taps.map((w, i) => [i - r.best.pre, w]) : [];
-const tiFigTaps = { name: "The taps", legend: [["ref", "without delay"], ["a", "FFE now"], ["d", "DFE now"]],
-  draw(svg, { now: r }) {
-    const old = tiRun({ ...r.o, gd: 0 }), fed = r.best ? r.best.fed.map((x, i) => [i + 1.15, -x / r.best.h]) : [];
-    labPlot(svg, { x: { from: -4.6, to: 4.6, ticks: [[-4, "−4"], [-3, "−3"], [-2, "−2"], [-1, "early"], [0, "main"], [1, "late"], [2, "+2"], [3, "+3"], [4, "+4"]], name: "Bits from the main tap" }, y: { from: -.7, to: 1.1, name: "Weight" }, marks: [{ y: 0 }],
-      stems: [{ at: tiStems(old).map(([x, w]) => [x - .15, w]), k: "ref" }, { at: tiStems(r), k: "a" }, { at: fed, k: "d" }], notes: r.o.ffe || r.o.dfe ? [] : [{ x: 0, y: .3, text: "no taps" }] });
-  } };
-const tiFigEvolve = { name: "How the FFE taps move with delay", legend: [["a", "early tap"], ["b", "late tap"], ["ref", "the others"]],
-  draw(svg, { now: r }) {
-    const all = r.o.ffe ? tiOver(r.o, "gd").filter(q => q.best) : [], tap = k => all.map(q => [q.o.gd * 1e12, q.best.taps[q.best.pre + k] ?? 0]), reach = Math.min(3, (r.o.ffe - 1) / 2), far = [];
-    for (let k = 2; k <= reach; k++) far.push(k, -k);
-    labPlot(svg, { x: { from: 0, to: 80, name: "Delay at 12.5 GHz (ps)" }, y: { from: -.6, to: .4, name: "Weight" }, marks: [{ y: 0 }, { x: r.o.gd * 1e12, k: "ink" }], lines: all.length ? [...far.map(k => ({ at: tap(k), k: "ref", thin: true })), { at: tap(-1), k: "a", wide: true }, { at: tap(1), k: "b", wide: true }] : [], notes: all.length ? [] : [{ x: 40, y: .1, text: "add FFE taps to see them move" }] });
-  } };
 const tiFigMag = { name: "From diode current to voltage", legend: [["a", "now"], ["ref", "200 Ω resistor"], ["ok", "Nyquist"]],
   draw(svg, { now: r }) {
     const line = q => q.db.map((v, i) => [TI_HZ[i], v + 20 * Math.log10(q.z0)]).slice(1);
     labPlot(svg, { x: TI_BY_F, y: { from: 20, to: 75, name: "dBΩ" }, marks: [{ x: TI_NYQ, k: "ok" }], lines: [{ at: line(tiRun({ ...TI_START, r: 200 })), k: "ref", dash: true }, { at: line(r), k: "a", wide: true }], dots: [{ x: r.bw, y: 20 * Math.log10(r.z0) - 3, k: "ink", r: 5, text: tiGhz(r.bw) }] });
   } };
-const tiFigEye = { name: "Eye at 100 µA, at the decision", canvas: true,
+const tiFigEye = { name: "Eye at 100 µA including sampler noise", canvas: true,
   draw(canvas, { now: r }) { const e = tiEye(r); labDrawEye(canvas, e.y, e.phase, [-2.4, 2.4], LAB_INKS.a, [], .11); } };
 const tiFigHiss = { name: "Noise as a current at the input", legend: [["b", "resistor"], ["bad", "transistors"]],
   draw(svg, { now: r }) {
@@ -381,9 +364,9 @@ const tiFigMap = { name: "Receiver sensitivity over the design space", wide: tru
     labPlot(svg, { x: TI_RF, y: TI_W, bands: cells.map(q => { const i = W.indexOf(q.o.w), j = R.indexOf(q.o.rf); return { x: [tiEdge(R, j, -1), tiEdge(R, j, 1)], y: [tiEdge(W, i, -1), tiEdge(W, i, 1)], k: "a", o: Math.max(.04, Math.min(.95, ((r.o.fec ? -8.5 : -5) - q.dbm) / 10)) }; }),
       dots: [...bare ? [{ x: bare.o.rf, y: bare.o.w, k: "ref", r: 5 }] : [], ...show ? [{ x: best.o.rf, y: best.o.w, k: "ok", r: 9 }] : [], { x: r.o.rf, y: r.o.w, k: "ink", r: 5 }], notes: show ? [] : [{ x: 700, y: 130, text: "each design you try fills its cell" }] });
   } };
-const tiFigCloud = { name: "The same designs by noise and bandwidth", wide: true, legend: [["a", "all designs"], ["ok", "within 0.3 dB of the best"], ["ink", "now"]],
+const tiFigCloud = { name: "The same designs by noise and bandwidth", wide: true, legend: [["a", "all designs"], ["ok", "within 0.2 dB of the best"], ["ink", "now"]],
   draw(svg, s) {
-    const r = s.now, all = tiMapOf(r), show = s.met || s.tried.size > 5, best = tiLess(all), dot = q => ({ x: q.bw / 1e9, y: q.hiss * 1e6, k: show && q.dbm < best.dbm + .3 ? "ok" : "a", r: show && q.dbm < best.dbm + .3 ? 5 : 2.5 });
+    const r = s.now, all = tiMapOf(r), show = s.met || s.tried.size > 5, best = tiLess(all), dot = q => ({ x: q.bw / 1e9, y: q.hiss * 1e6, k: show && q.dbm <= best.dbm + .2 ? "ok" : "a", r: show && q.dbm <= best.dbm + .2 ? 5 : 2.5 });
     labPlot(svg, { x: { from: 1, to: 30, log: true, ticks: [1, 2, 5, 10, 20], name: "Bandwidth (GHz)" }, y: { from: .15, to: 12, log: true, ticks: [.2, .5, 1, 2, 5, 10], name: "Input noise (µA rms)" }, marks: [{ x: 12.5, k: "ref", text: "Nyquist" }], dots: [...(show ? all : all.filter(q => s.tried.has(q))).map(dot), { x: r.bw / 1e9, y: r.hiss * 1e6, k: "ink", r: 6 }] });
   } };
 const tiFigPulse = { name: "One bit at the decision", legend: [["ref", "before"], ["a", "after the equalizer"], ["ok", "main cursor"]],
@@ -394,25 +377,31 @@ const tiFigPulse = { name: "One bit at the decision", legend: [["ref", "before"]
     b.rest.forEach((x, i) => { const k = i - n; after.push([k < b.pre ? k - b.pre : k - b.pre + b.fed.length + 1, x / b.h]); });
     labPlot(svg, { x: { from: -3, to: 8, name: "Bits" }, y: { from: -.5, to: 1.2, name: "Of the main cursor" }, marks: [{ y: 0 }], lines: [{ at: b.cursors.map((x, i) => [i - n, x / big]), k: "ref", dash: true }], stems: [{ at: after.filter(p => p[0] <= 8), k: "a" }, { at: [[0, 1]], k: "ok" }], dots: b.fed.map((x, i) => ({ x: i + 1, y: 0, k: "ink", r: 4 })) });
   } };
-const tiShut = "The eye is closed. No optical power helps, because the interference grows with it.";
-const tiCost = r => r.best ? r.dbm - tiRun({ ...r.o, gd: 0 }).dbm : 99;
+const tiShut = "No solution up to 3 mA of diode swing. Check how much of each bit spills into the next sample.";
 const TI_CHAPTERS = [
   {
     name: "Only a resistor", start: { ...TI_START, r: 800 }, knobs: ["r"],
+    predict: ["If R doubles, what happens to total resistor noise in an ideal RC circuit?", "It stays constant", "It doubles"],
+    hints: ["Look at both the noise density and bandwidth.", "Compare RC with the 40 ps bit period.", "Try 150, 200 and 300 Ω."],
+    takeaway: "Large R improves signal relative to sampler noise, but slow charging mixes adjacent bits.",
     text: `The drawing is the whole testbench. Light at 25 Gb/s makes a current in the photodiode, something turns that current into a voltage, and a clocked comparator decides each bit. For now that something is a resistor.
       The score is the receiver sensitivity: the smallest optical swing that gives one error in 10¹² bits. Lower is better.`,
-    math: ({ now: r }) => String.raw`<p>The signal grows with $R$, the thermal noise only with $\sqrt R$:</p>
-      $$V=IR,\qquad \overline{v_n^2}=\frac{kT}{C}$$
-      <p>So make $R$ large. But the diode has to charge its own capacitance through it:</p>
+    math: ({ now: r }) => String.raw`<p>At DC, $V=IR$. Doubling $R$ doubles the low-frequency noise power density but halves the bandwidth. For an ideal RC circuit,</p>
+      $$S_v(0)=4kTR$$
+      $$v_{n,\mathrm{rms}}=\sqrt{\int_0^\infty S_v(f)\,df}=\sqrt{kT/C}$$
+      <p>The total resistor noise stays constant. The sampler adds 1 mV rms independently. Increasing $R$ helps against both until the diode and load ($C=110$ fF) charge too slowly.</p>
       $$f_{3dB}=\frac{1}{2\pi RC}=${amTexU(r.bw, "Hz")}$$
       <p>A bit lasts 40 ps, and the time constant now is ${(r.o.r ? r.o.r * 110e-15 * 1e12 : 0).toFixed(0)} ps. If the voltage has not settled when the next bit comes, the bits mix.</p>
       <p>Assumed until a chapter says otherwise: two-level signals, no equalizer or other DSP, no error correction, and a clock without jitter.</p>`,
-    ask: "Find the resistor with the best receiver sensitivity.",
+    ask: "Find a resistor within 3% of the lowest required optical swing.",
     goal(s) { const r = s.now, best = tiLess(tiOver(r.o, "r")), ok = r.amps <= 1.03 * best.amps; return [ok, ok ? `${tiSens(r)} with ${amOhm(r.o.r)}. Below it the signal drowns in the comparator's noise, above it the bits smear. The same tug of war runs through this whole lab.` : !r.best ? tiShut : s.tried.size > 1 ? `${tiSens(r)}, with ${tiGhz(r.bw)} of bandwidth.` : ""]; },
     figs: [tiFigBench, tiFigSensR, tiFigEye, { ...tiFigMag, wide: true }],
   },
   {
     name: "Add an amplifier", start: { ...TI_START, rf: 200 }, knobs: ["rf"],
+    predict: ["How does negative feedback affect the resistance seen by the diode?", "It lowers it", "It raises it"],
+    hints: ["Compare the diode’s input resistance with the feedback resistor.", "Estimate the input resistance as RF/(1 + A).", "Sweep RF between 400 and 800 Ω."],
+    takeaway: "Feedback keeps input resistance low while converting current to a large voltage.",
     text: "Put an inverter behind the diode and the resistor around it. The inverter holds its own input still, so the diode's capacitance hardly charges. The resistor can grow without the same loss of speed.",
     math: ({ now: r }) => String.raw`<p>With a gain $A$ the diode sees</p>
       $$R_{in}=\frac{R_F}{1+A},\qquad A=${tiDevice({}).a0.toFixed(1)}$$
@@ -427,10 +416,13 @@ const TI_CHAPTERS = [
   },
   {
     name: "Where the noise comes from", start: { ...TI_START, rf: 200 }, knobs: ["rf"],
+    predict: ["At fixed bandwidth, what happens to the resistor’s current noise density as RF increases?", "It falls", "It rises"],
+    hints: ["Compare the two input noise curves at high frequency.", "The resistor contributes 4kT/RF in A²/Hz.", "Try 1 kΩ and check bandwidth too."],
+    takeaway: "Lower integrated noise can come at the price of slower response.",
     text: "Two things hiss here: the feedback resistor and the transistors. To compare them with the signal, express both as a current at the input. One of them is flat. The other rises with frequency.",
     math: ({ now: r }) => String.raw`$$\overline{i_n^2}(f)=\underbrace{\frac{4kT}{R_F}}_{\text{resistor}}+\underbrace{\frac{4kT\gamma}{g_m}\left(\frac1{R_F^2}+(2\pi fC_T)^2\right)}_{\text{transistors}}$$
       <p>The transistors make a noise <i>voltage</i>. To produce it at the gate, a current must drive the capacitance there, and that takes more the higher the frequency.</p>
-      <p>So the noise in the band grows as $C_T^2f_{3dB}^3$, much faster than the bandwidth.</p>
+      <p>At fixed gm, the rising term contributes noise power proportional to $C_T^2f_{3dB}^3$, much faster than the bandwidth.</p>
       <p>Now the resistor makes ${(100 * r.rfPart / (r.rfPart + r.fetPart)).toFixed(0)}% of the noise power, and the total is ${(r.hiss * 1e6).toFixed(2)} µA.</p>`,
     ask: "Which part rises with frequency? Then bring the input noise below 1 µA.",
     answers: [["The resistor", () => "Its 4kT/R is the same at every frequency. Look at the flat line."], ["The transistors", () => "Yes. The diode's capacitance turns their voltage noise into a current that grows with frequency.", true]],
@@ -439,6 +431,9 @@ const TI_CHAPTERS = [
   },
   {
     name: "How wide a transistor", start: { ...TI_START, w: 120 }, knobs: ["w"],
+    predict: ["What happens to gate capacitance when you double width at fixed bias?", "It doubles the capacitance", "It leaves it unchanged"],
+    hints: ["Track the gate capacitance alongside power.", "At fixed bias both gm and gate capacitance scale with width.", "Compare 30 and 40 µm at the same RF."],
+    takeaway: "A wider gate reduces device voltage noise while adding capacitance and power.",
     text: "A wider inverter has more gm and so less noise voltage. It also hangs its own gate on the input. At some width, more transistor stops helping.",
     math: ({ now: r }) => String.raw`<p>With $g_m=2\pi f_T C_g$, the rising part of the noise goes as</p>
       $$\frac{(C_{PD}+C_g)^2}{g_m}\propto\frac{(C_{PD}+C_g)^2}{C_g}$$
@@ -446,55 +441,66 @@ const TI_CHAPTERS = [
       $$C_g=C_{PD}$$
       <p>Now $C_g=${(tiDevice({}).cgg * r.o.w * 1e15).toFixed(0)}$ fF against 80 fF. In this circuit the width also sets how fast the output moves, so a little more than the match is best.</p>`,
     ask: "Get within 0.2 dB of the best width, on no more than 1.5 mW.",
-    goal(s) { const r = s.now, best = tiLess(tiOver(r.o, "w")), ok = r.best && r.dbm <= best.dbm + .2 && r.watts <= 1.5e-3; return [!!ok, ok ? `${tiSens(r)} on ${(r.watts * 1e3).toFixed(2)} mW. The valley is flat. The last ${Math.max(.01, r.dbm - best.dbm).toFixed(2)} dB would cost a third more power.` : !r.best ? tiShut : `${tiSens(r)} on ${(r.watts * 1e3).toFixed(2)} mW.`]; },
+    goal(s) { const r = s.now, best = tiLess(tiOver(r.o, "w")), ok = r.best && r.dbm <= best.dbm + .2 && r.watts <= 1.5e-3; return [!!ok, ok ? `${tiSens(r)} on ${(r.watts * 1e3).toFixed(2)} mW. The valley is flat. The best width gives ${tiSens(best)} on ${(best.watts * 1e3).toFixed(2)} mW.` : !r.best ? tiShut : `${tiSens(r)} on ${(r.watts * 1e3).toFixed(2)} mW.`]; },
     figs: [tiFigBench, tiFigSensW, tiFigWidth, tiFigMag, tiFigHiss],
   },
   {
     name: "The design space, and its assumptions", start: { ...TI_START, w: 120, rf: 200 }, knobs: ["w", "rf", "dsp", "fec"],
+    predict: ["With equalization, where might the best analog bandwidth move?", "Toward lower bandwidth", "Toward higher bandwidth"],
+    hints: ["Keep the error target fixed throughout the comparison.", "Compare bandwidth divided by 25 GHz at both minima.", "Start around 40 µm and 500 Ω, then try 20 µm and 3 kΩ with DSP."],
+    takeaway: "Equalization lets a slower amplifier suppress noise while the taps remove interference.",
     text: "Now both at once. Every cell of the map is a finished receiver. One of them is the best, but only under the assumptions listed next to it. Two of those are yours to change: whether DSP follows, and whether errors are corrected.",
     math: ({ now: r }) => String.raw`<p><b>What this map assumes</b></p>
       <ul><li>Two-level signals at 25 Gb/s, random bits.</li>
       <li>${!tiCount(r) ? "<b>No DSP.</b> Nothing removes interference between bits." : "<b>DSP</b>: filters that subtract what neighbouring bits leave behind. Ideal taps, no quantization and no wrong decisions fed back. Its power is not counted."}</li>
-      <li>${r.o.fec ? "<b>FEC</b> that repairs a raw error rate of 2.4×10⁻⁴, as RS(544,514) does. Its 3% of extra bits and its delay are not counted." : "<b>No FEC.</b> The raw error rate must be 10⁻¹²."}</li>
+      <li>${r.o.fec ? "<b>FEC</b> modeled by a raw error target of 2.4×10⁻⁴. We ignore RS(544,514) latency and 30 parity symbols per 514 payload symbols (5.84% overhead)." : "<b>No FEC.</b> The raw error rate must be 10⁻¹²."}</li>
       <li>A clock without jitter, at the best instant.</li>
       <li>An 80 fF photodiode, and a comparator with 30 fF and 1 mV of noise.</li>
-      <li>No coil, no delay variation, no laser noise. Thermal noise only, typical process.</li></ul>
-      <p>Then two things set the sensitivity, the noise $\sigma$ and the interference $h_k$:</p>
-      $$I_{pp}\approx\frac{2Q\,\sigma}{h_0-\sum|h_k|},\quad Q=${r.o.fec ? "3.5" : "7.0"}$$
+      <li>No coil, no added trace delay, no laser noise. Thermal noise only, typical process.</li></ul>
+      <p>A worst-case estimate uses rms noise $\sigma$ and pulse samples $h_k$ per ampere. The map itself averages over random bits.</p>
+      $$I_{pp}\approx\frac{2Q\,\sigma}{h_0-\sum_{k\ne0}|h_k|},\quad Q=${r.o.fec ? "3.5" : "7.0"}$$
       <p>FEC lowers $Q$. DSP removes most of the $h_k$, for a change in $\sigma$.</p>
       <p>The rule of thumb of 0.6 to 0.7 times the bit rate has assumptions too: no DSP, and hardly any interference allowed. You are at ${(r.bw / TI.baud).toFixed(2)}.</p>`,
-    ask: "Get within 0.2 dB of the best with no DSP and no FEC. Then switch the DSP on and find the best again.",
+    ask: "Get within 0.2 dB of the best with no DSP and no FEC. Then switch only DSP on and repeat within 0.2 dB. Explore FEC separately.",
     goal(s) {
+      if (s.now.o.fec) return [false, "FEC changes the raw error target. Turn it off for both measurements to isolate the effect of DSP."];
       const r = s.now, near = q => q.dbm <= tiLess(tiMapOf(q)).dbm + .2, plain = q => !tiCount(q) && !q.o.fec, first = [...s.tried].find(q => plain(q) && near(q)), ok = !!first && tiCount(r) > 0 && near(r);
-      return [ok, ok ? `The best moved from ${tiGhz(first.bw)} to ${tiGhz(r.bw)}, from ${(first.bw / TI.baud).toFixed(2)} to ${(r.bw / TI.baud).toFixed(2)} of the bit rate, and the sensitivity from ${tiSens(first)} to ${tiSens(r)}. There is no best front end, only a best one for what follows it. The next chapter goes back to no DSP and no FEC. Then an equalizer comes in, step by step.`
-        : !r.best ? tiShut : plain(r) && near(r) ? `${tiSens(r)} at ${tiGhz(r.bw)}, the best under these assumptions. Now switch the DSP on. Is it still the best?`
+      return [ok, ok ? `Both designs are within 0.2 dB of their optimum. Bandwidth moved from ${tiGhz(first.bw)} to ${tiGhz(r.bw)}, from ${(first.bw / TI.baud).toFixed(2)} to ${(r.bw / TI.baud).toFixed(2)} of the bit rate, and the sensitivity from ${tiSens(first)} to ${tiSens(r)}. There is no best front end, only a best one for what follows it. The next chapter goes back to no DSP and no FEC. Then an equalizer comes in, step by step.`
+        : !r.best ? tiShut : plain(r) && near(r) ? `${tiSens(r)} at ${tiGhz(r.bw)}, within 0.2 dB of the best. Now switch the DSP on. Is it still the best?`
           : first && plain(r) ? "Found once already. Now switch the DSP on." : s.tried.size > 1 ? `${tiSens(r)} at ${tiGhz(r.bw)}.${first && tiCount(r) > 0 ? ` The best with DSP is ${(r.dbm - tiLess(tiMapOf(r)).dbm).toFixed(1)} dB better.` : !first && !plain(r) ? " Start with DSP and FEC off." : ""}` : ""];
     },
     figs: [tiFigBench, { ...tiFigMap, legend: [["a", "stronger color, better"], ["ok", "the best"], ["ref", "best with no DSP, no FEC"], ["ink", "now"]] }, tiFigCloud],
   },
   {
     name: "A coil for free", start: { ...TI_START }, knobs: ["lin"],
+    predict: ["What happens to the resonance as L grows?", "It moves lower", "It moves higher"],
+    hints: ["Watch for ringing near the sampling instant.", "Resonance scales as 1/√L.", "Compare 300, 400 and 600 pH."],
+    takeaway: "Series peaking can sharpen edges without extra bias current. Too much causes ringing.",
     text: "The drawing now shows both capacitances at the input: the diode's and the amplifier's own gate. Without a coil they are one lump, and every edge has to charge both. Put a small inductor between them, and the diode charges first, then the gate.",
     math: ({ now: r }) => String.raw`<p>The coil and the two capacitances in series resonate at</p>
       $$f_0=\frac{1}{2\pi\sqrt{L\,\dfrac{C_{PD}C_g}{C_{PD}+C_g}}}${r.o.lin ? `=${amTexU(1 / 2 / Math.PI / Math.sqrt(r.o.lin / (1 / TI.cpd + 1 / (tiDevice({}).cgg * r.o.w))), "Hz")}` : ""}$$
-      <p>Below that, it lifts the gain just where it would drop. An ideal coil makes no noise.</p>
+      <p>Below that, it lifts the gain just where it would drop. The model includes 0.5 Ω series loss but omits its thermal noise.</p>
       <p>The price is ringing: the gain now peaks by ${Math.max(0, r.peak).toFixed(1)} dB. If $f_0$ is well above 12.5 GHz, that does little harm.</p>`,
     ask: "Save at least 0.9 dB against no coil.",
-    goal(s) { const r = s.now, gain = tiRun({ ...r.o, lin: 0 }).dbm - r.dbm, ok = gain >= .9; return [ok, ok ? `${gain.toFixed(1)} dB better sensitivity, for no power at all. The bandwidth hardly moved. What improved is the edge of each bit.` : r.o.lin ? `${tiNum(gain, 1)} dB. ${r.o.lin > 4e-10 ? "The ringing now lands on the next bits." : ""}` : ""]; },
+    goal(s) { const r = s.now, gain = tiRun({ ...r.o, lin: 0 }).dbm - r.dbm, ok = gain >= .9; return [ok, ok ? `${gain.toFixed(1)} dB better sensitivity, with unchanged amplifier bias power. The bandwidth hardly moved. What improved is the edge of each bit.` : r.o.lin ? `${tiNum(gain, 1)} dB. ${r.o.lin > 4e-10 ? "The ringing now lands on the next bits." : ""}` : ""]; },
     figs: [tiFigCoil, tiFigSensL, tiFigEye, { ...tiFigMag, wide: true }],
   },
   {
     name: "Co-design with equalization", start: { ...TI_START, w: 40, rf: 500, ffe: 5 }, knobs: ["w", "rf", "ffe", "dfe"],
+    predict: ["Which equalizer can cancel a correctly decided past bit without amplifying sampler noise?", "DFE", "FFE"],
+    hints: ["Watch how the sampled pulse changes after equalization.", "Noise variance depends on both the FFE weights and the correlation of input samples.", "With five FFE taps, try 30 µm and 3 kΩ."],
+    takeaway: "Choose bandwidth and tap counts together. Interference reduction and noise both set sensitivity.",
     text: `The map showed that DSP moves the best design. Here is why, with no FEC. An equalizer knows how one bit leaks into its neighbours, and subtracts it. It cannot subtract noise.
       So should the amplifier still be fast?`,
     math: ({ now: r }) => String.raw`<p>A <b>feed-forward equalizer</b> (FFE) adds weighted copies of the signal, one bit apart:</p>
       $$y=\sum_k w_kx(t-kT)$$
       ${r.o.ffe && r.best ? `<p>Its taps now: $${r.best.taps.map(x => x.toFixed(2)).join(",\\ ")}$.</p>` : ""}
-      <p>It undoes the slow tail, and it also adds up the noise:</p>
-      $$\sigma^2\to\sigma^2\sum_{j,k}w_jw_k\rho_{jk}${r.best ? `,\\ \\text{here}\\times${(r.best.sigma / Math.hypot(r.vn, TI.slicer)).toFixed(2)}` : ""}$$
+      <p>It can shorten the tail. The noise variance depends on the correlation between samples, $\rho_{jk}$:</p>
+      $$\sigma^2\to\sigma^2\sum_{j,k}w_jw_k\rho_{jk}${r.best ? `,\\ \\text{here}\\times${((r.best.sigma / Math.hypot(r.vn, TI.slicer)) ** 2).toFixed(2)}` : ""}$$
+      ${r.best ? `<p>Rms interference relative to the main sample changes from ${(100 * Math.hypot(...r.best.cursors.filter((_, i) => i !== TI.before)) / r.best.cursors[TI.before]).toFixed(1)}% to ${(100 * Math.hypot(...r.best.rest) / r.best.h).toFixed(1)}%.</p>` : ""}
       <p>A <b>decision-feedback equalizer</b> (DFE) subtracts bits that are already decided, and those carry no noise. But it can only remove what comes <i>after</i> a bit.</p>
       <p>With either, a larger $R_F$ pays: it lifts the signal in proportion, and it cuts off the transistor noise that rises with $f$.</p>`,
-    ask: "Design the amplifier for its equalizer: get within 0.2 dB of the best for the taps you use.",
+    ask: "Use at least one equalizer tap and get within 0.2 dB of the best for the taps you use.",
     goal(s) {
       const r = s.now, bare = tiBare(), ok = tiCount(r) > 0 && r.dbm <= tiLess(tiMapOf(r)).dbm + .2;
       return [ok, ok ? `${tiSens(r)}, ${tiNum(bare.dbm - r.dbm)} dB better than anything without an equalizer. The bandwidth is ${tiGhz(r.bw)}, or ${(r.bw / TI.baud).toFixed(2)} of the bit rate. Design the amplifier for noise, and let the equalizer restore the speed. Try other tap counts: each has its own best amplifier.`
@@ -504,62 +510,55 @@ const TI_CHAPTERS = [
   },
   {
     name: "Group delay on its own", start: { ...TI_START, view: "link", gd: 0 }, knobs: ["gd"],
+    predict: ["Can the eye close with exactly flat channel magnitude?", "Yes", "No"],
+    hints: ["Compare where the two parts of one bit peak.", "Divide the added group delay by the 40 ps bit period.", "Try a 60 ps difference between DC and Nyquist."],
+    takeaway: "A common delay shifts the sampling instant. Delay variation spreads the pulse.",
     text: "Leave the receiver for a moment. This link loses nothing and makes no noise. It does one thing: high frequencies arrive later than low ones. Turn that up and watch a single bit come apart.",
-    math: ({ now: r }) => String.raw`<p>A bit is a sum of sine waves. It keeps its shape only if all of them arrive together. The time each one takes is the <b>group delay</b>, the slope of the phase:</p>
+    math: ({ now: r }) => String.raw`<p>Split a bit into narrow frequency bands. The <b>group delay</b> measures the delay of each band’s envelope. It comes from the local slope of phase:</p>
       $$\tau_g(f)=-\frac{1}{2\pi}\frac{d\phi}{df}$$
-      <p>The same $\tau_g$ everywhere just makes the bit late. What hurts is that it <b>varies</b>. Here it grows in a straight line, up to 12.5 GHz, the fastest a 25 Gb/s signal can alternate:</p>
+      <p>The same $\tau_g$ everywhere just makes the bit late. What hurts is that it <b>varies</b>. Here it grows linearly with frequency. Measure the change from DC to the Nyquist frequency of 12.5 GHz.</p>
       $$\Delta\tau_g=${(r.o.gd * 1e12).toFixed(0)}\ \text{ps}=${(r.o.gd / TI_UI).toFixed(2)}\ \text{bits}$$
       <p>while the loss is the same everywhere:</p>
       $$|H(f)|=1$$
       <p>So no amplifier with more bandwidth would help. Traces, packages, filters and peaked amplifiers all add some of this, usually along with loss. Here you see it alone.</p>`,
-    ask: "Close the eye to 65% using delay alone. Then say what closed it.",
+    ask: "Reduce the opening to 65% or less using delay alone. Then say what closed it.",
     answers: [["High frequencies got weaker", () => "Look at the loss: 0 dB at every frequency, whatever the delay."], ["Parts of each bit arrive during its neighbours", () => "Yes. The slow and the fast half of the bit no longer line up, and what sticks out lands on other bits.", true], ["Noise grew", () => "There is no noise in this link at all."]],
     goal(s) { const r = s.now, ok = s.answered && r.open <= .65; return [ok, ok ? `${Math.round(r.open * 100)}% open at ${tiPs(r.o.gd)}, with every frequency at full strength. A plot of loss would call this link perfect.` : s.tried.size > 1 ? `The eye is ${Math.round(r.open * 100)}% open.` : ""]; },
     figs: [tiLinkBench(false), tiLinkLoss(false), tiLinkDelay(false), tiFigHalves, { ...tiFigEye, name: "The eye" }],
   },
   {
-    name: "Two taps that only delay", start: { ...TI_START, view: "link", gd: 60e-12 }, knobs: ["early", "late"],
-    text: "An FFE only adds copies of the signal. How can that change when a frequency arrives? Set two taps by hand, one on each side of the main tap. First give them the same sign, then opposite signs, and compare the loss and delay plots.",
+    name: "How tap symmetry controls phase", start: { ...TI_START, view: "link", gd: 60e-12 }, knobs: ["early", "late"],
+    predict: ["Which tap pair changes phase for small weights?", "Equal and opposite", "Equal, both positive"],
+    hints: ["Compare the real and imaginary parts of the tap sum.", "Choose a positive odd component (late − early)/2.", "Try −0.24 early and +0.20 late."],
+    takeaway: "An odd pair changes phase to first order and magnitude to second order.",
+    text: "An FFE only adds copies of the signal. How can that change when a frequency arrives? Set two taps by hand, one on each side of the main tap. First make them equal, then equal and opposite, and compare the loss and delay plots.",
     math: ({ now: r }) => { const a = r.o.early, b = r.o.late, even = (a + b) / 2, odd = (b - a) / 2; return String.raw`<p>A copy one bit early turns a sine wave forward by $\theta=2\pi fT$, a late one turns it back. Any two taps are a mix of two pairs.</p>
-      <p><b>Same sign</b>, $e$ and $e$: the turns cancel, and only the size changes. This fixes <b>loss</b>.</p>
+      <p><b>Equal weights</b> $e,e$ change magnitude alone in this range.</p>
       $$1+e\,(e^{j\theta}+e^{-j\theta})=1+2e\cos\theta$$
-      <p><b>Opposite signs</b>, $-o$ and $+o$: the sizes cancel, and what is left is a turn, a pure phase for small $o$. This fixes <b>delay</b>.</p>
+      <p><b>Equal and opposite weights</b> $-o,+o$ add an imaginary component to the main tap.</p>
       $$1-o\,(e^{j\theta}-e^{-j\theta})=1-2jo\sin\theta$$
-      <p>Its slope holds the low frequencies back and lets the high ones go ahead:</p>
-      $$\tau\approx2oT\cos\theta$$
-      <p>From DC to 12.5 GHz that makes up for $4oT$. Yours:</p>
+      $$|H|=\sqrt{1+4o^2\sin^2\theta}$$
+      $$\tau_g=\frac{2oT\cos\theta}{1+4o^2\sin^2\theta}$$
+      <p>For small $o$, delay changes linearly but magnitude changes quadratically. A positive $o$ delays low frequencies relative to high ones. Only the channel has exactly flat magnitude.</p>
+      <p>At 6.25 GHz the FFE gain is ${tiFilter(r.taps, 1, TI_NYQ / 2).db.toFixed(2)} dB. The odd pair alone offsets $4oT$ of delay from DC to Nyquist. Your pair has $e=(a+b)/2$, $o=(b-a)/2$ for early and late taps $a,b$.</p>
       $$e=${even.toFixed(2)},\quad o=${odd.toFixed(2)},\quad4oT=${(4 * odd * 40).toFixed(0)}\ \text{ps}$$`; },
-    ask: "Open the eye to 85% again.",
+    ask: "Open the eye to at least 85%.",
     goal(s) {
       const r = s.now, ok = r.open >= .85, a = r.o.early, b = r.o.late;
-      return [ok, ok ? `${Math.round(r.open * 100)}%, from ${Math.round(tiLink({ gd: 60e-12, early: 0, late: 0 }).open * 100)}%. The early tap is negative and the late one positive. The FFE sped nothing up: it holds the low frequencies back until the high ones catch up. One pair bends the delay like a cosine, so it cannot cancel a straight line exactly. More taps come closer.`
-        : s.tried.size < 2 ? "" : `${Math.round(r.open * 100)}% open. ${a * b > 0 ? "Same sign: the loss plot moves, and the delay plot does not get flatter." : a > 0 || b < 0 ? "Opposite signs change the delay, but this way round makes the slope steeper." : a && b ? "Now the delay gets flatter. Adjust how much." : "Now use the other tap too."}`];
+      return [ok, ok ? `${Math.round(r.open * 100)}%, from ${Math.round(tiLink({ gd: 60e-12, early: 0, late: 0 }).open * 100)}%. The early tap is negative and the late one positive. The FFE delays the low frequencies relative to the high ones. The curved correction leaves some residual delay variation.`
+        : s.tried.size < 2 ? "" : `${Math.round(r.open * 100)}% open. ${a * b > 0 ? "Compare equal weights with equal and opposite weights." : a > 0 || b < 0 ? "For this slope use a negative early tap and a positive late tap." : a && b ? "Now the delay gets flatter. Adjust how much." : "Now use the other tap too."}`];
     },
     figs: [tiLinkBench(true), tiLinkLoss(true), tiLinkDelay(true), tiFigWhole, { ...tiFigEye, name: "The eye after the FFE" }],
   },
   {
-    name: "Delay, equalized", start: { ...TI_START, w: 40, rf: 500, gd: 0, ffe: 5 }, knobs: ["gd", "ffe", "dfe"],
-    text: "Back to the real receiver, with a trace behind it that adds delay and no loss. The equalizer now sets its own taps for the best sensitivity. Move only the delay first, and watch the early and the late tap.",
-    math: ({ now: r }) => { const old = tiRun({ ...r.o, gd: 0 }), move = k => r.best.taps[r.best.pre + k] - old.best.taps[old.best.pre + k]; return String.raw`<p>Without delay the taps repair the receiver's own bandwidth. What they <b>change</b> by when delay is added is the part that repairs delay:</p>
-      ${r.o.ffe && r.best && old.best ? String.raw`$$\begin{array}{l|rr}&\text{early}&\text{late}\\\hline\text{no delay}&${old.best.taps[old.best.pre - 1].toFixed(2)}&${old.best.taps[old.best.pre + 1].toFixed(2)}\\\text{now}&${r.best.taps[r.best.pre - 1].toFixed(2)}&${r.best.taps[r.best.pre + 1].toFixed(2)}\\\hline\text{change}&${move(-1).toFixed(2)}&${move(1).toFixed(2)}\end{array}$$
-      <p>One goes down and the other goes up: the opposite pair from the last chapter, found by the equalizer itself.</p>` : "<p>Add FFE taps to see them.</p>"}
-      <p>A DFE has no early tap. It subtracts bits already decided, so it cannot touch what arrives <i>before</i> a bit. Delay puts energy there: the low frequencies come first.</p>
-      <p>What the delay costs with these taps:</p>
-      $$${r.best ? tiCost(r).toFixed(2) + String.raw`\ \text{dB}` : String.raw`\text{the eye is closed}`}$$`; },
-    ask: "Set the delay to 60 ps. You have three taps: try them all in the DFE, then all in the FFE. Which one keeps the cost of the delay under 0.5 dB?",
-    goal(s) {
-      const r = s.now, c = tiCost(r), far = r.o.gd >= 60e-12, fed = [...s.tried].find(q => q.o.gd >= 60e-12 && !q.o.ffe && q.o.dfe === 3), ok = far && !!fed && c <= .5 && tiCount(r) <= 3;
-      return [ok, ok ? `The FFE: ${c.toFixed(2)} dB, against ${tiCost(fed).toFixed(1)} dB for three DFE taps. The loss never changed, so the noise did not have to be lifted, and the delay came back almost for free. Give the FFE more taps and the rest goes too.`
-        : !r.best ? tiShut : !far ? s.tried.size > 1 ? `${tiPs(r.o.gd)} costs ${c.toFixed(2)} dB with these taps.` : "" : tiCount(r) > 3 ? `${c.toFixed(2)} dB, but with ${tiCount(r)} taps. You have three.` : fed && fed !== r ? `${c.toFixed(2)} dB. The DFE has been tried. Now three taps in the FFE.` : `${c.toFixed(2)} dB. ${fed ? "The DFE cannot reach what comes early. Now the FFE." : "Try three DFE taps with no FFE as well."}`];
-    },
-    figs: [tiFigBench, tiFigSame, tiFigUndo, tiFigTaps, tiFigEvolve],
-  },
-  {
     name: "Your receiver", start: { ...TI_START, w: 80, rf: 400, gd: TI_LAST.gd }, knobs: ["w", "rf", "lin", "ffe", "dfe"],
-    text: "The trace stays, and delays 12.5 GHz by 40 ps. Everything else is yours. Decide first how much bandwidth to give up, then what will bring it back.",
+    predict: ["At fixed tap count, can increasing RF indefinitely keep improving sensitivity?", "No, residual interference can dominate", "Yes, higher gain always wins"],
+    hints: ["Budget the taps first, then adjust width and feedback.", "At fixed bias, power scales with width and peaking frequency with 1/√L.", "Try 30 µm, three FFE taps, one DFE tap and 600 pH near 1.5 kΩ."],
+    takeaway: "Sensitivity depends on the whole receiver, including timing, noise and the available equalizer.",
+    text: "Return to the full receiver. The trace adds 40 ps of group delay at 12.5 GHz relative to DC, with no added loss. Decide first how much bandwidth to give up, then what will bring it back.",
     math: ({ now: r }) => String.raw`<p>Your receiver in numbers:</p>
       $$\begin{array}{l|r}\text{transimpedance}&${amTexU(r.z0, "Ω").replace("Ω", String.raw`\Omega`)}\\\text{bandwidth / bit rate}&${(r.bw / TI.baud).toFixed(2)}\\\text{input noise}&${(r.hiss * 1e6).toFixed(2)}\ \mu\text{A}\\\text{delay variation}&${(r.gdv * 1e12).toFixed(0)}\ \text{ps}\\\text{taps}&${tiCount(r)}\end{array}$$
-      <p>The order that works: choose the equalizer you can afford, then the largest $R_F$ it can handle, then the width, then the coil.</p>`,
+      <p>Count the FFE main tap when enabled. The power budget includes only the inverter. The trace adds delay without attenuation.</p>`,
     ask: "Meet all three targets.",
     spec: ({ now: r }) => [
       [r.dbm <= TI_LAST.dbm, `Sensitivity of ${labSign(TI_LAST.dbm, 1)} dBm or less`, r.best ? `${labSign(Math.ceil(r.dbm * 10 - 1e-6) / 10, 1)} dBm` : "closed"],
@@ -576,7 +575,7 @@ function tiStats(s) {
   if (r.o.view === "link") return [["Eye", `${Math.round(r.open * 100)}%`, "open, at the best instant"], ["Loss of the link", "0 dB", "at every frequency"], ["Delay of 12.5 GHz", tiPs(r.o.gd), `${(r.o.gd / TI_UI).toFixed(2)} bits after DC`],
     ["Taps", `${labSign(r.o.early, 2)}, 1, ${labSign(r.o.late, 2)}`, "early, main, late"]];
   return [["Receiver sensitivity", r.best ? `${tiNum(r.dbm)} dBm` : "–", r.best ? `${(r.amps * 1e6).toFixed(0)} µA of diode swing` : "the eye is closed"], ["Bandwidth", tiGhz(r.bw), `${(r.bw / TI.baud).toFixed(2)} of the bit rate`],
-    ["Input noise", `${(r.hiss * 1e6).toFixed(2)} µA`, "before the comparator's 1 mV"], s.chapter > 8 ? ["Delay variation", tiPs(r.gdv), "from 0 to 12.5 GHz"] : ["Amplifier power", r.watts ? `${(r.watts * 1e3).toFixed(2)} mW` : "none", r.watts ? "from 1.8 V" : "a resistor needs none"]];
+    ["Input noise", `${(r.hiss * 1e6).toFixed(2)} µA`, "before the comparator's 1 mV"], s.last ? ["Delay variation", tiPs(r.gdv), "from 0 to 12.5 GHz"] : ["Amplifier power", r.watts ? `${(r.watts * 1e3).toFixed(2)} mW` : "none", r.watts ? "from 1.8 V" : "a resistor needs none"]];
 }
 
 // The amplifier alone as a schematic. 100 kOhm makes a current source for the test signal.
@@ -597,8 +596,11 @@ function initTiaLab(openInEditor) {
     await fetLoad();
     stage ||= labBoard({
       id: "tia-lab", title: "A quiet receiver front end", chapters: TI_CHAPTERS, knobs: TI_KNOBS, stats: tiStats, run: tiSet,
+      assumptions: ({ now: { o } }) => o.view === "link"
+        ? `25 Gb/s · raised cosine, roll-off 0.5 · noiseless · flat channel magnitude · ${tiPs(o.gd)} added delay at Nyquist · best sampling phase`
+        : `25 Gb/s NRZ · SKY130 TT, 27 °C · 80 fF diode · 30 fF load · thermal noise + 1 mV rms sampler · jitter-free, best phase · ${o.ffe || o.dfe ? `${o.ffe} FFE + ${o.dfe} DFE taps, ideal decisions` : "no DSP"} · ${o.fec ? "FEC, raw BER 2.4×10⁻⁴" : "no FEC, BER 10⁻¹²"} · ${tiPs(o.gd)} added delay at Nyquist`,
       about: `An inverter with a feedback resistor in SKY130, its PFET twice as wide as the NFET, from tables of the PDK's BSIM4 model, typical corner at 27 °C. 25 Gb/s two-level signals, 80 fF of photodiode, 30 fF of load, 0.9 A/W. Receiver
-        sensitivity is the optical modulation amplitude for an error rate of 10⁻¹². The error rate counts the seven largest interfering bits exactly and the rest as noise, at the best sampling phase. FFE taps minimise the mean square error. The comparator adds 1 mV. DFE decisions are taken as correct. Not included: flicker noise, power of the equalizers, jitter, mismatch, and coil losses beyond 0.5 Ω. The trace is an ideal all-pass: its delay grows in proportion to frequency and it has no loss, which a real trace would. The
+        sensitivity is the optical modulation amplitude for a raw error rate of 10⁻¹² or 2.4×10⁻⁴ with FEC. The error rate counts the seven largest interfering bits exactly and the rest as noise, at the best sampling phase. FFE taps minimise the mean square error. The sampler adds 1 mV rms before equalization. DFE decisions are taken as correct. Not included: flicker noise, power of the equalizers, jitter, mismatch, and coil losses beyond 0.5 Ω. The trace is an ideal all-pass: its delay grows in proportion to frequency and it has no loss, which a real trace would. The
         editor opens the amplifier without the trace and the equalizer. A 100 kΩ resistor feeds it, so its curve reads 100 dB below the transimpedance in dBΩ.`,
       edit: ({ now }) => openInEditor(tiDesign(now)),
     });

@@ -45,8 +45,9 @@ test("the best front end depends on the DSP after it and on the error rate", () 
   assert.ok(gain > 3 && gain < 4.5, String(gain));
 });
 
-test("taps of opposite sign change the delay and not the loss, and the equalizer finds them", () => {
+test("antisymmetric taps change delay with second-order magnitude ripple", () => {
   const f = get("(taps, hz) => tiFilter(taps, 1, hz)");
+  assert.ok(Math.abs(f([-.4, 1, .4], 6.25e9).db - 2.1484) < .001);
   for (const hz of [1e9, 5e9, 11e9]) assert.ok(Math.abs(f([-.05, 1, .05], hz).db) < .05);
   assert.ok(Math.abs((f([-.05, 1, .05], 0).delay - f([-.05, 1, .05], 12.5e9).delay) / (4 * .05 * 40e-12) - 1) < 1e-6);
   assert.ok(Math.abs(f([.05, 1, .05], 3e9).delay) < 1e-18);
@@ -59,4 +60,15 @@ test("taps of opposite sign change the delay and not the loss, and the equalizer
 test("the delay slider leaves the magnitude alone", () => {
   const [a, b] = get("[0, 60e-12].map(gd => Array.from(tiRun({ ...TI_START, gd }).db))");
   assert.ok(a.every((x, i) => Math.abs(x - b[i]) < 1e-9));
+});
+
+test("DSP comparison holds the coding condition fixed", () => {
+  const goal = get(`(i, before, after) => {
+    const c = TI_CHAPTERS[i], run = o => tiSet({ ...c.start, ...o });
+    const now = run(after);
+    return c.goal({ now, tried: new Set([run(before), now]) })[0];
+  }`);
+  const plain = { w: 40, rf: 500 }, dsp = { w: 20, rf: 3000, dsp: true };
+  assert.equal(goal(4, plain, { ...dsp, fec: true }), false);
+  assert.equal(goal(4, plain, dsp), true);
 });

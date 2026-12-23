@@ -23,3 +23,9 @@ test("cutting one transistor into cells more than doubles its bandwidth at the s
   const [one, many] = get("[daLump(320), daGo({ ...DA_START, view: 'cut', cut: 8 })].map(r => ({ bw: r.bw, gain: r.gain, watts: r.watts }))");
   assert.ok(many.bw > 2.5 * one.bw && Math.abs(many.gain - one.gain) < .2 && Math.abs(many.watts / one.watts - 1) < 1e-9);
 });
+
+test("drain loading retunes the inductance to preserve nominal impedance", () => {
+  const [a, b] = get("[0, 1].map(pad => daRun({ ...DA_START, pad }))");
+  assert.ok(b.ld > a.ld);
+  for (const r of [a, b]) assert.ok(Math.abs(Math.sqrt(r.ld / (r.cd + r.extra)) - 50) < 1e-6);
+});

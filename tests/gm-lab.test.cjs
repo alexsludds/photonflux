@@ -19,7 +19,7 @@ test("the last chapter needs every one of its settings", () => {
   const n = get(`(() => { const c = GM_CHAPTERS.at(-1), v = c.knobs.map(k => GM_KNOBS[k].values); let n = 0, all = 0;
     for (const gmid of v[0]) for (const len of v[1]) for (const gp of v[2]) for (const lenp of v[3]) { all++; n += +c.goal({ now: gmAmp({ ...c.start, gmid, len, gp, lenp }) })[0]; }
     return [n, all]; })()`);
-  assert.ok(n[0] > 20 && n[0] < .02 * n[1], n.join(" of "));
+  assert.ok(n[0] >= 10 && n[0] < .02 * n[1], n.join(" of "));
 });
 
 test("the equations the lab derives describe the device", () => {
@@ -34,4 +34,9 @@ test("the equations the lab derives describe the device", () => {
   assert.ok(off.square < .16 && off.id < .16 && off.gmid < .2, JSON.stringify(off));
   const slope = get("(v, len) => (Math.log(gmEkv(v + 1e-5, len).id) - Math.log(gmEkv(v - 1e-5, len).id)) / 2e-5");
   for (const len of [1, .15]) for (const v of [.5, .7, 1.1]) assert.ok(Math.abs(slope(v, len) / get("gmEkv")(v, len).gmid - 1) < 1e-4);
+});
+
+test("symmetric output swing is limited by the nearer saturation boundary", () => {
+  const r = get("gmAmp({ ...GM_START, view: 'amp', gmid: 17, len: .35, gp: 7, lenp: .7 })");
+  assert.ok(Math.abs(r.swing - 2 * (.9 - 2 / 7)) < .001);
 });

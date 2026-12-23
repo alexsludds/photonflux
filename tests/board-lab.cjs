@@ -37,6 +37,14 @@ module.exports = function boardLab(id) {
     assert.equal(moves.length, chapters.length);
     let values = {};                     // the stage carries settings from one chapter to the next
     chapters.forEach((c, i) => {
+      if (needs.includes("fet")) {
+        for (const group of [c.predict, c.hints]) {
+          assert.equal(group.length, 3, c.name);
+          assert.ok(group.every(t => typeof t === "string" && t.trim()), c.name);
+        }
+        assert.notEqual(c.predict[1], c.predict[2], c.name);
+        assert.ok(c.takeaway.trim(), c.name);
+      }
       const s = { values, chapter: i, last: i === chapters.length - 1, tried: new Set(), found: new Set(), answered: false, met: false, revealed: false };
       const go = v => { s.values = { ...s.values, ...v }; s.now = run(s.values); s.base ||= s.now; s.found.add(s.now); s.tried.add(s.now); };
       const read = () => {               // everything the chapter writes for these settings

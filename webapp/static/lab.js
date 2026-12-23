@@ -194,6 +194,29 @@ const labCases = {
       return ["link"];
     },
   },
+  vl: {
+    example: "33_vernier_dual_ring",
+    title: "A laser made of two rings",
+    help: "Tune it, make it hop, and use the rings to narrow its line from 100 kHz to 200 Hz.",
+    icon: "M4 54 H96 M30 34 m-17 0 a17 17 0 1 0 34 0 a17 17 0 1 0 -34 0 M68 32 m-19 0 a19 19 0 1 0 38 0 a19 19 0 1 0 -38 0 M4 12 H96",
+    init: open => initVlLab(open),
+    name: d => `Rings of ${VL_R1} and ${d.r2} µm`,
+    apply({ instances: i }, d, analysis) {
+      for (const [ring, radius] of [["R1", VL_R1], ["R2", d.r2]]) {
+        const half = Math.PI * radius * 1e-6, waves = Math.round(2 * half * 2.4 / VL_LAMBDA);
+        for (const id of ["C1", "C2"]) i[ring + id].settings.coupling = d.kappa;
+        // the index that puts a line at 1310 nm
+        for (const id of ["WA", "WB"]) Object.assign(i[ring + id].settings, { length_m: half, neff: waves * VL_LAMBDA / 2 / half, n_group: VL_NG, loss_dB_cm: VL_LOSS / 100 });
+      }
+      for (const id of ["TT1", "TX1", "TT2", "TX2", "TD"]) i[id].settings.return_loss_db = 80;
+      Object.assign(analysis, { start: 1298, stop: 1322, points: 12001 });
+    },
+    async show() {
+      await runSim();
+      setHint("This is the laser's mirror, both rings in a row, swept over their combs. Example 37 puts such a pair in a loop with gain and lets it lase, which takes minutes.");
+      return ["plots"];
+    },
+  },
 };
 
 function labDocument(doc, spec, design) {

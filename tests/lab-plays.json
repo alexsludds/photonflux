@@ -75,5 +75,21 @@
       [{"baud": 128000000000}, {"km": 1000}],
       [{"win": 33}, {"tx": 3000000}, {"lo": 300000, "pilots": true}]
     ]
+  },
+  "vl": {
+    "card": "A laser made of two rings",
+    "names": ["VL_CHAPTERS", "vlPlay", "VL_KNOBS", "vlStats"],
+    "moves": [
+      [{"kappa": 0.05}],
+      [{"r2": 105}, {"r2": 103}],
+      [{"phi": 90}, {"phi": 0}],
+      [{"current": 30}, {"current": 60}],
+      [{"h2": 28}, {"h1": 4, "h2": 32}],
+      [{"both": 10}, {"both": 16, "phi": 440}],
+      [{"alpha": 3}, {"current": 50}],
+      [{"kappa": 0.1}, {"kappa": 0.03}],
+      [{"phi": 60}, {"phi": 100}],
+      [{"r2": 104}, {"kappa": 0.05}, {"phi": 60}, {"current": 100}]
+    ]
   }
 }

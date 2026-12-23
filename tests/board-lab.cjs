@@ -8,6 +8,15 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const webapp = path.resolve(__dirname, "../webapp");
+const katex = require(path.join(webapp, "static/vendor/katex/katex.min.js"));
+// Every formula must be valid TeX, and free of what the browser would read as a tag.
+function checkMath(html, where) {
+  for (const [all, big, small] of html.matchAll(/\$\$([^$]*)\$\$|\$([^$]*)\$/g)) {
+    assert.doesNotMatch(all, /<[a-z\/]/i, `${where}: ${all}`);
+    try { katex.renderToString((big ?? small).replace(/&amp;/g, "&").replace(/&lt;/g, "<"), { throwOnError: true, strict: false, displayMode: big !== undefined }); }
+    catch (e) { assert.fail(`${where}: ${e.message}`); }
+  }
+}
 const example = id => JSON.parse(fs.readFileSync(path.join(webapp, "examples", id + ".json"), "utf8"));
 
 // Loads the lab, tests its chapters, and returns its globals for further tests.
@@ -29,6 +38,7 @@ module.exports = function boardLab(id) {
         const t = [c.goal(s)[1], c.math?.(s), ...(c.spec?.(s) || []).flat(), ...stats(s).flat(), ...(c.answers || []).map(a => a[1](s))].filter(x => typeof x === "string").join(" ");
         assert.doesNotMatch(t, /NaN|undefined|null|Infinity/, `${c.name} at ${JSON.stringify(s.values)}`);
         assert.equal((t.match(/\$/g) || []).length % 2, 0, c.name + " has an odd number of $");
+        checkMath(c.math?.(s) || "", `${c.name} at ${JSON.stringify(s.values)}`);
       };
       go(c.start);
       read();

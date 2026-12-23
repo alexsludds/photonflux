@@ -4,14 +4,14 @@ const { get, open } = require("./board-lab.cjs")("mpi");
 
 // Errors counted over random phases, symbols and noise.
 const count = get(`(rhos, er, track, sigma, n) => {
-  const L = mpLevels(er), roots = L.map(Math.sqrt), mean = labMean(roots), rand = labRandom(5), noise = labNormals(n, 6), turn = () => Math.cos(2 * Math.PI * rand());
+  const L = mpLevels(er), roots = L.map(Math.sqrt), mean = labMean(roots), rand = labRandom(5), noise = labNormals(n, 6), { cos, PI } = Math;      // locals only: looking up globals is slow in this sandbox
   let bad = 0;
   for (let k = 0; k < n; k++) {
     const i = k % 4;
     let x = sigma * noise[k];
     for (const r of rhos) {
-      const c = turn(), d = roots[Math.floor(4 * rand())];
-      x += 2 * r * roots[i] * (track === null ? d * c : (d - mean) * c + track * mean * turn());
+      const c = cos(2 * PI * rand()), d = roots[4 * rand() | 0];
+      x += 2 * r * roots[i] * (track === null ? d * c : (d - mean) * c + track * mean * cos(2 * PI * rand()));
     }
     if (i < 3 && x > 1 / 6 || i > 0 && x < -1 / 6) bad++;
   }

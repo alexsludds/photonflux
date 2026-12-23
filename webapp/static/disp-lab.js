@@ -2,7 +2,8 @@
 //
 // Every number comes from a link simulated here. A Mach-Zehnder modulator with a chosen chirp
 // makes PAM4 light, the fiber turns each frequency by its own angle, and a photodiode or a
-// coherent receiver detects it. A least-squares FFE follows, with taps half a symbol apart. The
+// coherent receiver detects it. A least-squares FFE follows, with taps one UI apart behind a photodiode
+// and half a UI apart in a coherent receiver, as is usual for each. The
 // error rates add Gaussian noise to each of the simulated symbols. tests/test_disp_lab.py compares
 // the light with the circuit solver. Needs lab-stage.js, lab-kit.js and eq-lab.js.
 
@@ -93,11 +94,13 @@ const DS_WIDE = labRange(-2, 2, 4001).reduce((s, f) => s + dsGate(f, true) ** 2,
 // signal-to-noise ratio in its decisions. A field's noise is counted in one symbol rate, as its taps will do.
 const dsPower = o => (o.qam ? .5 * DS_WIDE : o.field ? dsVar / (4 * dsMean) * DS_WIDE : dsVar) * 10 ** (-o.snr / 10) * (o.quiet ? 1e-9 : 1);
 
-// Least-squares taps, half a symbol apart. Real taps treat the two parts of a field alike.
+// Samples between taps: one symbol for a current, half a symbol for a field.
+const dsStep = field => field ? DS_OSR / 2 : DS_OSR;
+// Least-squares taps. Real taps treat the two parts of a field alike.
 function dsSolve(o, x, want, lag) {
-  const M = o.taps, half = M >> 1, S = DS_LEN, turn = o.field && o.complex, noise = dsPower(o) * (o.field ? 2 : 1), rho = dsNoise({ field: o.field });
-  const at = (k, i) => (DS_OSR * k + lag + 2 * (half - i) + S) % S;
-  // The signal repeats every symbol, so the correlation depends on the distance and on odd or even.
+  const M = o.taps, half = M >> 1, S = DS_LEN, turn = o.field && o.complex, step = dsStep(o.field), odds = DS_OSR / step, noise = dsPower(o) * (o.field ? 2 : 1), rho = dsNoise({ field: o.field });
+  const at = (k, i) => (DS_OSR * k + lag + step * (half - i) + S) % S;
+  // The signal repeats every symbol, so the correlation depends on the distance and, for half-symbol steps, on odd or even.
   const corr = (i, d) => {
     let a = 0, b = 0;
     for (let k = 0, p = at(0, i), q = at(0, i + d); k < DS_N; k++, p += DS_OSR, q += DS_OSR) {
@@ -108,11 +111,11 @@ function dsSolve(o, x, want, lag) {
     }
     return [a / DS_N, b / DS_N];
   };
-  const kinds = [0, 1].map(odd => Array.from({ length: M - odd }, (_, d) => odd + d < M ? corr(odd, d) : [0, 0]));
+  const kinds = Array.from({ length: odds }, (_, odd) => Array.from({ length: M - odd }, (_, d) => odd + d < M ? corr(odd, d) : [0, 0]));
   const size = (turn ? 2 : 1) * M + (o.field ? 0 : 1), A = Array.from({ length: size }, () => new Float64Array(size)), b = new Float64Array(size);
   for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) {
-    const lo = Math.min(i, j), d = Math.abs(i - j), [r, m] = kinds[lo % 2][d] || corr(lo, d), im = i <= j ? m : -m;
-    A[i][j] = r + noise * rho[d];
+    const lo = Math.min(i, j), d = Math.abs(i - j), [r, m] = kinds[lo % odds][d] || corr(lo, d), im = i <= j ? m : -m;
+    A[i][j] = r + noise * rho[d * step / 2];
     if (turn) { A[M + i][M + j] = A[i][j]; A[i][M + j] = -im; A[M + i][j] = im; }
   }
   for (let i = 0; i < M; i++) {
@@ -129,14 +132,14 @@ function dsSolve(o, x, want, lag) {
   }
   if (!o.field) { A[M][M] = 1; b[M] = labMean(want.re); }
   const w = eqSolve(A, b);
-  return { re: Float64Array.from(w.slice(0, M)), im: turn ? Float64Array.from(w.slice(M, 2 * M)) : new Float64Array(M), offset: o.field ? 0 : w[M] };
+  return { step, re: Float64Array.from(w.slice(0, M)), im: turn ? Float64Array.from(w.slice(M, 2 * M)) : new Float64Array(M), offset: o.field ? 0 : w[M] };
 }
 // The taps applied at sample `i`.
 function dsTap(w, x, i) {
   const M = w.re.length, half = M >> 1;
   let a = w.offset, b = 0;
   for (let t = 0; t < M; t++) {
-    const p = (i + 2 * (half - t) + 2 * DS_LEN) % DS_LEN, u = x.re[p], v = x.im[p], c = w.re[t], s = w.im[t];
+    const p = (i + w.step * (half - t) + 2 * DS_LEN) % DS_LEN, u = x.re[p], v = x.im[p], c = w.re[t], s = w.im[t];
     a += u * c - v * s;
     b += u * s + v * c;
   }
@@ -150,7 +153,7 @@ const dsReceive = labMemo(o => {
   const ideal = o.qam ? null : DS_LEVELS.map(p => o.field ? dsField(Math.acos(Math.sqrt(p)), o.alpha) : [p, 0]);
   const want = o.qam ? { re: sent[0], im: sent[1] } : { re: Float64Array.from(sent, l => ideal[l][0]), im: Float64Array.from(sent, l => ideal[l][1]) };
   let best = null;
-  for (const lag of o.taps > 1 ? [0] : [-1, 0, 1]) {                     // without an FFE, sample where it works best
+  for (const lag of o.field && o.taps > 1 ? [0] : [-1, 0, 1]) {          // taps a symbol apart cannot shift the samples: take them where they work best
     const w = dsSolve(o, x, want, lag), { snr, ber, isi, noise, re, im } = dsJudge(o, x, w, lag, sent);
     if (!best || snr > best.snr) best = { w, lag, snr, ber, isi, noise, ...o.qam ? { dots: Array.from({ length: 3000 }, (_, k) => [re[k], im[k]]) } : {} };
   }
@@ -162,7 +165,7 @@ const dsRun = labMemo(o => { const rx = dsRxOf(o); return { o, rx, spread: rx.sp
 function dsJudge(o, x, w, lag, sent) {
   const rho = dsNoise({ field: o.field }), M = w.re.length, re = new Float64Array(DS_N), im = new Float64Array(DS_N);
   let gain = 0;                           // of the noise through the taps
-  for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) gain += (w.re[i] * w.re[j] + w.im[i] * w.im[j]) * rho[Math.abs(i - j)];
+  for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) gain += (w.re[i] * w.re[j] + w.im[i] * w.im[j]) * rho[Math.abs(i - j) * w.step / 2];
   const power = dsPower(o) * gain;
   for (let k = 0; k < DS_N; k++) [re[k], im[k]] = dsTap(w, x, DS_OSR * k + lag);
   if (o.qam) {
@@ -225,7 +228,7 @@ const dsSeen = labMemo(({ spread, alpha }) => {
 function dsTapGain(w, f) {
   const half = w.re.length >> 1;
   let a = 0, b = 0;
-  for (let t = 0; t < w.re.length; t++) { const p = -Math.PI * f * (t - half), c = Math.cos(p), s = Math.sin(p); a += w.re[t] * c - w.im[t] * s; b += w.re[t] * s + w.im[t] * c; }
+  for (let t = 0; t < w.re.length; t++) { const p = -2 * Math.PI * f * (t - half) * w.step / DS_OSR, c = Math.cos(p), s = Math.sin(p); a += w.re[t] * c - w.im[t] * s; b += w.re[t] * s + w.im[t] * c; }
   return [a, b];
 }
 
@@ -237,10 +240,10 @@ const DS_KNOBS = {
   qam: { label: "Points in the constellation", values: [4, 16, 64], show: v => `${v}, ${Math.log2(v)} bits` },
   rate: { label: "Symbol rate", values: [26.5625e9, 212.5e9 / 6, 53.125e9, 106.25e9], show: dsGbd },
   alpha: { label: "Chirp α of the transmitter", values: labRange(-1.5, 1.5, 13), show: v => labSign(v, 2) },
-  km: { label: "Fiber", values: [0, .6, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 15, 20, 40, 80], show: dsKm },
+  km: { label: "Fiber", values: [0, .6, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10, 15, 20, 40, 80], show: dsKm },
   field: { label: "Coherent receiver", values: [false, true] },
   complex: { label: "Complex taps", values: [false, true] },
-  taps: { label: "FFE taps, half a symbol apart", values: [1, 3, 5, 9, 15, 31, 45, 65, 81, 97, 129], show: v => v === 1 ? "none" : `${v}` },
+  taps: { label: "FFE taps", values: [1, 3, 5, 9, 15, 31, 45, 65, 81, 97, 129], show: v => v === 1 ? "none" : `${v}` },
   quiet: { label: "Switch all noise off", values: [false, true] },
 };
 const DS_START = { nm: 1550, baud: 53.125e9, km: 0, alpha: 0, taps: 1, qam: 0, field: false, complex: false, quiet: false, snr: 22 };
@@ -284,7 +287,7 @@ const dsFigChirp = { name: "Error rate by chirp", legend: [["a", "this fiber"], 
   } };
 const dsFigTaps = { name: "Taps of the FFE", wide: true, legend: [["a", "real part"], ["b", "imaginary part"]],
   draw(svg, { now: r }) {
-    const { re, im } = r.w, half = re.length >> 1, top = Math.max(...re.map(Math.abs), ...im.map(Math.abs)), w = Math.max(2, half / 2 + .5), at = (v, shift) => Array.from(v, (x, t) => [(t - half + shift) / 2, x / top]);
+    const { re, im } = r.w, half = re.length >> 1, top = Math.max(...re.map(Math.abs), ...im.map(Math.abs)), gap = r.w.step / DS_OSR, w = Math.max(2, half * gap + .5), at = (v, shift) => Array.from(v, (x, t) => [(t - half + shift) * gap, x / top]);
     labPlot(svg, { x: { from: -w, to: w, name: "Delay (symbols)" }, y: { from: -1.1, to: 1.1, name: "Weight, largest = 1" }, marks: [{ y: 0 }], stems: [{ at: at(re, 0), k: "a" }, ...r.rx.complex ? [{ at: at(im, .35), k: "b" }] : []] });
   } };
 // The angle that the fiber gives each frequency, and the one that the taps add.
@@ -430,19 +433,20 @@ const DS_CHAPTERS = [
     figs: [dsFigFadeChirp, dsFigGot, dsFigReach([["ref", "α = 0"], ["a", "α = −0.5"], ["b", "α = −1"]], () => [["ref", { alpha: 0 }], ["a", { alpha: -.5 }], ["b", { alpha: -1 }]])],
   },
   {
-    name: "Adding Rx FFE", start: { ...DS_START, km: 4 }, knobs: ["taps", "km"],
+    name: "Adding Rx FFE", start: { ...DS_START, km: 3.5 }, knobs: ["taps", "km"],
     text: "Take the chirp away again and work at the receiver. A standard feed-forward equalizer (FFE) adds delayed copies of the photodiode's current, each with its own weight. It undoes the slow filters of cables and circuits well.",
-    math: ({ now: r }) => String.raw`<p>With $M=${r.o.taps}$ taps half a symbol apart:</p>
-      $$y_k=\sum_{m}w_m\,I\big(kT-m\tfrac T2\big)$$
+    math: ({ now: r }) => String.raw`<p>With $M=${r.o.taps}$ taps, one symbol or unit interval (UI) apart:</p>
+      $$y_k=\sum_{m}w_m\,I\big((k-m)\,T\big)$$
       <p>The weights are real, because the current is. They are chosen to minimize</p>
       $$\overline{(y_k-P_k)^2}$$
-      <p>To restore the signal, the FFE must amplify what the photodiode lost:</p>
+      <p>To restore the signal, the FFE must amplify what the photodiode lost. Up to half the symbol rate:</p>
       $$W(f)\approx\frac1{\cos\theta(f)}$$
+      <p>Above that $W$ repeats, because one sample per UI cannot tell $f$ from $R_s-f$.</p>
       <p>${r.o.km ? `The first null is at ${dsHz(dsNullHz(r))}.` : "Without fiber there is no null."} Beside a null, $W$ amplifies noise. In the null itself there is nothing to amplify.</p>`,
-    ask: "Extend the reach to 4 km with the FFE. Then go to 5 km and try to repair that with 31 taps or more.",
+    ask: "Extend the reach to 3.5 km with the FFE. Then go to 5 km and try to repair that with 31 taps or more.",
     goal({ now: r, tried }) {
-      const four = [...tried].some(t => t.o.km === 4 && dsPass(t)), five = [...tried].some(t => t.o.km === 5 && t.o.taps >= 31);
-      return [four && five, four && five ? `The FFE turned 2.5 km into 4 km. But at 5 km even 129 taps leave ${labErr(dsReceive(dsRxOf({ ...r.o, km: 5, taps: 129 })).ber)}, because the null sits right at half the symbol rate, the worst place. At 6 km it has moved on and the FFE does better, but the link still fails.` : four ? r.o.km === 5 ? "Give it more taps." : "4 km works. Now try 5 km." : tried.size > 1 ? `${labErr(r.ber)}.` : ""];
+      const near = [...tried].some(t => t.o.km === 3.5 && dsPass(t)), five = [...tried].some(t => t.o.km === 5 && t.o.taps >= 31);
+      return [near && five, near && five ? `The FFE turned 2.5 km into 3.5 km, and a few taps were enough. But at 5 km even 129 taps leave ${labErr(dsReceive(dsRxOf({ ...r.o, km: 5, taps: 129 })).ber)}, because the null sits right at half the symbol rate, the worst place. At 6 km it has moved on and the FFE does better, but the link still fails.` : near ? r.o.km === 5 ? "Give it more taps." : "3.5 km works. Now try 5 km." : tried.size > 1 ? `${labErr(r.ber)}.` : ""];
     },
     figs: [{ name: "Gain at each frequency", legend: [["b", "fiber and photodiode"], ["a", "FFE"], ["ok", "together"], ["ink", "half the symbol rate"]],
       draw(svg, { now: r }) {
@@ -460,7 +464,7 @@ const DS_CHAPTERS = [
       $$\begin{aligned}\text{noise}&:\;${(100 * Math.sqrt(r.noise)).toFixed(0)}\%\\\text{interference}&:\;${(100 * Math.sqrt(r.isi)).toFixed(0)}\%\end{aligned}$$`,
     ask: "Use all 129 taps and switch the noise off. Why does the link still fail?",
     answers: [
-      ["The FFE needs more taps", ({ now: r }) => r.o.taps < 129 ? "Try the largest number." : `129 taps reach ${dsRxAt(r, { quiet: true }).snr.toFixed(0)} dB without noise, and the link needs 17.5 dB. The curve rises ever more slowly: twice as many would gain about 1 dB.`],
+      ["The FFE needs more taps", ({ now: r }) => r.o.taps < 129 ? "Try the largest number." : `129 taps reach ${dsRxAt(r, { quiet: true }).snr.toFixed(0)} dB without noise, and the link needs 17.5 dB. The curve has flattened: twice as many would gain about 0.1 dB.`],
       ["It amplifies the noise in the nulls", ({ now: r }) => r.o.quiet ? "The noise is off, and the errors are still there." : "That is part of it. Switch the noise off and see what remains."],
       ["The photodiode discarded the phase", ({ now: r }) => `Yes. The fiber turned phases, and only turning them back undoes that. The photodiode kept nothing but the power, so there is no phase left to turn. ${r.o.quiet && r.o.taps === 129 ? `Even without noise, the error rate is ${labErr(r.ber)}.` : "Now use all taps and switch the noise off, to be sure."}`, true],
     ],
@@ -474,7 +478,7 @@ const DS_CHAPTERS = [
   {
     name: "Keep the phase", start: { ...DS_START, km: 20, taps: 31 }, knobs: ["field", "complex"],
     text: `Same transmitter, same 20 km, same 31 taps. A coherent receiver mixes the light with a laser of its own before the photodiodes. That gives two currents, the two parts of the field, so the phase survives.
-      The FFE works on this field, and the receiver takes the power afterwards.`,
+      The FFE works on this field, with taps half a UI apart as is usual in coherent receivers. The receiver takes the power afterwards.`,
     math: () => String.raw`<p>The two currents form one complex number:</p>
       $$r=I+jQ\;\propto\;E\,E_\text{LO}^{*}$$
       <p>so $r=h*E$ is an ordinary filtered signal without nulls, because $|H|=1$. The FFE needs</p>
@@ -553,7 +557,7 @@ function initDispLab(openInEditor) {
       id: "disp-lab", title: "Dispersion in long fiber", chapters: DS_CHAPTERS, knobs: DS_KNOBS, stats: dsStats, run: dsPlay,
       about: `Standard single-mode fiber with zero dispersion at ${DS_ZERO} nm and a slope of ${DS_SLOPE} ps/nm²/km. PAM4 with ${DS_ER} dB of extinction ratio from a Mach-Zehnder modulator around quadrature. The chirp α is its value there, and
         varies somewhat over the swing. Each setting simulates the same ${DS_N.toLocaleString("en-US")} random symbols and adds Gaussian noise to each of them by formula. The noise is set so that both receivers have about the same
-        signal-to-noise ratio without fiber: fiber loss and amplifier noise are not counted. Eyes are drawn without noise. The FFE's taps are the least-squares optimum for this record. Left out are the change of dispersion across the
+        signal-to-noise ratio without fiber: fiber loss and amplifier noise are not counted. Eyes are drawn without noise. The FFE's taps are the least-squares optimum for this record: one UI apart behind the photodiode, half a UI apart in the coherent receiver. Half-UI taps behind the photodiode would reach 4 km instead of 3.5 km, and still fail at 5 km and beyond. Left out are the change of dispersion across the
         signal's band, fiber nonlinearity, polarization, and the lasers' phase noise, which has its own lab. Sequence detection, nonlinear equalizers and single-sideband signals can recover part of what dispersion does behind a photodiode. A plain FFE cannot.`,
       edit: ({ now }) => openInEditor(dsDesign(now)),
     });

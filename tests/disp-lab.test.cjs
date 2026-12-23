@@ -52,6 +52,15 @@ test("a photodiode's FFE fails beyond a few kilometers at every setting, and a c
   for (const km of [10, 20, 80]) assert.ok(run({ ...start, km, taps: 129, field: true }).ber > .01);
 });
 
+test("taps are one symbol apart behind a photodiode and half a symbol apart on a field", () => {
+  for (const [o, gap] of [[{ km: 3, taps: 9 }, 1], [{ km: 3, taps: 9, field: true, complex: true }, .5]]) {
+    const { w } = run({ ...start, ...o });
+    assert.equal(w.step / get("DS_OSR"), gap);
+    const at = f => Math.hypot(...get("dsTapGain")(w, f));
+    near(at(.2 + 1 / gap), at(.2), 1e-9, "the response repeats");
+  }
+});
+
 test("a design reaches the circuit with its whole length of fiber", () => {
   for (const [qam, baud, km] of [[16, 53.125e9, 80], [4, 106.25e9, 80], [64, 26.5625e9, 80]]) {
     const { instances: i, wires, globals } = open("62_coherent_long_fiber", { qam, baud, km, taps: 65 }), spans = Object.values(i).filter(c => c.type === "fiber_cd");

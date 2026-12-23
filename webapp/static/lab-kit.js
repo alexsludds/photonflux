@@ -139,7 +139,7 @@ let labClips = 0;
 //   lines    [{ at: [[x, y]], k, dash, wide, thin }]      breaks where y is not finite
 //   stems    [{ at, k, base }]    dots [{ x, y, k, r, text }]
 //   marks    [{ x or y, k, text }]                        a dashed line across the plot
-//   bands    [{ x: [a, b] or y: [a, b], k }]              shading
+//   bands    [{ x: [a, b] or y: [a, b], k, o }]           shading, `o` its opacity
 //   notes    [{ x, y, text, k, anchor }]
 function labPlot(svg, { x, y, lines = [], stems = [], dots = [], marks = [], bands = [], notes = [] }) {
   const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), box = { l: 56, r: W - 14, t: 16, b: H - 42 }, id = "lk-clip-" + labClips++;
@@ -169,7 +169,7 @@ function labPlot(svg, { x, y, lines = [], stems = [], dots = [], marks = [], ban
     <text transform="translate(12 ${(box.t + box.b) / 2}) rotate(-90)" text-anchor="middle">${y.name}</text>
     <g clip-path="url(#${id})">
     ${bands.map(b => { const [a, c] = b.x ? b.x.map(X) : [box.l, box.r], [e, f] = b.y ? b.y.map(Y) : [box.b, box.t];
-      return `<rect class="lk-band lk-${b.k}" x="${n1(Math.min(a, c))}" y="${n1(Math.min(e, f))}" width="${n1(Math.abs(c - a))}" height="${n1(Math.abs(f - e))}"/>`; }).join("")}
+      return `<rect class="lk-band lk-${b.k}" x="${n1(Math.min(a, c))}" y="${n1(Math.min(e, f))}" width="${n1(Math.abs(c - a))}" height="${n1(Math.abs(f - e))}"${b.o === undefined ? "" : ` style="opacity:${b.o.toFixed(2)}"`}/>`; }).join("")}
     ${marks.map(m => `<path class="lk-mark lk-${m.k || "ref"}" d="${m.x !== undefined ? `M${n1(X(m.x))} ${box.t}V${box.b}` : `M${box.l} ${n1(Y(m.y))}H${box.r}`}"/>`).join("")}
     ${lines.map(l => `<path class="lk-line lk-${l.k}${l.dash ? " lk-dash" : ""}${l.wide ? " lk-wide" : ""}${l.thin ? " lk-thin" : ""}" d="${path(l.at)}"/>`).join("")}
     ${stems.map(s => s.at.map(([u, v]) => `<path class="lk-stem lk-${s.k}" d="M${n1(X(u))} ${n1(Y(s.base ?? 0))}V${n1(Y(v))}"/>`).join("")).join("")}
@@ -211,19 +211,121 @@ function labCloud(canvas, sets, { span, ideal = [], cuts = [] }) {
   for (const [i, q] of ideal) { g.beginPath(); g.moveTo(X(i) - 4, Y(q)); g.lineTo(X(i) + 4, Y(q)); g.moveTo(X(i), Y(q) - 4); g.lineTo(X(i), Y(q) + 4); g.stroke(); }
 }
 
+// Optional teaching aids for boards with live assumptions. A reference belongs
+// to one experiment, since even the meaning of a metric can change by chapter.
+function labLesson(lab, stage) {
+  const { q } = stage;
+  q(".rl-ask").insertAdjacentHTML("beforebegin", `
+    <div class="lk-predict"><b>Predict</b> <span></span>
+      <div></div><p role="status"></p>
+    </div>`);
+  q(".rl-say").insertAdjacentHTML("afterend", `
+    <div class="lk-hints"><button></button><ol aria-live="polite"></ol></div>
+    <div class="lk-takeaway"><b>Takeaway</b> <span></span></div>`);
+  q(".rl-stats").insertAdjacentHTML("beforebegin", `
+    <div class="lk-context">
+      <div><b>Assumptions</b> <span></span></div>
+      <div class="lk-tools"><button>Pin reference</button><button hidden>Restore</button><button hidden>Clear</button></div>
+      <small hidden></small>
+    </div>`);
+  const [pin, restore, clear] = q(".lk-tools").children;
+  const predict = q(".lk-predict"), hint = q(".lk-hints button"), list = q(".lk-hints ol");
+  let session, trial, previous, baseline, reference;
+  function pinDesign(s) {
+    reference = s && { values: s.values, stats: new Map(lab.stats(s)) };
+    pin.textContent = s ? "Replace reference" : "Pin reference";
+    restore.hidden = clear.hidden = q(".lk-context small").hidden = !s;
+    if (s) q(".lk-context small").textContent = "Pinned · " + lab.chapters[s.chapter].knobs.map(name => {
+      const k = lab.knobs[name], value = s.values[name];
+      return k.label + " " + (k.show ? k.show(value) : value ? "on" : "off");
+    }).join(" · ");
+  }
+  pin.onclick = () => { pinDesign(stage.state()); compare(); };
+  clear.onclick = () => { pinDesign(null); compare(); };
+  restore.onclick = () => stage.go(reference.values);
+  function compare() {
+    for (const cell of q(".rl-stats").children) {
+      cell.querySelector(".lk-pinned")?.remove();
+      const value = reference?.stats.get(cell.firstElementChild.textContent);
+      if (value == null) continue;
+      const dd = document.createElement("dd");
+      dd.className = "lk-pinned";
+      dd.textContent = "Pinned " + value;
+      cell.append(dd);
+    }
+  }
+  function start(c) {
+    pinDesign(null);
+    const nav = q("nav");
+    if (nav.scrollWidth > nav.clientWidth) q("nav .on").scrollIntoView({ block: "nearest", inline: "nearest" });
+    const [question, correct, other] = c.predict;
+    predict.querySelector("span").textContent = question;
+    const feedback = predict.querySelector("p"), choices = predict.querySelector("div");
+    feedback.textContent = "";
+    choices.replaceChildren();
+    const answers = [correct, other];
+    if (Math.random() < .5) answers.reverse();
+    for (const answer of answers) {
+      const b = document.createElement("button");
+      b.textContent = answer;
+      b.onclick = () => {
+        for (const option of choices.children) option.setAttribute("aria-pressed", String(option === b));
+        feedback.textContent = answer === correct ? "Yes. Test that prediction below." : "Check your reasoning. " + c.hints[0];
+      };
+      choices.append(b);
+    }
+    list.replaceChildren();
+    hint.hidden = false;
+    hint.textContent = "Show a hint";
+    hint.onclick = () => {
+      const item = document.createElement("li");
+      item.textContent = c.hints[list.children.length];
+      list.append(item);
+      hint.textContent = list.children.length === 1 ? "Show the relation" : "Show a starting value";
+      hint.hidden = list.children.length === c.hints.length;
+    };
+    q(".lk-takeaway span").textContent = c.takeaway;
+  }
+  return s => {
+    const parts = lab.assumptions(s).split(" · ");
+    if (trial !== s.tried) {
+      baseline = session === s ? previous : null;
+      session = s;
+      trial = s.tried;
+      start(lab.chapters[s.chapter]);
+    }
+    previous = parts;
+    const context = q(".lk-context span");
+    context.replaceChildren();
+    for (const part of parts) {
+      if (context.childNodes.length) context.append(" · ");
+      if (baseline && !baseline.includes(part)) {
+        const change = document.createElement("strong");
+        change.title = "Changed since the previous chapter";
+        change.textContent = part;
+        context.append(change);
+      } else context.append(part);
+    }
+    q(".lk-hints").hidden = s.met;
+    q(".lk-takeaway").hidden = !s.met;
+    if (reference) compare();
+  };
+}
+
 // ---------------- the board ----------------
 // A labStage whose plots change with the chapter. On top of labStage's fields:
 //   chapters[].beside     two figures side by side instead of stacked
 //   chapters[].figs   [{ name, legend: [[k, label]], wide, canvas, draw(element, state) }]
 //   stats(state)      [[name, value, note]], up to four
 function labBoard(lab) {
-  let shown = null;
+  let shown = null, lesson;
   const stage = labStage({
     ...lab,
     stage: '<dl class="rl-stats"></dl><div class="lk-figs"></div>',
     draw(s, q) {
       const c = lab.chapters[s.chapter], host = q(".lk-figs");
       q(".rl-stats").innerHTML = lab.stats(s).map(([name, value, note]) => `<div><dt>${name}</dt><dd>${value}</dd><dd class="was">${note || ""}</dd></div>`).join("");
+      lesson?.(s);
       if (shown !== c) {
         shown = c;
         host.dataset.count = c.figs.length;
@@ -244,5 +346,6 @@ function labBoard(lab) {
   // The equations get a column of their own, in view while a slider moves.
   stage.q(".rl-body").classList.add("lk-body");
   stage.q(".rl-stage").before(stage.q(".rl-math"));
+  if (lab.assumptions) lesson = labLesson(lab, stage);
   return stage;
 }

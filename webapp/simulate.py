@@ -215,6 +215,28 @@ MAX_FLOW_POINTS = 262_144     # transient save points a flow evaluation may ask 
 _C_LIGHT = 299792458.0        # optical-frequency <-> wavelength conversions
 
 
+def pattern_waveform(settings: dict, wave_span: float, *, ami: bool = False,
+                     log: list | None = None) -> tuple:
+    """(times, values, levels) of a pattern source. With ``levels``, (v0, v1 - v0),
+    the values are the shape between 0 and 1: the levels go in at run time (see
+    wavesrc.level_map)."""
+    import wavesrc
+
+    levels = wavesrc.level_map(settings)
+    shape = dict(settings, v0=0.0, v1=1.0) if levels else settings
+    if levels and levels[1] == 0.0:
+        return (*wavesrc.flat_shape(), levels)
+    if str(settings.get("mode")) == "qam":
+        t, v = wavesrc.qam_drive_waveform(shape, wave_span)
+    else:
+        t, v = wavesrc.prbs_waveform(shape, wave_span)
+    if ami:
+        import amilink
+
+        t, v = amilink.tx_waveform(shape, t, v, [] if log is None else log)
+    return t, v, levels
+
+
 def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
                          noise_cfg: dict | None = None) -> tuple[dict, dict]:
     """Returns (circulax net dict, meta).
@@ -372,22 +394,9 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
                         if ctype == "qam_source":
                             settings["mode"] = "qam"
                         patterns[name] = dict(settings)
-                        # bake the unit-level shape; v0 / v1 go in at run
-                        # time (see wavesrc.level_map)
-                        levels = wavesrc.level_map(settings)
-                        shape = (dict(settings, v0=0.0, v1=1.0) if levels
-                                 else settings)
-                        if str(settings.get("mode")) == "qam":
-                            wt, wv = wavesrc.qam_drive_waveform(shape,
-                                                               wave_span)
-                        else:
-                            wt, wv = wavesrc.prbs_waveform(shape, wave_span)
-                        if levels and levels[1] == 0.0:
-                            wt, wv = wavesrc.flat_shape()
-                        elif entry.get("ami") == "tx":
-                            import amilink
-
-                            wt, wv = amilink.tx_waveform(shape, wt, wv, lti_log)
+                        wt, wv, levels = pattern_waveform(
+                            settings, wave_span, ami=entry.get("ami") == "tx",
+                            log=lti_log)
                     else:
                         wt, wv = wavesrc.pwl_waveform(settings)
                 except ValueError as e:
@@ -2147,7 +2156,7 @@ def _expand_sweep_grid(axes: list) -> list:
 def _patch_point(sch: dict, inst: str, param: str, val: float) -> None:
     """Write a swept value into per-instance ``settings`` by its UI param name
     (``_get_circuit`` applies catalog map/scale downstream — same as
-    optimize._patch / _run_ac_sweep). ``inst == "*"`` broadcasts to every
+    _run_ac_sweep). ``inst == "*"`` broadcasts to every
     non-baked instance that has the parameter (the _run_dcsweep skip-set)."""
     insts = sch.get("instances") or {}
     if inst == "*":

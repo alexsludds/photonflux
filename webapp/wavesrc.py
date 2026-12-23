@@ -25,6 +25,7 @@ for modulators with another curve (a ring).
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 
 import numpy as np
@@ -46,16 +47,23 @@ def prbs_bits(order: int, n: int, seed: int = 1) -> np.ndarray:
         raise ValueError(f"PRBS order must be one of {sorted(PRBS_TAPS)}")
     taps = PRBS_TAPS[order]
     state = int(seed) & ((1 << order) - 1) or 1
-    out = np.empty(n, dtype=np.int8)
-    for i in range(n):
-        fb = 0
-        for t in taps:
-            fb ^= state >> (order - t)
-        out[i] = state & 1
-        state = (state >> 1) | ((fb & 1) << (order - 1))
-    return out
+    out = np.empty(max(n, order), dtype=np.int8)
+    out[:order] = state >> np.arange(order) & 1
+    # a bit is the sum (modulo 2) of the bits t before it, over the taps t; so
+    # is it of the bits t s before it, for any power of two s (the polynomial
+    # squared): whole stretches at once
+    done, s = order, 1
+    while done < n:
+        while 2 * s * order <= done:
+            s *= 2
+        m = min(n - done, s * min(taps))
+        out[done:done + m] = np.bitwise_xor.reduce(
+            [out[done - t * s:done - t * s + m] for t in taps])
+        done += m
+    return out[:n]
 
 
+@functools.cache
 def sspr_bits() -> np.ndarray:
     """One period of the Short Stress Pattern Random, OIF-CEI-03.1 2.D.2.
 
@@ -130,10 +138,8 @@ def _symbols(settings: dict, nsym: int) -> np.ndarray:
     if seq == "staircase":
         return np.array([0, 1, 2, 3, 2, 1], float)[k % 6] / 3.0
     if pam4:
-        bits = prbs_bits(order, 2 * nsym, seed)
-        gray = {(0, 0): 0, (0, 1): 1, (1, 1): 2, (1, 0): 3}
-        f = np.array([gray[(int(bits[2 * i]), int(bits[2 * i + 1]))]
-                      for i in range(nsym)], dtype=float) / 3.0
+        first, second = prbs_bits(order, 2 * nsym, seed).reshape(-1, 2).T
+        f = (2 * first + (first ^ second)).astype(float) / 3.0    # Gray
     else:
         f = prbs_bits(order, nsym, seed).astype(float)
     if seq == "prbs+oma":
@@ -258,23 +264,18 @@ def prbs_waveform(settings: dict, span: float) -> tuple[np.ndarray, np.ndarray]:
     # raised-cosine edge template centred on each symbol boundary
     s = np.linspace(0.0, 1.0, EDGE_PTS)
     shape = 0.5 * (1.0 - np.cos(np.pi * s))
-    ts: list[float] = [0.0]
-    vs: list[float] = [float(lv[0])]
-    for k in range(1, nsym):
-        a, b = float(lv[k - 1]), float(lv[k])
-        t_edge = k * ui + off[k] - tr / 2
-        if b != a:
-            ts.extend(t_edge + s * tr)
-            vs.extend(a + (b - a) * shape)
-        else:
-            ts.append(t_edge + tr / 2)
-            vs.append(b)
-    ts.append(nsym * ui + 10 * ui)
-    vs.append(float(lv[-1]))
-    t = np.asarray(ts)
+    a, b = lv[:-1, None], lv[1:, None]
+    edge = (np.arange(1, nsym) * ui + off[1:nsym] - tr / 2)[:, None]
+    ts, vs = edge + s * tr, a + (b - a) * shape
+    # a boundary without a step is one point
+    flat = b[:, 0] == a[:, 0]
+    ts[flat, 0], vs[flat, 0] = edge[flat, 0] + tr / 2, b[flat, 0]
+    keep = np.ones(ts.shape, bool)
+    keep[flat, 1:] = False
+    t = np.concatenate([[0.0], ts[keep], [nsym * ui + 10 * ui]])
+    v = np.concatenate([lv[:1], vs[keep], lv[-1:]])
     # jitter can (rarely) reorder points; enforce strict monotonicity
-    t = np.maximum.accumulate(t + np.arange(len(t)) * 1e-18)
-    return t, np.asarray(vs)
+    return np.maximum.accumulate(t + np.arange(len(t)) * 1e-18), v
 
 
 def pwl_waveform(settings: dict) -> tuple[np.ndarray, np.ndarray]:

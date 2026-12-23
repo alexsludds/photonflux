@@ -225,6 +225,15 @@ static void N(lu_analyse)(N(lu) *F, int n, const int *Ap, const int *Ai,
   free(rd); free(cd); free(mark); free(c); free(big);
 }
 
+/* Clear what was scattered into the work column outside the pattern. Only an
+   undetermined unknown has such entries, all zero when the pivots were chosen;
+   one that no longer is means choosing them again. */
+static inline int N(leftover)(N(lu) *F, int i) {
+  const double a = MAG(F->x[i]) * F->scale[F->pr[i]];
+  F->x[i] = 0.0;
+  return a < 1e-10;
+}
+
 /* Finish column k held in x: its U entries from row ``from`` on, its pivot and
    multipliers. Returns 0 when the pivot is no longer usable. */
 static inline int N(column)(N(lu) *F, int k, int from) {
@@ -239,12 +248,13 @@ static inline int N(column)(N(lu) *F, int k, int from) {
   }
   const T d = x[k];
   x[k] = 0.0;
-  if (F->flt[k]) {
-    F->Ud[k] = 0.0;
-    for (int l = F->Lp[k]; l < F->Lp[k + 1]; l++) x[F->Li[l]] = 0.0;
-    return 1;
-  }
   const double size = MAG(d) * F->scale[F->pr[k]];
+  if (F->flt[k]) {
+    int ok = size < 1e-10;                     /* (else it is determined now) */
+    F->Ud[k] = 0.0;
+    for (int l = F->Lp[k]; l < F->Lp[k + 1]; l++) ok &= N(leftover)(F, F->Li[l]);
+    return ok;
+  }
   const T inverse = 1.0 / d;
   double most = 0.0;
   F->Ud[k] = inverse;
@@ -257,15 +267,6 @@ static inline int N(column)(N(lu) *F, int k, int from) {
   }
   if (most > F->growth * size) F->growth = most / size;
   return size > 0.0 && size < INFINITY;
-}
-
-/* Clear what was scattered into the work column outside the pattern. Only an
-   undetermined unknown has such entries, all zero when the pivots were chosen;
-   one that no longer is means choosing them again. */
-static inline int N(leftover)(N(lu) *F, int i) {
-  const double a = MAG(F->x[i]) * F->scale[F->pr[i]];
-  F->x[i] = 0.0;
-  return a < 1e-10;
 }
 
 /* Factor the first k1 columns, and reduce the tail columns by them. */

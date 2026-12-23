@@ -8,7 +8,8 @@
               testbenches double as regression tests
   ami         IBIS-AMI models: `build` the photonflux / public models for
               this machine, `list` every model and where it can run, `info`
-              one model's parameters, `host-image` a Linux container host
+              one model's parameters, `host-image` a Linux container host,
+              `export` a schematic as a model
 """
 from __future__ import annotations
 
@@ -59,20 +60,29 @@ def _fmt(v) -> str:
     return "—" if v is None else f"{v:.6g}"
 
 
+def _webapp(command: str) -> bool:
+    """Make the web app's modules importable; they read schematics."""
+    from pathlib import Path
+
+    webapp = Path(__file__).resolve().parents[1] / "webapp"
+    if not (webapp / "flow.py").exists():
+        print(f"photonflux {command} needs a source checkout (webapp/ next to "
+              "the photonflux package)", file=sys.stderr)
+        return False
+    sys.path.insert(0, str(webapp))
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
+    return True
+
+
 def cmd_flow(args) -> int:
     """Run a saved testbench's flow in-process through the webapp engine."""
     import json
     from pathlib import Path
 
-    webapp = Path(__file__).resolve().parents[1] / "webapp"
-    if not (webapp / "flow.py").exists():
-        print("photonflux flow needs a source checkout (webapp/ next to the "
-              "photonflux package)", file=sys.stderr)
+    if not _webapp("flow"):
         return 2
-    sys.path.insert(0, str(webapp))
-    import jax
-
-    jax.config.update("jax_enable_x64", True)
     import simulate
     from progress import PROGRESS, printer
 
@@ -108,8 +118,47 @@ def cmd_flow(args) -> int:
     return 0 if fr["passed"] else 1
 
 
+def _ami_export(args) -> int:
+    """Write a testbench's schematic as an IBIS-AMI model."""
+    import json
+    from pathlib import Path
+
+    if not _webapp("ami export"):
+        return 2
+    import amiexport
+    import simulate
+
+    doc = json.loads(Path(args.testbench).read_text())
+    sch = simulate.with_global_ui(doc.get("schematic") or doc)
+    have = amiexport.choices(sch)
+    params = []
+    for text in args.param:
+        path, _, span = text.partition("=")
+        inst, _, param = path.rpartition(".")
+        low, _, high = span.partition(":")
+        params.append({"instance": inst, "param": param, "min": low, "max": high})
+    spec = {"name": args.name or Path(args.testbench).stem.lstrip("0123456789_") or "pf_link",
+            "kind": args.kind, "params": params, "platforms": args.platform or None,
+            "input": args.input or next(iter(have["sources"]), ""),
+            "output": args.output or next(reversed(have["outputs"]), ""),
+            "output_n": args.output_n}
+    folder = Path(args.out or spec["name"])
+    try:
+        done, report = amiexport.export(sch, doc.get("analysis") or {}, spec, folder)
+    except (simulate.NetlistError, ValueError, RuntimeError) as exc:
+        print(f"Cannot export: {exc}\n  sources: {', '.join(have['sources'])}\n  probes: "
+              f"{', '.join(have['outputs'])}", file=sys.stderr)
+        return 1
+    print((done.folder / "README.txt").read_text())
+    print(f"written to {done.folder}")
+    return 0 if done.libraries else 1
+
+
 def cmd_ami(args) -> int:
     from . import ami_build, ibisami
+
+    if args.ami_cmd == "export":
+        return _ami_export(args)
 
     if args.ami_cmd == "build":
         steps = ami_build.build_all(force=args.force)
@@ -166,13 +215,28 @@ def main(argv: list[str] | None = None) -> int:
     fp.add_argument("--json", metavar="OUT", help="write the full result here")
     fp.add_argument("-q", "--quiet", action="store_true",
                     help="no live log on stderr while the flow runs")
-    amp = sub.add_parser("ami", help="IBIS-AMI models (build / list / info)")
+    amp = sub.add_parser("ami", help="IBIS-AMI models (build / list / info / export)")
     asub = amp.add_subparsers(dest="ami_cmd", required=True)
     b = asub.add_parser("build", help="compile the IBIS-AMI models for this host")
     b.add_argument("--force", action="store_true", help="rebuild everything")
     asub.add_parser("list", help="every IBIS-AMI model found and where it runs")
     i = asub.add_parser("info", help="one model's parameters")
     i.add_argument("name", help="library name, e.g. pf_rx (see `ami list`)")
+    e = asub.add_parser("export", help="write a schematic as an IBIS-AMI model")
+    e.add_argument("testbench", help="testbench JSON saved by the web app")
+    e.add_argument("--input", help="voltage source the tool's waveform replaces "
+                   "(default: the first)")
+    e.add_argument("--output", help="probe that is the model's output (default: the last)")
+    e.add_argument("--output-n", help="probe to subtract, for a differential output")
+    e.add_argument("--kind", choices=["rx", "tx", "redriver"], default="rx",
+                   help="receiver, transmitter, or a redriver between two channels")
+    e.add_argument("--name", help="model name (default: the testbench's)")
+    e.add_argument("--out", metavar="DIR", help="folder to write (default: ./NAME)")
+    e.add_argument("--param", action="append", default=[], metavar="INST.PARAM[=MIN:MAX]",
+                   help="let the tool change this parameter; repeatable")
+    e.add_argument("--platform", action="append", metavar="OS-ARCH",
+                   help="build only for this one, e.g. linux-x86_64; repeatable "
+                        "(default: all this machine can)")
     h = asub.add_parser("host-image", help="build the Docker host for Linux models")
     h.add_argument("platform", choices=["linux/amd64", "linux/386", "linux/arm64"])
     args = ap.parse_args(argv)

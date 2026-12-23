@@ -27,7 +27,7 @@ from .engine.library import source as kinds_source
 from .ibisami import host_platform
 from .native import Unavailable, compiler, zig
 
-__all__ = ["Knob", "Export", "KINDS", "TARGETS", "export", "targets"]
+__all__ = ["Knob", "Export", "KINDS", "TARGETS", "export", "moves", "targets"]
 
 # what zig compiles for; the glibc is RHEL 7's, the oldest an EDA tool supports
 TARGETS = {
@@ -78,6 +78,11 @@ def targets() -> list[str]:
     return [here] if compiler() else []
 
 
+def moves(source: Source) -> bool:
+    """Does the source have a waveform of its own?"""
+    return source.row >= 0 and source.t is not None and np.ptp(source.v) > 0.0
+
+
 def _numbers(name: str, kind: str, values: Any) -> str:
     texts = [repr(x) for x in np.asarray(values).tolist()] or ["0"]
     lines = [", ".join(texts[i:i + 8]) for i in range(0, len(texts), 8)]
@@ -85,10 +90,10 @@ def _numbers(name: str, kind: str, values: Any) -> str:
 
 
 def _program(circuit: Circuit, name: str, fed: int, output: dict[int, float],
-             dt: float, gain: float, start: np.ndarray, knobs: Sequence[Knob],
-             first: bool) -> str:
+             dt: float, gain: float, warm: float, start: np.ndarray,
+             knobs: Sequence[Knob], first: bool) -> str:
     """The generated C file: device kinds, circuit data and the model table."""
-    reals = circuit.reals()
+    reals, busy = circuit.reals(), any(moves(s) for s in circuit.sources)
     params = ", ".join(f'{{"{k.name}", {circuit.place(k.path)}, {k.scale!r}}}'
                        for k in knobs) or "{0, 0, 0.0}"
     return "\n".join([
@@ -101,7 +106,7 @@ def _program(circuit: Circuit, name: str, fed: int, output: dict[int, float],
         "const pf_ami_model pf_ami = {"
         f'"{name}", pf_ints, pf_reals, {len(reals)}, pf_start_, {len(knobs)}, '
         f"pf_params_, {circuit.place(circuit.sources[fed].name + '.offset')}, "
-        f"{len(output)}, pf_out, pf_weight, {dt!r}, {gain!r}, {int(first)}}};\n"])
+        f"{len(output)}, pf_out, pf_weight, {dt!r}, {gain!r}, {warm!r}, {int(first)}, {int(busy)}}};\n"])
 
 
 def _ami_file(name: str, kind: str, text: str, knobs: Sequence[Knob], gain: float,
@@ -232,7 +237,7 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
            mid: float, swing: float, output: dict[str, float], dt: float,
            start: np.ndarray, kind: str = "rx", knobs: Sequence[Knob] = (),
            gain: float = 1.0, ignore_bits: int = 0, rx_noise: float | None = None,
-           code: str = "NRZ", text: str = "", platforms: Sequence[str] | None = None) -> Export:
+           warm: float = 0.0, code: str = "NRZ", text: str = "", platforms: Sequence[str] | None = None) -> Export:
     """Write ``circuit`` as the IBIS-AMI model ``name`` into ``folder``.
 
     ``source`` names the voltage source the tool's waveform replaces: 0 V puts
@@ -241,8 +246,10 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
     the longest time step; ``start`` the unknowns at the operating point, where
     AMI_Init begins its search. ``kind`` is "rx" (the output is what a decision
     is made on), "tx" (it drives the channel) or "redriver" (it does so behind
-    another channel: an optical module between two boards). ``code`` is the
-    default line code, "NRZ" or "PAM4".
+    another channel: an optical module between two boards). ``warm`` is how long
+    a circuit takes to settle that never stands still, for beating carriers or
+    the patterns of other sources. ``code`` is the default line code, "NRZ" or
+    "PAM4".
     """
     if not _NAME.fullmatch(name):
         raise ValueError(f"model name {name!r}: letters, digits and _ only, "
@@ -272,7 +279,7 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
     src.mkdir(exist_ok=True)
     for part, body in core_files().items():
         (src / part).write_text(body)
-    (src / "model.c").write_text(_program(model, name, fed, where, dt, gain,
+    (src / "model.c").write_text(_program(model, name, fed, where, dt, gain, warm,
                                           start, knobs, kind == "tx"))
     done = Export(folder, name, folder / f"{name}.ami", folder / f"{name}.ibs")
     done.ami.write_text(_ami_file(name, kind, text, knobs, gain, ignore_bits, rx_noise, code))

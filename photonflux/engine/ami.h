@@ -17,8 +17,11 @@ typedef struct {
   int32_t nout;                   /* output voltage: sum of weight * unknown */
   const int32_t *out;
   const double *weight;
-  double dt, gain;                /* longest time step; output polarity */
+  double dt, gain, warm;          /* longest time step; output polarity; how long
+                                     a circuit that never stands still takes to
+                                     settle, 0 for one that does */
   int32_t first;                  /* a transmitter: driven at full swing */
+  int32_t busy;                   /* other sources have patterns of their own */
 } pf_ami_model;
 
 extern const pf_ami_model pf_ami;

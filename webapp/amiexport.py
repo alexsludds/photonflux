@@ -27,11 +27,13 @@ from photonflux.engine import Unsupported, from_circulax
 from photonflux.native import Unavailable
 from simulate import NetlistError
 
-SOURCES = ("prbs", "ami_tx", "vdc", "vpwl", "vpulse", "vsin")
 PATTERNS = ("prbs", "ami_tx")
+SOURCES = (*PATTERNS, "vpulse", "vpwl", "vsin", "vdc")      # in the order offered
 NSPUI = 32                      # samples per UI of the checks
 STEP_UI, CHECK_UI = 100, 400    # and their lengths
-STEP_ERROR = 0.01               # halving the time step may change this much
+STEP_ERROR = 0.005              # halving the time step may change this much
+MAX_SETTLE = 400                # UI within which a step response has to settle
+WARM_UI = 100                   # given to circuits that never stand still
 MAX_KNOBS = 64
 
 
@@ -66,7 +68,8 @@ def choices(sch: dict) -> dict:
                 value = float((inst.get("settings") or {}).get(p["name"], p["default"]))
                 params.append({"instance": name, "param": p["name"], "value": value,
                                "unit": p.get("unit", ""), "label": p.get("label", "")})
-    return {"sources": [n for n, i in instances.items() if i.get("type") in SOURCES],
+    return {"sources": [n for kind in SOURCES
+                        for n, i in instances.items() if i.get("type") == kind],
             "outputs": [p["name"] for p in sch.get("probes") or []
                         if simulate._port_domain(p["at"], instances) == "electrical"],
             "params": params}
@@ -104,29 +107,48 @@ def _knobs(wanted: list, sch: dict, meta: dict, engine) -> list[ami_export.Knob]
 
 
 def _step_response(engine, source: str, swing: float, y0: np.ndarray, dt: float,
-                   ui: float, output: dict) -> tuple[float, int]:
-    """(polarity of the largest pulse cursor, UI until the step has settled)."""
+                   ui: float, output: dict) -> tuple[float, int, bool]:
+    """(polarity of the largest pulse cursor, UI until a step has settled,
+    whether the circuit stands still at its operating point)."""
     k = engine.sources[engine.source(source)]
-    level, k.k0 = k.k0, k.k0 + swing / 2
-    engine.refresh()
-    try:
-        n = min(int(400 * ui / dt), 400_000)
-        run = engine.transient(t1=n * dt, dt=dt, ts=np.arange(n + 1) * dt,
-                               ports=list(output), y0=y0)
-    finally:
-        k.k0 = level
-        engine.refresh()
-    if not run.ok:
-        raise NetlistError("the circuit's step response did not converge")
-    v = _output(run, output)
-    v = v - v[0]
     m = max(1, round(ui / dt))
+    n, warm = min(MAX_SETTLE * m, 400_000), WARM_UI * m
+
+    def run(step: float, count: int, y: np.ndarray) -> np.ndarray:
+        level, k.k0 = k.k0, k.k0 + step
+        engine.refresh()
+        try:
+            engine.start(y, ui / m)
+            got = engine.steps(count)
+        finally:
+            k.k0 = level
+            engine.refresh()
+        if len(got) < count:
+            raise NetlistError("the circuit's step response did not converge")
+        return got
+
+    save, columns = engine.saved(list(output))
+    weight = np.zeros(engine.n)
+    for port, w in output.items():
+        weight[save[columns[port][0]]] += w
+    v = run(swing / 2, n, y0) @ weight - y0 @ weight
+    idle = run(0.0, warm, y0)
+    others = np.ptp(idle @ weight)
+    still = others < 1e-3 * np.abs(v).max()
+    if not still:
+        # the step's own part of what a settled circuit does (which is close: the
+        # time, and with it carriers and patterns, start again)
+        v = (run(swing / 2, n, idle[-1]) - run(0.0, n, idle[-1])) @ weight
+        if np.abs(v).max() < 0.05 * others:
+            raise NetlistError(f"{' - '.join(output)} follows other sources: {source} "
+                               "hardly moves it")
     pulse = v - np.concatenate([np.zeros(m), v[:-m]])
     peak = pulse[np.abs(pulse).argmax()]
-    if not abs(peak) > 1e-12:
-        raise NetlistError("the output does not respond to the source")
+    if not abs(peak) > 1e-6 * abs(swing):
+        raise NetlistError(f"{' - '.join(output)} does not respond to {source}")
     late = np.flatnonzero(np.abs(v - v[-1]) > 0.01 * np.abs(v).max())
-    return (1.0 if peak > 0 else -1.0), int(math.ceil((late[-1] + 1) / m)) if len(late) else 0
+    settle = int(math.ceil((late[-1] + 1) / m)) if len(late) else 0
+    return (1.0 if peak > 0 else -1.0), settle + (not still) * WARM_UI, still
 
 
 def _output(run, output: dict) -> np.ndarray:
@@ -180,7 +202,9 @@ def _check(done, circuit, meta, source, spec: dict, dt: float, mid: float, swing
                          ) / (levels - 1) - 0.5
         model.init(impulse, ts, ui)
         bent = model.getwave(data).wave
-    linear = fftconvolve(data, np.ravel(first.impulse)[:len(impulse)] * ts)[:n]
+    # (both have been at the first value for ever)
+    pulse = np.ravel(first.impulse)[:len(impulse)] * ts
+    linear = fftconvolve(data - data[0], pulse)[:n] + data[0] * pulse.sum()
     # (a receiver in the schematic is not part of the model)
     res = simulate._run_transient(circuit, {**meta, "ami_rx": {}}, {
         "solver": "bdf2", "dtmax": ts / math.ceil(ts / dt * (1 - 1e-9)) / 2,
@@ -231,18 +255,18 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
     for name, inst in held["instances"].items():
         if inst.get("type") in (*PATTERNS, "qam_source") and name != spec["input"]:
             log.append(f"{name}: its pattern repeats in the model")
-    ui = float(spec.get("ui") or 0)
+    baud = float((sch.get("globals") or {}).get("baud") or 1e10)
+    ui = float(spec.get("ui") or (source.get("settings") or {}).get("ui") or 1.0 / baud)
     if source["type"] not in PATTERNS:
-        ui = ui or 100e-12
         driven["instances"][spec["input"]].update(type="prbs", settings={
             "ui": ui, "tr": ui / 4, "order": 9, "v0": mid - swing / 2, "v1": mid + swing / 2})
-    circuit, meta, built = simulate._get_circuit(held)
+    span = wavesrc.span_bucket(CHECK_UI * ui)
+    circuit, meta, built = simulate._get_circuit(held, span)
     log += [line for line in built if "unknowns" in line]
     for port in output:
         if meta["probe_domains"].get(port) != "electrical":
             raise NetlistError(f"output {port!r}: pick an electrical probe")
-    real, real_meta, _ = simulate._get_circuit(driven)
-    ui = ui or min(float(p.get("ui") or 100e-12) for p in real_meta["patterns"].values())
+    real, real_meta, _ = simulate._get_circuit(driven, span)
     try:
         engine, pattern = from_circulax(circuit), from_circulax(real)
     except (Unsupported, Unavailable) as e:
@@ -254,7 +278,10 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
         pattern, np.asarray(simulate._dc_solve(real, real_meta, None))[pattern.kept],
         simulate.bdf2_step(analysis, real_meta), ui, output)
     start = np.asarray(simulate._dc_solve(circuit, meta, log))[engine.kept]
-    gain, settle = _step_response(engine, spec["input"], swing, start, dt, ui, output)
+    gain, settle, still = _step_response(engine, spec["input"], swing, start, dt, ui, output)
+    if settle >= MAX_SETTLE:
+        log.append(f"the output still moves {MAX_SETTLE} UI after a step: the model is "
+                   "slow to settle")
     noise = None
     if spec["kind"] != "tx" and len(output) == 1:
         try:
@@ -269,7 +296,8 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
     done = ami_export.export(
         engine, folder, name=str(spec.get("name") or "pf_link"), source=spec["input"],
         mid=mid, swing=swing, output=output, dt=dt, start=start, kind=spec["kind"],
-        knobs=knobs, gain=gain, ignore_bits=min(settle, 100_000), rx_noise=noise,
+        knobs=knobs, gain=gain, ignore_bits=settle, rx_noise=noise,
+        warm=0.0 if still else WARM_UI * ui,
         code="PAM4" if (source.get("settings") or {}).get("mode") == "pam4" else "NRZ",
         text=title, platforms=spec.get("platforms"))
     report = {"name": done.name, "libraries": {p: f.name for p, f in done.libraries.items()},
@@ -314,6 +342,17 @@ def _readme(done, spec: dict, report: dict, knobs: list, title: str) -> str:
                   f"{100 * c['linear']:.2g} %", "on random data of the full swing: the "
                   "circuit's nonlinearity. AMI_GetWave has it."]
     return "\n".join(lines) + "\n"
+
+
+def offer(payload: dict) -> dict:
+    """What the export dialog can offer for a schematic."""
+    sch = payload.get("schematic")
+    if not isinstance(sch, dict):
+        return {"ok": False, "error": "no schematic"}
+    try:
+        return {"ok": True, **choices(sch)}
+    except (NetlistError, ValueError, KeyError, TypeError) as e:
+        return {"ok": False, "error": f"{e}"}
 
 
 def run(payload: dict) -> dict:

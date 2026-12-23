@@ -4,7 +4,8 @@
  * structure at the end of the generated file, see photonflux/ami_export.py).
  *
  * AMI_GetWave steps the circuit itself, nonlinearities included: the tool's
- * waveform drives it in place of the source that was chosen for the export.
+ * waveform drives it in place of the source that was chosen for the export. The
+ * circuit starts settled at the waveform's first value.
  * AMI_Init returns the impulse response of the linear model closest to it.
  * The circuit goes from one settled level to the other and back, along the
  * edge the channel gives the signal; what random data then does differently is
@@ -28,8 +29,8 @@ typedef struct {
   pf_circuit *c;
   double *reals, *y, *feed, *out;  /* y: the operating point at mid level */
   double ts, centre, gain, last;
-  int m, failed, rescued;          /* m: time steps per sample */
-  double level[2];
+  int m, begun, failed;            /* m: time steps per sample */
+  double level[2], sum;            /* sum: of the outputs simulated */
   char text[256], msg[256];
 } model;
 
@@ -90,19 +91,23 @@ static int simulate(model *M, const double *x, double *y, long count) {
       pf_feed(M->c, M->feed + done);
       if (done) before = M->feed[done - 1];
       if (!pf_rescue(M->c, &before)) return 0;
-      M->rescued++;
       pf_last(M->c, pf_ami.out, pf_ami.nout, M->out + (size_t)done * pf_ami.nout);
       done++;
     }
-    for (int i = 0; i < n; i++)
-      y[at + i] = M->gain * (output(M->out + (size_t)((i + 1) * m - 1) * pf_ami.nout, 0)
-                             - M->centre);
+    for (int i = 0; i < n; i++) {
+      const double v = output(M->out + (size_t)((i + 1) * m - 1) * pf_ami.nout, 0);
+      M->sum += v;
+      y[at + i] = M->gain * (v - M->centre);
+    }
   }
   return 1;
 }
 
-/* Settle at the input ``level``: 0 is the operating point M->y. */
-static int begin(model *M, double level) {
+/* Start settled at the input ``level``: at 0, from the operating point M->y.
+   Some circuits never stand still (carriers of several wavelengths beat, other
+   sources have patterns): with ``warm``, those run for a while first. value: the
+   output there, averaged over the second half of it. */
+static int begin(model *M, double level, int warm, double *value) {
   const int n = pf_ami.ints[1];
   double *y = malloc((n + 1) * sizeof *y);
   M->last = M->feed[0] = level;
@@ -111,8 +116,21 @@ static int begin(model *M, double level) {
   if (ok) {
     memcpy(y, M->y, n * sizeof(double));
     ok = (level == 0.0 || pf_dc(M->c, y, 0.0, 300, 1e-9)) && pf_start(M->c, y, M->ts / M->m);
+    if (value) *value = output(y, 1);
   }
   free(y);
+  if (ok && warm && pf_ami.warm > 0.0) {
+    double x[BLOCK];
+    const long blocks = (long)ceil(pf_ami.warm / M->ts / BLOCK);
+    for (int half = 0; half < 2 && ok; half++) {
+      M->sum = 0.0;
+      for (long k = 0; k < blocks && ok; k++) {
+        for (int i = 0; i < BLOCK; i++) x[i] = level;
+        ok = simulate(M, x, x, BLOCK);
+      }
+    }
+    if (value) *value = M->sum / ((double)blocks * BLOCK);
+  }
   return ok;
 }
 
@@ -125,13 +143,9 @@ static int response(model *M, double swing, const double *e, double *p, long n) 
   double from = 0.0;
   for (long i = 0; i < n; i++) p[i] = 0.0;
   for (int sign = 1; ok && sign >= -1; sign -= 2) {
-    double *y = malloc((pf_ami.ints[1] + 1) * sizeof *y);
-    ok = y && begin(M, -0.5 * sign * swing);
-    if (ok) {
-      pf_last(M->c, pf_ami.out, pf_ami.nout, y);
-      from += sign * M->gain * (output(y, 0) - M->centre) / (2.0 * swing);
-    }
-    free(y);
+    double v = 0.0;
+    ok = begin(M, -0.5 * sign * swing, 1, &v);
+    from += sign * M->gain * (v - M->centre) / (2.0 * swing);
     for (long i = 0; ok && i < n; i++) x[i] = sign * swing * ((e ? e[i] : 1.0) - 0.5);
     ok = ok && simulate(M, x, q, n);
     for (long i = 0; ok && i < n; i++) p[i] += sign * q[i] / (2.0 * swing);
@@ -192,7 +206,12 @@ static int correct(model *M, const double *e, double *h, long rows, int ui, int 
     }
     for (long i = 0; i < rows; i++) p[i] = (e ? e[i] : 1.0) - (i < ui ? 0.0 : e ? e[i - ui] : 1.0);
     superpose(a, SYMBOLS, ui, p, rows, 1.0, x);
-    ok = begin(M, 0.0) && simulate(M, x, y, n);
+    ok = begin(M, 0.0, 1, NULL) && simulate(M, x, y, n);
+  }
+  if (ok && pf_ami.busy) {          /* less what the other patterns alone do */
+    for (long i = 0; i < n; i++) x[i] = 0.0;
+    ok = begin(M, 0.0, 1, NULL) && simulate(M, x, x, n);
+    for (long i = 0; i < n; i++) y[i] -= x[i];
   }
   if (ok) {
     double most = 0.0, sum = 0.0, mean = 0.0;
@@ -340,32 +359,22 @@ EXPORT long AMI_Init(double *matrix, long rows, long aggressors, double ts, doub
 
   /* operating point at mid level, and the output levels of the two rails */
   const int n = pf_ami.ints[1];
-  double *y = calloc(n + 1, sizeof *y);
   memcpy(M->y, pf_ami.start, n * sizeof(double));
   pf_feed(M->c, M->feed);
-  if (!y || !pf_dc(M->c, M->y, 0.0, 300, 1e-9)) {
+  if (!pf_dc(M->c, M->y, 0.0, 300, 1e-9)) {
     snprintf(M->msg, sizeof M->msg, "no operating point with these parameters");
-    free(y);
     return 0;
   }
-  int rails = 1;
-  for (int e = 0; e < 2; e++) {
-    memcpy(y, M->y, n * sizeof(double));
-    M->feed[0] = e ? 0.5 : -0.5;
-    rails &= pf_dc(M->c, y, 0.0, 300, 1e-9) != 0;
-    M->level[e] = output(y, 1);
+  if (!begin(M, 0.0, 1, &M->centre)) {
+    snprintf(M->msg, sizeof M->msg, "the circuit's matrix is singular");
+    return 0;
   }
-  M->feed[0] = 0.0;
-  free(y);
-  M->centre = rails ? 0.5 * (M->level[0] + M->level[1]) : output(M->y, 1);
-
+  if (begin(M, -0.5, 1, &M->level[0]) && begin(M, 0.5, 1, &M->level[1]))
+    M->centre = 0.5 * (M->level[0] + M->level[1]);
+  else M->level[0] = M->level[1] = M->centre;
   if (matrix && rows > 0
       && !linear(M, matrix, rows, aggressors, ui, in && strstr(in, "PAM4"))) {
     snprintf(M->msg, sizeof M->msg, "the circuit did not converge");
-    return 0;
-  }
-  if (!begin(M, 0.0)) {
-    snprintf(M->msg, sizeof M->msg, "the circuit's matrix is singular");
     return 0;
   }
   snprintf(M->text, sizeof M->text, "(%s (out_low %.6g) (out_high %.6g))", pf_ami.name,
@@ -381,7 +390,10 @@ EXPORT long AMI_GetWave(double *wave, long size, double *clocks, char **out,
   if (!M || M->failed) return 0;
   if (out) *out = M->text;
   if (clocks) clocks[0] = -1.0;        /* no clock recovery: the tool's own */
-  if (!M->c || simulate(M, wave, wave, size)) return 1;
+  if (!M->c || size < 1) return 1;
+  if (!M->begun && !begin(M, wave[0], 0, NULL) && !begin(M, 0.0, 0, NULL)) size = -1;
+  M->begun = 1;
+  if (size > 0 && simulate(M, wave, wave, size)) return 1;
   M->failed = 1;
   snprintf(M->text, sizeof M->text, "(%s (error \"a time step did not converge\"))",
            pf_ami.name);

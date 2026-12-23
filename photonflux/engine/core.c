@@ -447,9 +447,13 @@ static int factor(pf_circuit *c, matrix *M, double alpha, double leak, int fresh
     }
     if (!M->ready || attempt) {               /* choose pivots, slopes included */
       c->chosen++;
-      double *whole = NEW(nnz, double), *A = NEW(m, double);
+      double *whole = NEW(nnz, double), *A = NEW(m, double), top = 1.0;
       for (int e = 0; e < c->ne; e++) whole[c->es[e]] += M->s[e];
-      for (int p = 0; p < m; p++) A[p] = M->Ax[p] + whole[M->from[p]];
+      for (int p = 0; p < m; p++) top = fmax(top, fabs(M->Ax[p]));
+      /* (an iterate far out in a device's exponential must not make the rest of
+         the matrix look like nothing) */
+      for (int p = 0; p < m; p++)
+        A[p] = M->Ax[p] + fmin(fmax(whole[M->from[p]], -1e9 * top), 1e9 * top);
       d_lu_analyse(&M->F, n, M->Ap, M->Ai, A, c->rtail, c->ctail);
       free(whole);
       free(A);
@@ -655,9 +659,10 @@ static int advance(pf_circuit *c, int64_t ahead) {
     }
     its++;
     c->iterations++;
-    if (big != big) {
-      if (refactored) return 0;
-      /* an iterate left the devices' range: start over with fresh slopes */
+    if (big != big && refactored) return 0;
+    if (!refactored && !(big < DAMP * ITERATIONS)) {
+      /* the start is out of the devices' range, or further from the solution
+         than the iteration can go: start over from the last step */
       for (int k = k1; k < n; k++) y[F->pc[k]] = c->y[F->pc[k]];
     } else {
       const double damp = big > DAMP ? DAMP / big : 1.0;

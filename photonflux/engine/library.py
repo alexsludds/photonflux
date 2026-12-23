@@ -14,10 +14,10 @@ import numpy as np
 
 from ..native import Unavailable, compiler
 
-__all__ = ["Library", "core_files", "flags", "library", "run_compiler", "source"]
+__all__ = ["Library", "core_files", "flags", "library", "run_compiler", "source", "use"]
 
 HERE = Path(__file__).resolve().parent
-_PARTS = ("core.h", "lu.h", "core.c", "ami.h", "ami.c")
+_PARTS = ("core.h", "lu.h", "core.c", "ring.c", "ami.h", "ami.c")
 
 
 @functools.cache
@@ -135,6 +135,7 @@ class Library:
         "pf_backward": (_I, [_P, ctypes.c_int64, _I, _P, _P, _I, _P, _P, _P]),
         "pf_linear": (_I, [_P] * 6),
         "pf_ac": (_I, [_I, _P, _P, _P, _P, _I, _P, _I, _P, _I, _P]),
+        "pf_symbols": (None, [_I, _P, _P, _I, _P, _P]),
     }
 
     def __init__(self, path: Path, kinds: list) -> None:
@@ -145,6 +146,10 @@ class Library:
             fn = getattr(self.dll, name)
             fn.restype, fn.argtypes = result, args
 
+    def position(self, kind) -> int:
+        """The kind's number in this library."""
+        return self.index[kind.id]
+
     def call(self, name: str, *args):
         """Call a C function; arrays go by pointer and are updated in place."""
         return getattr(self.dll, name)(*(
@@ -152,16 +157,26 @@ class Library:
 
 
 _LOADED: dict[str, Library] = {}
+_running = None
+
+
+def use(engine) -> None:
+    """Take a running engine (:class:`~photonflux.engine.wasm.WasmLibrary`) for
+    every circuit from now on, instead of compiling one."""
+    global _running
+    _running = engine
 
 
 def library(kinds: list) -> Library:
     """The engine compiled with these kinds (each compiled once and cached)."""
+    if _running is not None:
+        return _running.add(kinds)
     kinds = sorted({k.id: k for k in kinds}.values(), key=lambda k: k.id)
     text = source(kinds)
     key = _key(text, *(v for k, v in core_files().items() if not k.startswith("ami")))
     if key not in _LOADED:
         cc = compiler()
-        parts = [_compile('#include "core.c"\n', "core"), _compile(text, "kinds")]
+        parts = [_compile('#include "core.c"\n#include "ring.c"\n', "core"), _compile(text, "kinds")]
 
         def link(out: Path) -> None:
             run_compiler([*cc, "-shared", *map(str, parts), "-o", str(out), "-lm"])

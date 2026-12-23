@@ -6,6 +6,7 @@ circulax's (its BDF2 at the same step) to the Newton tolerance.
 """
 from __future__ import annotations
 
+import functools
 import math
 import weakref
 from dataclasses import dataclass, field
@@ -113,7 +114,7 @@ class Circuit:
         rows, cols, _, _ = self.linear
         head = [0, self.n, len(self.groups), len(rows), len(self.sources)]
         for g in self.groups:
-            head += [self.lib.index[g.kind.id], len(g.names)]
+            head += [self.lib.position(g.kind), len(g.names)]
         return np.concatenate(
             [np.array(head)] + [g.at.reshape(-1) for g in self.groups] + [rows, cols]
             + [np.array([s.row, 0 if s.t is None else len(s.t)]) for s in self.sources]
@@ -346,67 +347,90 @@ def sample(ts: np.ndarray, h: float, n_steps: int) -> tuple[np.ndarray, np.ndarr
 # from circulax
 # ---------------------------------------------------------------------------
 
-_MODELS: "weakref.WeakKeyDictionary[Any, dict]" = weakref.WeakKeyDictionary()
+_MODELS: "weakref.WeakKeyDictionary[type, dict]" = weakref.WeakKeyDictionary()
 
 
-def _model(group: Any, cplx: bool) -> Model:
-    import jax
+@dataclass
+class Devices:
+    """The devices of one component as a compiled circuit holds them."""
 
-    cls = type(group.params)
-    kept = _MODELS.setdefault(cls, {})
-    leaves, tree = jax.tree.flatten(group.params)
-    key = (cplx, tree, tuple(x.shape[1:] for x in leaves), group.var_indices.shape[1])
+    key: str
+    component: type
+    static: Any                      # (hashable) what else its equations depend on
+    names: list[str]
+    at: np.ndarray                   # their nets and states, (devices, nodes)
+    leaves: list[tuple[str, Any]]    # parameters, each (devices, ...)
+    model: Callable[[], Model]
+    params: Any                      # the same by attribute
+
+
+def _model(g: Devices, cplx: bool) -> Model:
+    kept = _MODELS.setdefault(g.component, {})
+    key = (cplx, g.static, tuple(np.shape(x)[1:] for _, x in g.leaves), g.at.shape[1])
     if key not in kept:
-        kept[key] = Model(group, cplx)
+        kept[key] = g.model()
     return kept[key]
 
 
-def _flat(params: Any) -> np.ndarray:
+def _flat(leaves: list[tuple[str, Any]]) -> np.ndarray | None:
     """(devices, parameters): each device's leaves, complex ones re then im."""
-    import jax
-
     out = []
-    for leaf in jax.tree.leaves(params):
+    for _, leaf in leaves:
         x = np.asarray(leaf)
         x = x.reshape(len(x), -1)
         out += [x.real, x.imag] if np.iscomplexobj(x) else [x]
     return np.concatenate(out, axis=1).astype(float) if out else None
 
 
-def from_circulax(circuit: Any, params: dict[str, Any] | None = None, *,
-                  tstep: float | None = None, tstop: float | None = None) -> Circuit:
-    """The engine's version of a compiled circulax circuit.
-
-    With ``tstep`` and ``tstop``, the version for a transient of that step and
-    length (circulax's SPICE sources behave differently at DC); it has the same
-    unknowns, in the same order, as the one without.
-    """
+def _devices(circuit: Any, params: dict[str, Any], tstep: float | None,
+             tstop: float | None) -> list[Devices]:
+    """The groups of a circulax circuit."""
+    import jax
     import jax.numpy as jnp
     from circulax.solvers.assembly import _is_osdi
     from circulax.solvers.source_settings import waveform_groups
 
-    arrays = {k: jnp.asarray(v) for k, v in (params or {}).items()}
+    arrays = {k: jnp.asarray(v) for k, v in params.items()}
     groups = circuit._for_analysis("tran")._with_param_values(arrays)
     if tstop is not None:
         groups = waveform_groups(groups, tstep=tstep, tstop=tstop)
-    half, cplx = circuit.sys_size, bool(circuit.solver.is_complex)
-    total = 2 * half if cplx else half
-
-    plain, tables = {}, []
+    cplx, out = bool(circuit.solver.is_complex), []
     for key, g in groups.items():
         if _is_osdi(g):
             raise Unsupported("PDK transistors")
         if g.is_fdomain or g.has_delay:
             raise Unsupported("frequency-domain and delay components")
-        names = sorted(g.index_map, key=g.index_map.get)
-        at = np.asarray(g.var_indices)
-        table = getattr(type(g.params), "_pf_table", None)
+        leaves, tree = jax.tree.flatten(g.params)
+        out.append(Devices(key, type(g.params), tree, sorted(g.index_map, key=g.index_map.get),
+                           np.asarray(g.var_indices), [("", x) for x in leaves],
+                           functools.partial(Model.of, g, cplx), g.params))
+    return out
+
+
+def from_circulax(circuit: Any, params: dict[str, Any] | None = None, *,
+                  tstep: float | None = None, tstop: float | None = None) -> Circuit:
+    """The engine's version of a compiled circulax circuit (or of one compiled
+    without JAX, by :mod:`photonflux.nojax`).
+
+    With ``tstep`` and ``tstop``, the version for a transient of that step and
+    length (circulax's SPICE sources behave differently at DC); it has the same
+    unknowns, in the same order, as the one without.
+    """
+    half, cplx = circuit.sys_size, bool(circuit.solver.is_complex)
+    total = 2 * half if cplx else half
+    own = getattr(circuit, "devices", None)
+    groups = (own(params or {}) if own else
+              _devices(circuit, params or {}, tstep, tstop))
+
+    plain, tables = {}, []
+    for g in groups:
+        table = getattr(g.component, "_pf_table", None)
         if table is not None:
-            tables.append((names, at, g.params, table))
+            tables.append((g.names, g.at, g.params, table))
         else:
-            plain[key] = (_model(g, cplx), names,
-                          np.concatenate([at, at + half], 1) if cplx else at,
-                          _flat(g.params))
+            plain[g.key] = (_model(g, cplx), g.names,
+                            np.concatenate([g.at, g.at + half], 1) if cplx else g.at,
+                            _flat(g.leaves))
 
     # unknowns that are zero throughout: ground, and the imaginary part of
     # whatever nothing drives (an equation is numbered as its unknown)

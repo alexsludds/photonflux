@@ -139,7 +139,7 @@ let labClips = 0;
 //   lines    [{ at: [[x, y]], k, dash, wide, thin }]      breaks where y is not finite
 //   stems    [{ at, k, base }]    dots [{ x, y, k, r, text }]
 //   marks    [{ x or y, k, text }]                        a dashed line across the plot
-//   bands    [{ x: [a, b] or y: [a, b], k }]              shading
+//   bands    [{ x: [a, b] or y: [a, b], k, o }]           shading, `o` its opacity
 //   notes    [{ x, y, text, k, anchor }]
 function labPlot(svg, { x, y, lines = [], stems = [], dots = [], marks = [], bands = [], notes = [] }) {
   const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), box = { l: 56, r: W - 14, t: 16, b: H - 42 }, id = "lk-clip-" + labClips++;
@@ -169,7 +169,7 @@ function labPlot(svg, { x, y, lines = [], stems = [], dots = [], marks = [], ban
     <text transform="translate(12 ${(box.t + box.b) / 2}) rotate(-90)" text-anchor="middle">${y.name}</text>
     <g clip-path="url(#${id})">
     ${bands.map(b => { const [a, c] = b.x ? b.x.map(X) : [box.l, box.r], [e, f] = b.y ? b.y.map(Y) : [box.b, box.t];
-      return `<rect class="lk-band lk-${b.k}" x="${n1(Math.min(a, c))}" y="${n1(Math.min(e, f))}" width="${n1(Math.abs(c - a))}" height="${n1(Math.abs(f - e))}"/>`; }).join("")}
+      return `<rect class="lk-band lk-${b.k}" x="${n1(Math.min(a, c))}" y="${n1(Math.min(e, f))}" width="${n1(Math.abs(c - a))}" height="${n1(Math.abs(f - e))}"${b.o === undefined ? "" : ` style="opacity:${b.o.toFixed(2)}"`}/>`; }).join("")}
     ${marks.map(m => `<path class="lk-mark lk-${m.k || "ref"}" d="${m.x !== undefined ? `M${n1(X(m.x))} ${box.t}V${box.b}` : `M${box.l} ${n1(Y(m.y))}H${box.r}`}"/>`).join("")}
     ${lines.map(l => `<path class="lk-line lk-${l.k}${l.dash ? " lk-dash" : ""}${l.wide ? " lk-wide" : ""}${l.thin ? " lk-thin" : ""}" d="${path(l.at)}"/>`).join("")}
     ${stems.map(s => s.at.map(([u, v]) => `<path class="lk-stem lk-${s.k}" d="M${n1(X(u))} ${n1(Y(s.base ?? 0))}V${n1(Y(v))}"/>`).join("")).join("")}

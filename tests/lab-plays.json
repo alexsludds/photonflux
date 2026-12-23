@@ -125,5 +125,23 @@
       [{"corner": "ss"}, {"corner": "ff"}, {"byCurrent": true}],
       [{"gmid": 18, "len": 0.25}, {"gp": 8, "lenp": 1}]
     ]
+  },
+  "tia": {
+    "card": "A quiet receiver front end",
+    "needs": ["fet", "amp"],
+    "names": ["TI_CHAPTERS", "tiRun", "TI_KNOBS", "tiStats"],
+    "moves": [
+      [{"r": 50}, {"r": 200}],
+      [{"rf": 400}, {"rf": 600}],
+      [{"rf": 1000}],
+      [{"w": 60}, {"w": 30}],
+      [{"w": 40}, {"rf": 500}],
+      [{"gd": 3e-11}, {"gd": 1e-11}],
+      [{"lin": 6e-10}, {"lin": 4e-10}],
+      [{"rf": 1000}, {"rf": 2000, "w": 30}],
+      [{"eq": "ctle"}, {"eq": "ffe5"}, {"eq": "dfe1"}, {"eq": "both"}],
+      [{"eq": "ffe5"}, {"eq": "all"}, {"rf": 2000}],
+      [{"w": 30, "rf": 2000}, {"eq": "both"}, {"lin": 5e-10}]
+    ]
   }
 }

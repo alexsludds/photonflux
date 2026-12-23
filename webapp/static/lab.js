@@ -244,6 +244,13 @@ Object.assign(labCases, {
     icon: "M6 56 H96 M6 56 V6 M8 14 C36 14 42 18 54 34 S78 52 94 53 M8 53 C30 53 40 50 52 34 S72 14 94 12 M53 28 V56",
     init: open => initGmLab(open),
   },
+  tia: {
+    ...labFets(() => tiBuild, d => `TIA, ${d.w} µm and ${amOhm(d.rf)}`),
+    title: "A quiet receiver front end",
+    help: "Trade noise, bandwidth and group delay in a transimpedance amplifier, then let an equalizer change the answer.",
+    icon: "M34 14 L70 32 L34 50 Z M6 32 H34 M70 32 H96 M22 32 V6 H82 V32 M44 6 l3 -4 l5 8 l5 -8 l5 8 l3 -4 M14 32 V44 M8 44 H20 M8 49 H20 M14 49 V58",
+    init: open => initTiaLab(open),
+  },
 });
 
 function labDocument(doc, spec, design) {

@@ -57,7 +57,8 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back
 //   knobs: { name: { label, values, show(v) } }      values [false, true] make a switch, which needs no show
 //   chapters: [{ name, start: {knob: value}, knobs: [names], text, ask,
 //                answers: [[label, reply(state), right]], goal(state) -> [met, message],
-//                spec(state) -> [[ok, what, got]], math(state) -> HTML with TeX in $ or $$ }]
+//                spec(state) -> [[ok, what, got]], math(state) -> HTML with TeX in $ or $$,
+//                edit: true to offer the editor here as in the last chapter }]
 //   stage, extra                  HTML of the plots, and of a block above the buttons
 //   run(values) -> result         measured design; the same object for the same values
 //   draw(state, q)                redraw everything after a change or a resize
@@ -125,7 +126,7 @@ function labStage(lab) {
     q(".rl-say").textContent = labText(message || reply?.(s) || "");
     q(".rl-say").classList.toggle("met", met);
     q(".rl-next").hidden = s.last || !done.has(s.chapter);
-    q(".rl-edit").hidden = !s.last;
+    q(".rl-edit").hidden = !(s.last || c.edit);
     lab.draw(s, q);
   }
   function enter(i) {

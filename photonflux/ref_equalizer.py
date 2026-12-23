@@ -751,13 +751,16 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
         c[n_pre] = 1.0 - np.sum(z[:nf])
         return c, z[nf:]
 
+    # a main tap placed too late is the caller's choice, which no taps can mend:
+    # it is reported in the end, and the search goes by the other limits
+    too_early = float(bool(limits) and n_pre > LIMITS[limits]["max_pre"])
     evals = {"n": 0, "best": (np.inf, c0, g0), "oma": oma}
 
     def tdecq(z):
         c, g = taps_of(z)
         evals["n"] += 1
         excess = (sum(e for _, e in tap_limit_violations(
-            c, n_pre, g / span, limits)) if limits else 0.0)
+            c, n_pre, g / span, limits)) - too_early if limits else 0.0)
         if excess > 0:
             v = _ILLEGAL * (1.0 + excess)
         else:

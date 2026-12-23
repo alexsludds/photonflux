@@ -2,7 +2,8 @@
 //
 // The ring's field equation (models/optical_field/ring_mod.va) is linear in the
 // field, so each sample is stepped exactly here, and every design is solved and
-// scored in the browser in a few milliseconds. tests/test_mrm_lab.py holds the
+// scored in the browser in milliseconds, or up to about two seconds where it first has to
+// find four transmit taps. tests/test_mrm_lab.py holds the
 // waveform to the circuit solver and the scores to stateye.
 // Needs lab-stage.js and eq-lab.js (eqSolve, eqTail).
 
@@ -468,8 +469,8 @@ function mrRun(values) {
   return r;
 }
 
-// Laser power at which this ring would run away with its own heat on the red side
-// of the laser, where warming pulls it closer and it absorbs more [mW].
+// Laser power at which this ring would run away with its own heat, with the laser on the
+// red side of the notch, where warming pulls the notch closer and it absorbs more [mW].
 function mrRunaway({ lock, kb, kd, radius }) {
   const ring = mrRing({ kb, kd, radius }), span = MR_RING.dl_dv_pm * MR_DRIVE.volts;
   const mean = to => labMean([0, 1, 2, 3].map(l => ring.absorbed(to - span * l / 3)));
@@ -603,7 +604,7 @@ const MR_CHAPTERS = [
     },
   },
   {
-    name: "Rescue the Tx eye", start: MR_POOR, knobs: ["txpre", "txpost", "keep"], bench: true,
+    name: "Rescue the Tx eye", edit: true, start: MR_POOR, knobs: ["txpre", "txpost", "keep"], bench: true,
     text: `A poor transmitter: its driver reaches the ring over a ${MR_WIRE.nh} nH bond wire, which rings with its pad and passes little above ${mrWireGhz(MR_POOR.radius).toFixed(0)} GHz.
       Every symbol runs into its neighbours on both sides, and this intersymbol interference (ISI) closes the eye. It has to pass on the TDECQ scope, whatever receiver it meets.
       A feed-forward equalizer (FFE) in the driver helps: post-cursor taps cancel what earlier symbols leave behind, pre-cursor taps what the next ones bring early.
@@ -619,11 +620,11 @@ const MR_CHAPTERS = [
     },
     goal(s) {
       const r = s.now, [one, two, tried] = this.spec(s).map(x => x[0]), at = o => mrRun({ ...r, ...o }), bare = at({ txpre: 0, txpost: 0 });
-      const all = { txpre: 2, txpost: 2 }, even = at({ ...all, keep: true }), greedy = at({ ...all, keep: false }), share = x => `${Math.round(100 * mrSpent(x))}%`;
-      if (one && two && tried) return [true, `Balanced, the taps take ${share(even)} of the drive, and TDECQ falls by ${mrDb(bare.tdecq - even.tdecq)} for ${mrDb(bare.oma - even.oma)} of OMA.
+      const best = keep => at({ txpre: 2, txpost: 2, keep }), share = x => `${Math.round(100 * mrSpent(x))}%`;   // slow to train, so only where they are quoted
+      if (one && two && tried) { const even = best(true), greedy = best(false); return [true, `Balanced, the taps take ${share(even)} of the drive, and TDECQ falls by ${mrDb(bare.tdecq - even.tdecq)} for ${mrDb(bare.oma - even.oma)} of OMA.
         Tuned for TDECQ alone they take ${share(greedy)} and read a fine ${mrDb(greedy.tdecq)}, but with ${mrDb(even.oma - greedy.oma)} less OMA. That brings the extinction ratio down to its ${MR_LIMITS.er} dB limit, so all the drive
-        goes to the first taps and the second ones stay at about zero. Keep the balance. Its eye is still not clean, and it does not have to be. The rest is the receiver's job.`];
-      if (one && two) return [false, `Balanced, with TDECQ at ${mrDb(even.tdecq)}. The second taps are positive. They undo what the ringing and the first taps leave two symbols away, and they give some swing back. Now switch the balance off.`];
+        goes to the first taps and the second ones stay at about zero. Keep the balance. Its eye is still not clean, and it does not have to be. The rest is the receiver's job.`]; }
+      if (one && two) return [false, `Balanced, with TDECQ at ${mrDb(best(true).tdecq)}. The second taps are positive. They undo what the ringing and the first taps leave two symbols away, and they give some swing back. Now switch the balance off.`];
       if (!mrCount(r.tx)) return [false, `TDECQ is ${mrDb(r.tdecq)}, so this transmitter fails. Give the driver some taps.`];
       if (!r.keep) return [false, `TDECQ is ${mrDb(r.tdecq)}, but look at the swing. The driver's peak voltage is fixed, so drive spent on negative taps is taken from the signal: OMA fell by ${mrDb(bare.oma - r.oma)}, and OMA − TDECQ is ${mrDbm(r.net)}. Switch on the balance.`];
       if (!r.txpre || !r.txpost) return [false, `OMA − TDECQ is ${mrDbm(r.net)}. These taps only correct for ${r.txpre ? "the symbols that follow" : "the symbols that came before"}. The bond wire spreads each symbol both ways.`];
@@ -631,7 +632,7 @@ const MR_CHAPTERS = [
     },
   },
   {
-    name: "Leave the rest to the Rx", start: { ...MR_POOR, txpre: 2, txpost: 2 }, knobs: ["rxpre", "rxpost", "keep"],
+    name: "Leave the rest to the Rx", edit: true, start: { ...MR_POOR, txpre: 2, txpost: 2 }, knobs: ["rxpre", "rxpost", "keep"],
     text: `The same transmitter, with its balanced taps. On the right is now what a real receiver decides on, noise included. Without an equalizer of its own it still sees a lot of ISI.
       Its taps cost no optical swing. They only raise the noise a little, and they are fitted to the signal that arrives.`,
     ask: "Give the receiver taps until the bit error rate is 2.4×10⁻⁴ or less, what error correction can clean up. Then try the transmitter that was tuned for TDECQ alone.",
@@ -927,7 +928,7 @@ function initMrmLab(openInEditor) {
     if (tapsHere) q(".rl-plots").prepend(taps); else q(".rl-go").before(taps);
     taps.hidden = !tapsHere && !s.last;
     q(".mr-ring").hidden = tapsHere;
-    q(".mr-sweep").textContent = tapsHere ? "Transmit FFE sweep, better is up" : "Detuning sweep, better is up";
+    q(".mr-sweep").textContent = tapsHere ? "Transmit FFE sweep, better is up" : `Detuning sweep${mrCount(r.tx) ? " with these transmit taps" : ""}, better is up`;
     mrDrawTaps(q(".mr-taps svg"), r, c.bench);
     q(".mr-picks").hidden = !s.last;
     if (s.last) {
@@ -938,8 +939,8 @@ function initMrmLab(openInEditor) {
     }
     const svg = q(".mr-scores svg");
     if (hide) return mrDrawScores(svg, r, [...s.tried], { dotsOnly: true });
-    // solve the other designs a few at a time, so the sliders stay quick
-    const others = tapsHere ? mrPath(r).map(fixed => ({ ...r, fixed })) : MR_LOCKS.map(lock => ({ ...r, lock }));
+    // solve the other designs a few at a time, so the sliders stay quick; training taps for each would be too slow
+    const others = tapsHere ? mrPath(r).map(fixed => ({ ...r, fixed })) : MR_LOCKS.map(lock => ({ ...r, lock, fixed: r.tx }));
     const look = { all: others.length, ...tapsHere && { axis: MR_BY_TAPS }, ...c.bench && { skip: "Bit error rate" } }, done = [];
     const fill = () => {
       const until = performance.now() + 12;

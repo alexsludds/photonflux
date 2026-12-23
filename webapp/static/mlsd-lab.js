@@ -224,13 +224,13 @@ function mlRun(values) {
   const g = detector === "ffe" ? [] : Array.from({ length: keep === null ? memory : 1 }, (_, i) => f[at0 + 1 + i] / main);
   const paths = detector === "ffe" ? { ffe: mlFeedback(x, []) } : { dfe: mlFeedback(x, g) };
   if (detector === "mlsd") paths.mlsd = mlSequence(x, g);
-  const out = paths[detector], { ber, wrong, runs } = mlCount(out);
+  const out = paths[detector], { ber, runs } = mlCount(out);
   // samples for the picture: 4,000 of all, and up to 300 that were decided wrongly
   const shift = x.off - g.reduce((s, v) => s + v * 1.5, 0), clear = k => [sent[k - 1], x.z[k] - shift - g.slice(1).reduce((s, v, i) => s + v * sent[k - 2 - i], 0)];
   const some = Array.from({ length: 4000 }, (_, k) => clear(k + 100)), bad = [];
   for (let k = 100; k < ML_N - 100 && bad.length < 300; k++) if (out[k] !== sent[k]) bad.push(clear(k));
   const rest = f.reduce((s, v, i) => s + (i < at0 || i > at0 + g.length ? (v / main) ** 2 : 0), 0);
-  const r = { loss, gbd, keep, memory, detector, g, ber, wrong, run: runs.length ? labMean(runs) : 0,
+  const r = { loss, gbd, keep, memory, detector, g, ber, run: runs.length ? labMean(runs) : 0,
     noise: 3 * shape.sigma / main, isi: Math.sqrt(1.25 * rest), v: shape.v.map(v => 3 * v / main), w: shape.w.map(v => v / main), some, bad, moment: mlMoment(x, g, paths),
     told: detector === "dfe" ? mlCount(mlFeedback(x, g, sent)).ber : null };
   mlRuns.set(key, r);
@@ -565,9 +565,9 @@ function initMlsdLab(openInEditor) {
       id: "mlsd-lab", title: "Understanding MLSD", chapters: ML_CHAPTERS, knobs, draw, run: mlRun,
       about: `This is example 13's link at ten times its speed, with no transmit FFE and the CTLE at 0 dB. The trace has skin-effect loss, given at 50 GHz, and no reflections. The link is linear, so the photonflux solver's saved response to one symbol gives its
         response at any rate. Every setting decides the same ${ML_N.toLocaleString("en")} random PAM4 symbols with the same Gaussian noise,
-        ${(Math.sqrt(d.noise(1)[0]) * 1e3).toFixed(1)} mV rms for a 1 V transmitter, and counts the bit errors. Rates below about ${eqBer(2.5e-5)} rest on fewer than 20 errors, so they are rough.
+        ${(Math.sqrt(d.noise(1)[0]) * 1e3).toFixed(1)} mV rms for a 1 V transmitter, and counts the bit errors. That is more noise than a good front end adds by itself, to stand in for crosstalk and jitter. Rates below about ${eqBer(2.5e-5)} rest on fewer than 20 errors, so they are rough.
         The picture of the samples shows 4,000 symbols and up to 300 wrong decisions, so wrong ones look more common than they are.
-        That is more than a good front end adds by itself, to stand in for crosstalk and jitter. The FFE's ${ML_FFE} taps minimize the mean squared error, and the timing is ideal. The DFE and MLSD know the post-cursors exactly. MLSD here treats the noise as white.
+        The FFE's ${ML_FFE} taps minimize the mean squared error, and the timing is ideal. The DFE and MLSD know the post-cursors exactly. MLSD here treats the noise as white.
         The FFE has in fact coloured it, and a noise-predictive detector would gain a little more. MLSD runs the Viterbi algorithm
         with an unlimited traceback, where real ones look back a few tens of symbols. Where a DFE is used, standards also offer precoding, which turns a burst into about two errors.`,
       extra: `<div class="eq-solo ml-table" hidden><table></table></div>`,

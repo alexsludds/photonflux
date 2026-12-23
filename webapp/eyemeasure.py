@@ -185,11 +185,11 @@ def measure(payload: dict) -> dict:
         log.append("no PRBS source on the canvas: taps adapted "
                    "decision-directed (reliable only on a mostly open eye)")
     if eq.get("eq_projected"):
-        log.append("MMSE/LMS taps left the 802.3dj reference-equalizer limits; "
+        log.append(f"MMSE/LMS taps left the {ref['standard']} reference-equalizer limits; "
                    "projected back inside them (use TDECQ-optimal for the "
                    "best legal equalizer)")
     for v in eq.get("eq_violations") or []:
-        log.append(f"outside the 802.3dj reference equalizer: {v}")
+        log.append(f"outside the {ref['standard']} reference equalizer: {v}")
     levels = [_num(eq.get(f"{n}_level_xp"))
               for n in ("zero", "one", "two", "three")]
     # transmitter levels (after the reference receiver, before the equalizer):

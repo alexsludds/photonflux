@@ -250,7 +250,7 @@ def main() -> None:
     if eq.get("dfe_b"):
         print("  DFE b         " + "  ".join(f"{b:+.3f}" for b in eq["dfe_b"]))
     for v in eq.get("eq_violations") or []:
-        print(f"  outside 802.3dj reference equalizer: {v}")
+        print(f"  outside {std} reference equalizer: {v}")
 
     OUT.mkdir(exist_ok=True)
     try:

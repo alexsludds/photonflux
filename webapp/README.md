@@ -185,7 +185,7 @@ values), balance TDECQ against OMA, see that tuning for TDECQ alone gives away t
 of the intersymbol interference to the receive FFE. Then switch on level correction, which holds
 RLM at 1, and finish with one design that meets every target. Buttons there load the best design
 for RLM, TDECQ, OMA − TDECQ or bit error rate alone. `mrm-lab.js` solves the ring's field equation
-for a 256-symbol pattern in a few milliseconds. `tests/test_mrm_lab.py` holds the light to the
+for a 256-symbol pattern in milliseconds; finding four transmit taps takes up to two seconds. `tests/test_mrm_lab.py` holds the light to the
 circuit solver and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions,
 listed in `MR_MORE`. **Open this design in the editor** solves the transmitter live and shows its
 eye. It sets parameters that any schematic can use: `kappa2_drop` on the ring modulator, and

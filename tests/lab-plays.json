@@ -99,13 +99,13 @@
     "card": "How error correction works",
     "names": ["EC_CHAPTERS", "ecRun", "EC_KNOBS", "ecStats"],
     "moves": [
-      [{"in1": 4, "bit": 2}, {"in1": 20, "bit": 4}, {"open": 4}, {"in4": 1, "bit": 0}],
+      [{"in1": 128, "bit": 2}, {"in1": 160, "bit": 4}, {"open": 4}, {"in4": 512, "bit": 0}],
       [{"ber": 1e-9}, {"ber": 1e-17}],
       [{"trip": 2}, {"trip": 3}],
+      [{"miss": 1}, {"miss": 3}, {"miss": 7}],
       [{"par": 4}, {"par": 36}],
       [{"guess": 15}, {"guess": 13}, {"word": 2}, {"guess": 18}, {"word": 3}, {"guess": 31}],
       [{"set": "even"}, {"at": 2}, {"set": "two"}],
-      [{"miss": 1}, {"miss": 3}, {"copies": 4}],
       [{"off": 2}, {"off": 3}, {"aligned": true}],
       [{"hits": 15}, {"hits": 16}],
       [{"bursts": 16}, {"bursts": 1, "length": 141}]

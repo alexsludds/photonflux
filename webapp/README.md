@@ -262,16 +262,18 @@ fiber model cannot fit this much dispersion, so example 61 shows the link withou
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
 
-**How error correction works** needs no background. It opens with a diagram of a bit, a symbol and a code word. The learner flips bits by clicking them: three copies and a
-vote, then a parity bit, then overlapping parity circles in which to find a hidden error. From there it shows why
-distance matters, and the three endings: corrected, uncorrectable, miscorrected. Reed-Solomon codes start
-as points on a line and end with a real decoder for the RS(544,514) code of IEEE 802.3. Each step asks first and explains
-once it is solved. `tests/ec-lab.test.cjs` checks the codes, and `tests/test_fec_lab.py` checks the words with its own field arithmetic.
+**How error correction works** asks why an Ethernet receiver can correct a burst of 141 bit errors
+yet fail on 16 scattered errors. The opening diagram shows how bits form symbols and codewords.
+Learners compare majority voting, parity and Hamming codes, then use minimum distance to derive
+the correction limit of RS(544,514). They test both error patterns on the decoder.
+`tests/ec-lab.test.cjs` checks the codes and interactions. `tests/test_fec_lab.py` checks the
+codewords with independent field arithmetic.
 
-**Error correction on a real link** continues with noise: the cliff against SNR, the math that leads to 15 repairs (noise, clock and decoder size), the price of parity, DFE error bursts
-with interleaving and precoding, and product codes that stall on four errors. The last chapter
-picks a code for each of four links. `tests/fec-lab.test.cjs` counts errors against the exact sums. The editor has no error
-correction, so it opens the last chapter's link before the decoder.
+**Error correction on a real link** uses the probability of losing a codeword to size the parity
+block. Learners apply clock and decoder constraints, estimate the bandwidth cost of parity, and
+test interleaving and precoding against DFE error bursts. A product code exercise precedes a choice
+of codes for four example links. `tests/fec-lab.test.cjs` checks the probability calculations.
+The editor opens the selected link before decoding.
 
 To add a lab like these, write its chapters for `labBoard` in `lab-kit.js`, an entry in `labCases` (`lab.js`) and a
 solution in `tests/lab-plays.json`. The solution drives both the Node test and `scripts/check_board_labs.py`.

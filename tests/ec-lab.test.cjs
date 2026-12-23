@@ -3,6 +3,22 @@ const assert = require("node:assert/strict");
 const { get, chapters, run } = require("./board-lab.cjs")("ec");
 const knobs = get("EC_KNOBS"), plain = x => JSON.parse(JSON.stringify(x));
 
+test("each tile flips the bit at its displayed position", () => {
+  const svg = { clientWidth: 800, clientHeight: 500, setAttribute() {} };
+  const o = chapters[0].start;
+  const draw = values => {
+    get("ecZoom")(svg, { now: run(values) });
+    return [...svg.innerHTML.matchAll(/data-go='([^']+)' aria-label="Flip bit .*?now ([01])"/g)];
+  };
+  const tiles = draw(o);
+  assert.equal(tiles.length, 10);
+  tiles.forEach(([, json, bit], i) => {
+    const move = JSON.parse(json);
+    assert.equal(move.in1, 1 << (9 - i));
+    assert.notEqual(draw({ ...o, ...move })[i][2], bit);
+  });
+});
+
 test("the RS codes are those of IEEE 802.3", () => {
   // Table 91-1, from the highest power down. A single 1 at the end of the data leaves the generator itself as parity.
   const parity = n => [...get("ecEncode")([...new Array(513).fill(0), 1], n)].slice(514);
@@ -60,11 +76,11 @@ test("only the right settings finish a chapter", () => {
   assert.ok(say({ in1: 1 }, { in1: 1, in2: 1 }, { in1: 3, in2: 1 })[0], "either order will do");
   assert.deepEqual(met(1), [[1e-17], [1e-18]]);
   assert.deepEqual(flips([2, [{ trip: 1 }]]), [2, 2, 2, 3]);
-  assert.ok(met(2).length === 0 && met(3).length === 0 && met(4).length === 0, "these take more than one try");
-  assert.deepEqual(met(4, [{ word: 1, guess: 13 }, { word: 2, guess: 18 }]), [[31, 3]]);
-  assert.deepEqual(met(5), [["two", 1], ["two", 2], ["two", 4]]);
-  assert.ok(met(6, [{ copies: 4, miss: 3 }]).every(([n, miss]) => 2 * get("ecWeight")(miss & (1 << n) - 1) > n));
+  assert.ok(met(2).length === 0 && met(3).length === 0 && met(4).length === 0 && met(5).length === 0, "these take more than one try");
+  assert.deepEqual(met(5, [{ word: 1, guess: 13 }, { word: 2, guess: 18 }]), [[31, 3]]);
+  assert.deepEqual(met(6), [["two", 1], ["two", 2], ["two", 4]]);
+  assert.ok(met(3, [{ copies: 4, miss: 3 }]).every(([n, miss]) => 2 * get("ecWeight")(miss & (1 << n) - 1) > n));
   assert.deepEqual(met(7, [{ off: 3 }]), [[3, true]]);
   assert.deepEqual(met(8, [{ hits: 15 }]), [[16]]);
-  assert.deepEqual(met(9, [{ bursts: 1, length: 141 }]), [[8, 2], [16, 1]]);          // two bits on a border hit two symbols
+  assert.deepEqual(met(9, [{ bursts: 1, length: 141 }]), [[16, 1]]);
 });

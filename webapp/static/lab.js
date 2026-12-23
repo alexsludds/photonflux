@@ -231,14 +231,14 @@ const labCases = {
   },
   ec: {
     title: "How error correction works",
-    help: "Start here, no background needed. Flip bits, find a hidden error yourself, and learn when a word cannot be saved.",
+    help: "Why can 141 consecutive errors be easier to correct than 16 scattered ones? Work from a majority vote to the Ethernet decoder.",
     icon: "M10 24 H26 V40 H10 Z M42 24 H58 V40 H42 Z M74 24 H90 V40 H74 Z M44 26 L56 38 M56 26 L44 38 M18 18 V10 H82 V18 M50 46 V56 M44 51 L50 57 L56 51",
     init: () => initEcLab(),
   },
   fec: {
     example: "13_ctle_copper_channel",
     title: "Error correction on a real link",
-    help: "The sequel: the math behind repairing 15 symbols, error bursts, interleaving and product codes, then a code for each of four links.",
+    help: "Estimate how often a codeword fails, derive the 15-symbol design choice and select a code for four example links.",
     icon: "M10 10 H18 V18 H10 Z M28 10 H36 V18 H28 Z M46 10 H54 V18 H46 Z M10 28 H18 V36 H10 Z M28 28 L36 36 M36 28 L28 36 M46 28 H54 V36 H46 Z M10 46 H18 V54 H10 Z M28 46 H36 V54 H28 Z M46 46 H54 V54 H46 Z M66 32 L76 42 L92 20",
     init: open => initFecLab(open),
     name: d => `${d.name}, ${d.snr.toFixed(1)} dB`,

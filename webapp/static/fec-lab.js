@@ -143,11 +143,11 @@ function fcMatch(job, code) {
 const FC_KNOBS = {
   code: { label: "Code", values: ["none", "kr4", "kp4"], show: v => v === "none" ? "none" : FC_RS[v].name },
   snr: { label: "SNR at the receiver", values: labRange(16, 26, 101).map(x => +x.toFixed(1)), show: v => `${v.toFixed(1)} dB` },
-  fix: { label: "Symbols it can repair", values: labRange(1, 31, 31), show: v => `${v}` },
-  loss: { label: "Loss of the trace", values: [0, 10, 20, 30, 40], show: v => `${v} dB` },
-  t: { label: "Symbols it can fix", values: FC_PARITY, show: v => `${v}` },
+  fix: { label: "Correction capability, t", values: labRange(1, 31, 31), show: v => `${v}` },
+  loss: { label: "Trace loss", values: [0, 10, 20, 30, 40], show: v => `${v} dB` },
+  t: { label: "Correction capability, t", values: FC_PARITY, show: v => `${v}` },
   tap: { label: "DFE tap", values: [0, .25, .5, .75, 1], show: v => v.toFixed(2) },
-  depth: { label: "Words interleaved", values: [1, 2, 4], show: v => `${v}` },
+  depth: { label: "Interleaving depth", values: [1, 2, 4], show: v => `${v}` },
   precode: { label: "Precoder", values: [false, true] },
   shape: { label: "Errors", values: ["one", "pair", "corner", "square", 40, 60, 100], show: v => ({ one: "one", pair: "two in a row", corner: "three in an L", square: "four in a square" })[v] || `${v} at random` },
   passes: { label: "Decoding passes", values: labRange(0, 10, 11), show: v => `${v}` },
@@ -178,7 +178,7 @@ const fcRun = labMemo(o => {
 
 // ---------------- text ----------------
 const fcPct = (x, d = 1) => `${(100 * x).toFixed(d)}%`;
-const fcRate = b => { if (b < 1e-30) return "under 10⁻³⁰"; const [m, e] = b.toExponential(1).split("e"); return +e ? `${m}×10${labSup(+e)}` : m; };
+const fcRate = b => { if (b < 1e-30) return "< 10⁻³⁰"; const [m, e] = b.toExponential(1).split("e"); return +e ? `${m}×10${labSup(+e)}` : m; };
 const fcTex = b => b < 1e-30 ? "0" : b >= .01 ? b.toPrecision(2) : labTex(b);
 const fcOften = lost => ecTime(FC_BLOCK * 1e-9 / Math.max(lost, 1e-60));     // how often the lane loses a word
 const fcWait = ns => ns < 1000 ? `${ns.toFixed(0)} ns` : `${+(ns / 1000).toFixed(1)} µs`;
@@ -188,7 +188,7 @@ const fcGood = lost => lost <= FC_LIMIT ? "within the limit" : "the limit is 10�
 // Chance of each number of wrong symbols among n, on both sides of the t that can be repaired.
 function fcDrawWrong(svg, n, t, p, most = 24, low = -20, step = 4) {
   const base = 10 ** low, at = labRange(0, most, most + 1).map(v => [v, fcExactly(n, v, p)]).filter(a => a[1] > base);
-  labPlot(svg, { x: { from: -.7, to: most + .7, name: "Wrong symbols" }, y: { from: base, to: 1, log: true, ticks: labTens(...[5, 4, 3, 2, 1, 0].map(i => -i * step)), name: "Chance" }, marks: [{ x: t + .5, k: "ok", text: t ? `t = ${t}` : "no code" }],
+  labPlot(svg, { x: { from: -.7, to: most + .7, name: "Symbol errors" }, y: { from: base, to: 1, log: true, ticks: labTens(...[5, 4, 3, 2, 1, 0].map(i => -i * step)), name: "Probability" }, marks: [{ x: t + .5, k: "ok", text: t ? `t = ${t}` : "no code" }],
     stems: [{ at: at.filter(a => a[0] <= t), k: "ok", base }, { at: at.filter(a => a[0] > t), k: "bad", base }] });
 }
 // A stretch of simulated decisions with a long burst in it.
@@ -199,7 +199,7 @@ const fcLongest = labMemo(({ tap }) => {
   return { slip: slip.slice(at - 7, at + 33), out: out.slice(at - 7, at + 33) };
 });
 
-const fcFigRun = { name: "The longest run of errors, simulated at 15 dB", legend: [["bad", "wrong"], ["ref", "right"]],
+const fcFigRun = { name: "Example burst simulated at 15 dB", legend: [["bad", "wrong"], ["ref", "right"]],
   draw(svg, { now: { o } }) {
     const { slip, out } = fcLongest({ tap: o.tap }), rows = [[...slip], ...o.precode ? [[...out]] : []], end = rows.at(-1), y = i => rows.length - i, words = ["a", "b", "c", "d"], eight = labRange(0, 7, 8);
     labPlot(svg, { x: { from: -1, to: 40, ticks: labRange(0, 35, 8), name: "PAM4 symbols, five to an RS symbol" }, y: { from: -.6, to: rows.length + .6, ticks: [...rows.map((_, i) => [y(i), i ? "decoded" : "decided"]), [0, "word"]], name: "" },
@@ -207,211 +207,216 @@ const fcFigRun = { name: "The longest run of errors, simulated at 15 dB", legend
       dots: rows.flatMap((row, i) => row.map((bad, x) => ({ x, y: y(i), k: bad ? "bad" : "ref", r: bad ? 5 : 2 }))),
       notes: eight.map(j => { const hit = end.slice(5 * j, 5 * j + 5).some(Boolean); return { x: 5 * j + 2, y: -.08, text: "ABCD"[j % o.depth] + (hit ? " ✗" : ""), k: hit ? "bad" : words[j % o.depth] }; }) });
   } };
-const fcFigCount = { name: "Wrong symbols in a word", legend: [["ref", "no DFE"], ["a", "now"], ["ok", "limit"]],
+const fcFigCount = { name: "Symbol errors per codeword", legend: [["ref", "no DFE"], ["a", "selected"], ["ok", "limit"]],
   draw(svg, { now }) {
     const row = b => [...b.perWord.slice(0, 16).map((v, i) => [i, Math.max(1e-24, v[0] + v[1])]), [16, Math.max(1e-24, b.lost)]], plain = fcRun({ ...now.o, tap: 0, depth: 1, precode: false }).burst;
-    labPlot(svg, { x: { from: -.7, to: 17.2, ticks: [0, 5, 10, 15], name: "Wrong symbols (the last point is 16 or more)" }, y: { from: 1e-20, to: 1, log: true, ticks: labTens(-20, -16, -12, -8, -4, 0), name: "Chance" }, marks: [{ x: 15.5, k: "bad", text: "uncorrectable" }, { y: FC_LIMIT, k: "ok" }],
+    labPlot(svg, { x: { from: -.7, to: 17.2, ticks: [0, 5, 10, 15], name: "Symbol errors (last point ≥ 16)" }, y: { from: 1e-20, to: 1, log: true, ticks: labTens(-20, -16, -12, -8, -4, 0), name: "Probability" }, marks: [{ x: 15.5, k: "bad", text: "beyond t" }, { y: FC_LIMIT, k: "ok" }],
       lines: [{ at: row(plain), k: "ref", dash: true }, { at: row(now.burst), k: "a", wide: true }], dots: [{ x: 16, y: now.burst.lost, k: "a", r: 6 }] });
   } };
 
-const fcBurstStats = ({ now: { o, burst: b } }) => [["Bit error rate", fcRate(b.ber), "before correction"], ["Mean run", b.run.toFixed(1), "wrong decisions in a row"], ["Words lost", fcRate(b.lost), fcGood(b.lost)], ["Wait", `${(o.depth * FC_BLOCK).toFixed(0)} ns`, "to collect the words"]];
+const fcBurstStats = ({ now: { o, burst: b } }) => [["Bit error rate", fcRate(b.ber), "before correction"], ["Mean run", b.run.toFixed(1), "wrong decisions in a row"], ["Loss probability", fcRate(b.lost), fcGood(b.lost)], ["Delay", `${(o.depth * FC_BLOCK).toFixed(0)} ns`, "to collect codewords"]];
 
 // ---------------- chapters ----------------
 const FC_CHAPTERS = [
   {
-    name: "From noise to lost words", start: { ...FC_START }, knobs: ["snr", "code"],
-    text: "The last lab placed errors by hand. On a real link, noise does it. The receiver tells four voltage levels apart (PAM4), and noise sometimes pushes a sample over a threshold. The better the signal-to-noise ratio (SNR), the rarer that is. It is given in decibels: 3 dB more is twice the power. RS(544,514) repairs up to 15 wrong symbols in each word.",
-    math: s => { const { o, ber, lost } = s.now, rs = FC_RS[o.code]; return ecExplain(s, String.raw`<p>The noise gives a <b>bit error rate</b> of</p>$$p=${fcTex(ber)}$$` + (rs ? String.raw`<p>A symbol has ten bits, so it is wrong about ten times as often. A word has ${rs.n} symbols. On average it has</p>
-        $$${rs.n}\times${fcTex(fcSymbol(ber))}=${fcTex(rs.n * fcSymbol(ber))}$$<p>wrong ones. The lower plot shows how often a word has more.</p>` : "<p>Without a code, a single wrong bit spoils the whole block of 5,140.</p>"),
-      String.raw`<p>To lose a word, ${rs ? rs.t + 1 : 16} symbols must go wrong at once. If one is rare, that many together are extremely rare:</p>$$P\approx\binom{${rs ? rs.n : 544}}{${rs ? rs.t + 1 : 16}}\,p_s^{${rs ? rs.t + 1 : 16}}$$
-        <p>with $p_s$ the chance that one symbol is wrong. That high power makes the curve a cliff: a slightly larger $p_s$ gives a very much larger $P$.</p>
-        <p>This lab accepts one lost word in 10¹². RS(544,514) manages that up to a bit error rate of $2.4\times10^{-4}$, the number that Ethernet standards ask of the receiver. Without a code, the link would need ${(fcSnr(FC_LIMIT / 5140) - fcNeed({ t: 15 })).toFixed(1)} dB more SNR.</p>`,
-      "A code turns a poor link into a nearly perfect one, up to an edge. Past the edge it fails quickly, so links keep a margin."); },
-    ask: "At 17.7 dB, a word has 1.2 wrong symbols on average. How often does one have more than 15? Then lower the SNR by half a decibel.",
-    answers: [["One word in a hundred", () => "Far less often. The plot below shows each number of wrong symbols, and every step on its axis is a factor of 10,000."], ["One word in a million", () => "Even less. Read the first red bar in the plot below, for 16 wrong symbols. The bars after it add little."], ["One word in a million million", () => "Yes, or less. On a 200 Gb/s lane that is about one a day. Now take half a decibel away.", true]],
-    goal: ({ now: { o, lost }, answered }) => { const there = o.code === "kp4" && o.snr === 17.2; return [answered && there, there ? answered ? `From about one lost word a day to one every ${fcOften(lost)}, for half a decibel. Compare the other codes if you like.` : `One lost word every ${fcOften(lost)} now. Answer the question too.` : answered && o.code === "kp4" && o.snr < 17.2 ? `One lost word every ${fcOften(lost)}. That is more than half a decibel.` : ""]; },
-    stats: ({ now: { ber, lost, o } }) => [["Before correction", fcRate(ber), "bit error rate"], ["Words lost", fcRate(lost), fcGood(lost)], ["One lost every", fcOften(lost), `on a ${FC_PAY} Gb/s lane`], ["Wrong symbols", o.code === "none" ? "any" : fcRate(FC_RS[o.code].n * fcSymbol(ber)), o.code === "none" ? "is fatal" : `per word. It can fix ${FC_RS[o.code].t}`]],
-    figs: [{ name: "Lost words against SNR", legend: [["ref", "no code"], ["b", "RS(528,514)"], ["a", "RS(544,514)"], ["ok", "limit"]],
+    name: "How often does FEC fail?", start: { ...FC_START }, knobs: ["snr", "code"],
+    text: "RS(544,514) corrects up to 15 symbol errors per codeword. Assume independent bit errors on a 200 Gb/s link. Our target is at most one lost codeword in 10¹². We count a codeword as lost whenever it contains 16 or more symbol errors.",
+    math: s => { const { o, ber } = s.now, rs = FC_RS[o.code]; return ecExplain(s, String.raw`<p>A PAM4 receiver selects the nearest of four voltage levels. Noise can push a sample across a decision threshold. As the signal-to-noise ratio (SNR) falls, these mistakes become more frequent.</p>
+        <p>At ${o.snr.toFixed(1)} dB the bit error rate is $p=${fcTex(ber)}$.</p>` + (rs ? String.raw`<p>A 10-bit Reed–Solomon symbol is correct only if all ten bits are correct. Multiply the symbol error probability $1-(1-p)^{10}$ by the number of symbols to get the mean error count.</p>
+        $$${rs.n}\times${fcTex(fcSymbol(ber))}\approx${fcTex(rs.n * fcSymbol(ber))}$$
+        <p>Each bar gives the probability of one error count. Add the red bars, starting at ${rs.t + 1}, to get the probability of losing a codeword.</p>` : "<p>Without FEC, any bit error in the 5,140-bit block counts as a loss.</p>"),
+      String.raw`<p>At 17.7 dB, RS(544,514) sees about 1.2 symbol errors per codeword. Very few codewords reach 16. A drop of just 0.5 dB makes those rare cases much more frequent.</p>
+        <p>RS(544,514) meets the loss target up to a bit error rate of $${fcTex(fcKp)}$. An uncoded link needs ${(fcSnr(FC_LIMIT / 5140) - fcNeed({ t: 15 })).toFixed(1)} dB more SNR for the same target.</p>`,
+      "We can reverse the calculation. Given a bit error rate, how much parity do we need?"); },
+    ask: "At 17.7 dB with RS(544,514), how often do 16 or more symbol errors occur in one codeword? Choose the closest estimate, then lower the SNR to 17.2 dB.",
+    answers: [["Once in 100", () => "Find 16 on the symbol error plot. The bar there is well below 10⁻²."], ["Once in a million", () => "One in a million is 10⁻⁶. The first red bar is below 10⁻¹²."], ["Once in a trillion or less", () => "At 17.7 dB the loss probability is about 3×10⁻¹³. Compare the time between losses at 17.2 dB.", true]],
+    goal: ({ now: { o, lost }, answered }) => {
+      const there = o.code === "kp4" && o.snr === 17.2;
+      return [answered && there, there && answered ? `The mean time between losses fell from about 23 hours to ${fcOften(lost)} on the same 200 Gb/s lane.` : answered ? "Select RS(544,514) and set the SNR to 17.2 dB." : ""];
+    },
+    stats: ({ now: { ber, lost, o } }) => [["Bit error rate", fcRate(ber), "before FEC"], ["Loss probability", fcRate(lost), fcGood(lost)], ["Mean interval", fcOften(lost), `between losses at ${FC_PAY} Gb/s`], ["Symbol errors", o.code === "none" ? "–" : fcRate(FC_RS[o.code].n * fcSymbol(ber)), o.code === "none" ? "uncoded block" : `mean per codeword, t = ${FC_RS[o.code].t}`]],
+    figs: [{ name: "Loss probability vs. SNR", legend: [["ref", "no code"], ["b", "RS(528,514)"], ["a", "RS(544,514)"], ["ok", "limit"]],
       draw(svg, { now: { o, lost } }) {
         const x = labRange(16, 26, 101), of = code => x.map(s => [s, Math.max(1e-24, fcRs(code, fcPam(s)))]);
-        labPlot(svg, { x: { from: 16, to: 26, name: "SNR at the receiver (dB)" }, y: { from: 1e-20, to: 1, log: true, ticks: labTens(-20, -16, -12, -8, -4, 0), name: "Chance to lose a word" }, marks: [{ y: FC_LIMIT, k: "ok" }],
+        labPlot(svg, { x: { from: 16, to: 26, name: "SNR at the receiver (dB)" }, y: { from: 1e-20, to: 1, log: true, ticks: labTens(-20, -16, -12, -8, -4, 0), name: "Loss probability" }, marks: [{ y: FC_LIMIT, k: "ok" }],
           lines: [{ at: of("none"), k: "ref" }, { at: of("kr4"), k: "b" }, { at: of("kp4"), k: "a" }], dots: [{ x: o.snr, y: lost, k: "ink", r: 6 }] });
-      } }, { name: "Wrong symbols in a word", legend: [["ok", "corrected"], ["bad", "uncorrectable"]],
+      } }, { name: "Symbol errors per codeword", legend: [["ok", "corrected"], ["bad", "beyond t"]],
       draw(svg, { now: { o, ber } }) {
         const { n, t } = FC_RS[o.code] || { n: 514, t: 0 };
         fcDrawWrong(svg, n, t, fcSymbol(ber));
       } }],
   },
   {
-    name: "How many repairs?", start: { ...FC_START }, knobs: ["fix"],
-    text: "Why does this code repair 15 symbols, and not 5 or 50? It takes some math to see. Take a link that gets 2 bits in 10,000 wrong, a little better than the limit of the last step, and a code word with 514 data symbols. Every repair needs two spare symbols.",
-    math: s => { const { fix: t } = s.now.o, n = EC_K + 2 * t, p = fcSymbol(FC_RAW); return ecExplain(s, String.raw`<p><b>1. One symbol.</b> It is right if all ten bits are right. So it is wrong with a chance of</p>$$p_s=1-(1-0.0002)^{10}=${fcTex(p)}$$
-        <p><b>2. The word.</b> With ${t} ${t === 1 ? "repair" : "repairs"} it has</p>$$n=514+2\times${t}=${n}$$<p>symbols, and ${n} × 0.002 = ${(n * p).toFixed(1)} of them are wrong on average.</p>
-        <p><b>3. One too many.</b> The chance that exactly ${t + 1} are wrong:</p>$$\binom{${n}}{${t + 1}}\,p_s^{${t + 1}}\,(1-p_s)^{${n - t - 1}}$$$$=${fcTex(fcExactly(n, t + 1, p))}$$
-        <p><b>4. Lost.</b> Add the chances of ${t + 2}, ${t + 3} and so on:</p>$$P_\text{lost}${fcDrop(t) < 1e-30 ? "<10^{-30}" : `=${fcTex(fcDrop(t))}`}$$`,
-      String.raw`<p>Step 3 has three factors: the number of ways to pick which symbols are wrong, the chance that all of those are wrong, and the chance that all others are right.</p>
-        <p>Around the answer, each further repair makes a lost word about ${(fcDrop(FC_LEAST - 1) / fcDrop(FC_LEAST)).toFixed(0)} times rarer.</p>
-        <p>Why one in 10¹²? A word takes ${FC_BLOCK.toFixed(1)} ns at ${FC_PAY} Gb/s, so that is still a lost word every ${ecTime(FC_BLOCK * 1e-9 / FC_LIMIT)}. The target is a choice. The rest is arithmetic.</p>`,
-      `The average is about one wrong symbol, but a code must be built for the rare bad word. This link needs at least ${FC_LEAST} repairs.`); },
-    ask: "On average, about one symbol in a word is wrong. Would 2 repairs do? Find the smallest number that loses at most one word in 10¹².",
-    goal({ now: { o }, tried }) {
+    name: "Sizing the parity block", start: { ...FC_START }, knobs: ["fix"],
+    text: "Suppose the bit error rate is 2×10⁻⁴. We’ll keep 514 data symbols per codeword and vary the number of parity symbols. To correct up to t symbol errors, a Reed–Solomon code needs 2t parity symbols.",
+    math: s => { const { fix: t } = s.now.o, n = EC_K + 2 * t, p = fcSymbol(FC_RAW); return ecExplain(s, String.raw`<p><b>From bits to symbols.</b> All ten bits must be correct for a symbol to be correct. Subtract that probability from one to get the symbol error probability.</p>
+        $$p_s=1-(1-0.0002)^{10}\approx${fcTex(p)}$$
+        <p><b>From symbols to codewords.</b> For $t=${t}$, the codeword contains $n=514+2\times${t}=${n}$ symbols. We expect $np_s\approx${(n * p).toFixed(2)}$ symbol errors per codeword.</p>
+        <p>Let $X$ count those errors. For exactly $i$ errors, choose the $i$ positions, then multiply by the probabilities that those positions are wrong and all others are correct.</p>
+        $$P(X=i)=\binom{n}{i}p_s^i(1-p_s)^{n-i}$$
+        <p><b>Beyond the correction limit.</b> The first red bar is $X=${t + 1}$. Sum that bar and all the bars to its right.</p>
+        $$P(X>${t})${fcDrop(t) < 1e-30 ? "<10^{-30}" : `\\approx${fcTex(fcDrop(t))}`}$$`,
+      String.raw`<p>Compare $t=13$ with $t=14$. The extra two parity symbols let the decoder correct every pattern of 14 errors. That reduces the loss probability by a factor of about ${(fcDrop(FC_LEAST - 1) / fcDrop(FC_LEAST)).toFixed(0)}.</p>
+        <p>At ${FC_PAY} Gb/s a codeword takes ${FC_BLOCK.toFixed(1)} ns. Even a loss probability of $10^{-12}$ means one loss every ${ecTime(FC_BLOCK * 1e-9 / FC_LIMIT)} on average.</p>`,
+      `Although a typical codeword has about one symbol error, meeting our target requires t ≥ ${FC_LEAST}.`); },
+    ask: "Starting at t = 2, increase t until the probability of losing a codeword first falls below 10⁻¹².",
+    goal({ now: { o } }) {
       const lost = fcDrop(o.fix), ok = o.fix === FC_LEAST;
-      return [ok, ok ? `${o.fix} repairs lose ${fcRate(lost)} of the words. With ${o.fix - 1} it was ${fcRate(fcDrop(o.fix - 1))}, too many. But the real code repairs 15. The next step shows why.`
-        : lost > FC_LIMIT ? `${tried.size > 1 ? "" : "No. "}One word in ${Math.round(1 / lost) < 1e4 ? Math.round(1 / lost).toLocaleString("en-US") : fcRate(1 / lost)} is lost, one every ${fcOften(lost)}. More repairs.` : `That is more than enough: ${fcRate(lost)} of the words are lost. Fewer repairs would do.`];
+      return [ok, ok ? `At t = ${o.fix - 1}, the loss probability is ${fcRate(fcDrop(o.fix - 1))}. At t = ${o.fix}, it drops to ${fcRate(lost)}.`
+        : lost > FC_LIMIT ? `At t = ${o.fix}, the link loses a codeword every ${fcOften(lost)} on average. Increase t.` : "This code meets the target. Reduce t to find the minimum."];
     },
-    stats: ({ now: { o } }) => [["Code", `RS(${EC_K + 2 * o.fix},514)`, `${2 * o.fix} spare symbols`], ["Wrong symbols", ((EC_K + 2 * o.fix) * fcSymbol(FC_RAW)).toFixed(1), "per word, on average"], ["Words lost", fcRate(fcDrop(o.fix)), fcGood(fcDrop(o.fix))], ["One lost every", fcOften(fcDrop(o.fix)), `on a ${FC_PAY} Gb/s lane`]],
-    figs: [{ name: "Wrong symbols in a word", legend: [["ok", "repaired"], ["bad", "lost"]], draw: (svg, { now: { o } }) => fcDrawWrong(svg, EC_K + 2 * o.fix, o.fix, fcSymbol(FC_RAW), 34, -40, 8) },
-      { name: "Words lost for each number of repairs", legend: [["a", "tried"], ["ink", "now"], ["ok", "limit"]],
+    stats: ({ now: { o } }) => [["Code", `RS(${EC_K + 2 * o.fix},514)`, `${2 * o.fix} parity symbols`], ["Symbol errors", ((EC_K + 2 * o.fix) * fcSymbol(FC_RAW)).toFixed(1), "mean per codeword"], ["Loss probability", fcRate(fcDrop(o.fix)), fcGood(fcDrop(o.fix))], ["Mean interval", fcOften(fcDrop(o.fix)), `on a ${FC_PAY} Gb/s lane`]],
+    figs: [{ name: "Symbol errors per codeword", legend: [["ok", "correctable"], ["bad", "lost"]], draw: (svg, { now: { o } }) => fcDrawWrong(svg, EC_K + 2 * o.fix, o.fix, fcSymbol(FC_RAW), 34, -40, 8) },
+      { name: "Loss probability vs. t", legend: [["a", "tried"], ["ink", "selected"], ["ok", "limit"]],
         draw(svg, { now: { o }, tried, solved }) {
           const all = solved ? FC_KNOBS.fix.values : [...new Set([...tried].map(r => r.o.fix))];
-          labPlot(svg, { x: { from: 0, to: 32, ticks: [0, 5, 10, 15, 20, 25, 30], name: "Symbols it can repair" }, y: { from: 1e-30, to: 1, log: true, ticks: labTens(-30, -24, -18, -12, -6, 0), name: "Chance to lose a word" }, marks: [{ y: FC_LIMIT, k: "ok", text: "one in 10¹²" }],
+          labPlot(svg, { x: { from: 0, to: 32, ticks: [0, 5, 10, 15, 20, 25, 30], name: "Correction capability, t" }, y: { from: 1e-30, to: 1, log: true, ticks: labTens(-30, -24, -18, -12, -6, 0), name: "Loss probability" }, marks: [{ y: FC_LIMIT, k: "ok", text: "one in 10¹²" }],
             dots: [...all.filter(t => t !== o.fix && fcDrop(t) > 1e-30).map(t => ({ x: t, y: fcDrop(t), k: "a", r: 4 })), { x: o.fix, y: Math.max(1e-30, fcDrop(o.fix)), k: "ink", r: 7 }] });
         } }],
   },
   {
-    name: "Why exactly 15?", start: { ...FC_START, fix: FC_LEAST }, knobs: ["fix"],
-    text: `The noise asks for at least ${FC_LEAST} repairs. Two more things decide. Spare symbols make the lane run faster, and a chip makes its clock most easily as a whole multiple of a 156.25 MHz reference. And every repair makes the decoder larger.`,
-    math: s => { const { fix: t } = s.now.o, n = EC_K + 2 * t, x = fcTimes(t), whole = Number.isInteger(x); return ecExplain(s, String.raw`<p><b>1. The data.</b> 512 symbols of data get labels, one bit for every 256. That makes the 514.</p>
-        <p><b>2. The speed.</b> The lane sends ${n} symbols in the time of 512. Take a lane that carries 25 Gb/s, one bit per clock tick. Its clock must now run at</p>$$25\times\frac{${n}}{512}=${+(FC_LANE / 1e9 * n / 512).toFixed(6)}\ \text{GHz}$$
-        <p><b>3. The clock.</b> In multiples of the reference:</p>$$\frac{25\,000}{156.25}\times\frac{${n}}{512}=\frac{5\times${n}}{16}=${+x.toFixed(3)}$$<p>${whole ? "A whole number. The clock is easy to make." : "Not a whole number."}</p>`,
-      String.raw`<p>The multiple is whole only if 16 divides $514+2t$. Up to 31 repairs, that leaves four codes. An IEEE study of 2015 compared them:</p>
+    name: "Why Ethernet uses t = 15", start: { ...FC_START, fix: FC_LEAST }, knobs: ["fix"],
+    text: `Our error model requires t ≥ ${FC_LEAST}. Why does Ethernet use 15? Consider a design with a 25 Gb/s payload and one bit per clock cycle. An integer multiple of the 156.25 MHz reference simplifies clock generation. We’ll use that as a design constraint.`,
+    math: s => { const { fix: t } = s.now.o, n = EC_K + 2 * t, x = fcTimes(t), whole = Number.isInteger(x); return ecExplain(s, String.raw`<p><b>Why divide by 512?</b> Each group of 256 payload bits gets a header bit. For 5,120 payload bits, that adds 20 bits. The resulting 5,140 bits form the 514 data symbols at the FEC input.</p>
+        <p>Including parity, the transmitter must send ${n} symbols in the time available for 512 payload symbols. The clock frequency is</p>$$25\times\frac{${n}}{512}=${+(FC_LANE / 1e9 * n / 512).toFixed(6)}\ \text{GHz}$$
+        <p>Divide by the reference frequency to find the multiplier.</p>$$\frac{25\,000}{156.25}\times\frac{${n}}{512}=\frac{5\times${n}}{16}=${+x.toFixed(4)}$$<p>${whole ? "This multiplier is an integer." : "This design would need a fractional multiplier."}</p>`,
+      String.raw`<p>For $5n/16$ to be an integer, $n=514+2t$ must be divisible by 16. Four values of $t$ qualify in this range. The table gives decoder sizes relative to RS(528,514) and delays from a 2015 IEEE contribution.</p>
         $$\begin{array}{c|cccc}t&n&\text{clock}&\text{size}&\text{delay}\\\hline${Object.entries(FC_CHIP).map(([t, [size, delay]]) => String.raw`${t}&${EC_K + 2 * t}&${fcTimes(+t)}&${size}\times&${delay}\text{ ns}`).join(String.raw`\\`)}\end{array}$$
-        <p><b>7</b> loses ${fcRate(fcDrop(7))} of the words here. <b>23</b> works, but its decoder is ${(FC_CHIP[23][0] / FC_CHIP[15][0]).toFixed(0)} times as large as that of 15. So it is <b>15</b>.</p>
-        <p>The exact noise hardly matters. Every link with a bit error rate from ${fcRate(fcKr)} to ${fcRate(fcKp)} ends at 15.</p>
-        <p><b>What really happened.</b> The plan of March 2012 repaired 16, with 412 data symbols. In May, two engineers proposed 15 with 514. The code then shared its data block and much of its hardware with RS(528,514), its clock multiple fell from 88 to 87 (that link had other extra bits too), and it lost less than 0.1 dB. The study of 2015 weighed it again for faster links, and 15 stayed.</p>`,
-      "Noise sets the least number of repairs. The clock leaves 7, 15, 23 and 31. The size of the decoder picks the smallest that is enough: 15."); },
-    ask: "Find a number of repairs that passes both checks, with the smallest decoder.",
-    spec: ({ now: { o } }) => [[fcDrop(o.fix) <= FC_LIMIT, "At most one lost word in 10¹²", fcRate(fcDrop(o.fix))], [Number.isInteger(fcTimes(o.fix)), "Clock is a whole multiple", `${+fcTimes(o.fix).toFixed(2)}`]],
+        <p>At $t=7$ the loss probability is ${fcRate(fcDrop(7))}, above our target. Both 15 and 23 qualify, but the decoder for 23 is ${(FC_CHIP[23][0] / FC_CHIP[15][0]).toFixed(0)} times the size of the decoder for 15.</p>
+        <p><b>Historical context.</b> This exercise reconstructs the tradeoff. In 2012, Brown and Wang proposed changing from 412 data symbols and $t=16$ to 514 and $t=15$. That allowed hardware reuse with RS(528,514) at a coding gain penalty below 0.1 dB. The 2015 study compared the four options for a different link.</p>`,
+      "With t = 15, the encoder adds 30 parity symbols to 514 data symbols. This gives RS(544,514)."); },
+    ask: "Find the smallest decoder that meets the loss target and uses an integer clock multiplier.",
+    spec: ({ now: { o } }) => [[fcDrop(o.fix) <= FC_LIMIT, "Loss probability ≤ 10⁻¹²", fcRate(fcDrop(o.fix))], [Number.isInteger(fcTimes(o.fix)), "Integer multiplier", `${+fcTimes(o.fix).toFixed(2)}`]],
     goal({ now: { o }, tried }) {
       const noise = fcDrop(o.fix) <= FC_LIMIT, clock = Number.isInteger(fcTimes(o.fix)), ok = o.fix === 15;
-      return [ok, ok ? "Fifteen: the first number above the noise limit that gives a whole clock multiple. That is RS(544,514)." : noise && clock ? `Both pass. But this decoder is ${FC_CHIP[o.fix][0]} times as large as the one for 7 repairs. Is there a smaller one?`
-        : clock ? "The clock is fine, but too many words are lost." : noise ? tried.size > 1 ? "Enough repairs, but the clock is not a whole multiple." : "" : "Too many lost words, and the clock is not a whole multiple."];
+      return [ok, ok ? "At t = 15, the clock runs at 170 × 156.25 MHz. This is the first integer multiplier that meets the loss target." : noise && clock ? `Both constraints hold. Can you reduce the decoder size below ${FC_CHIP[o.fix][0]}× the baseline?`
+        : clock ? "The multiplier is an integer, but the loss probability exceeds 10⁻¹²." : noise ? tried.size > 1 ? "The loss target is met. Look for an integer clock multiplier." : "" : "Increase t to meet the loss target, then check the multiplier."];
     },
-    stats: ({ now: { o } }) => [["Code", `RS(${EC_K + 2 * o.fix},514)`, `${2 * o.fix} spare symbols`], ["Words lost", fcRate(fcDrop(o.fix)), fcGood(fcDrop(o.fix))], ["Clock", `${+fcTimes(o.fix).toFixed(2)}×`, "156.25 MHz"], ["Decoder size", FC_CHIP[o.fix] ? `${FC_CHIP[o.fix][0]}×` : "–", FC_CHIP[o.fix] ? "that of RS(528,514)" : "not published"]],
-    figs: [{ name: "The clock for each number of repairs", legend: [["ok", "whole multiple"], ["ref", "not whole"], ["bad", "too many lost words"], ["ink", "now"]],
+    stats: ({ now: { o } }) => [["Code", `RS(${EC_K + 2 * o.fix},514)`, `${2 * o.fix} parity symbols`], ["Loss probability", fcRate(fcDrop(o.fix)), fcGood(fcDrop(o.fix))], ["Clock", `${+fcTimes(o.fix).toFixed(2)}×`, "156.25 MHz"], ["Decoder size", FC_CHIP[o.fix] ? `${FC_CHIP[o.fix][0]}×` : "–", FC_CHIP[o.fix] ? "that of RS(528,514)" : "not published"]],
+    figs: [{ name: "Clock multiplier vs. t", legend: [["ok", "integer"], ["ref", "fractional"], ["bad", "above loss target"], ["ink", "selected"]],
       draw(svg, { now: { o } }) {
-        labPlot(svg, { x: { from: 0, to: 32, ticks: [0, 7, 15, 23, 31], name: "Symbols it can repair" }, y: { from: 160, to: 182, ticks: [160, 165, 170, 175, 180], name: "Multiple of 156.25 MHz" }, bands: [{ x: [0, FC_LEAST - .5], k: "bad" }],
+        labPlot(svg, { x: { from: 0, to: 32, ticks: [0, 7, 15, 23, 31], name: "Correction capability, t" }, y: { from: 160, to: 182, ticks: [160, 165, 170, 175, 180], name: "Multiple of 156.25 MHz" }, bands: [{ x: [0, FC_LEAST - .5], k: "bad" }],
           dots: [...FC_KNOBS.fix.values.map(t => { const whole = Number.isInteger(fcTimes(t)); return { x: t, y: fcTimes(t), k: whole ? "ok" : "ref", r: whole ? 8 : 3 }; }), { x: o.fix, y: fcTimes(o.fix), k: "ink", r: 5 }] });
-      } }, { name: "Size of the decoder", legend: [["a", "published, against RS(528,514)"], ["ink", "now"]],
+      } }, { name: "Size of the decoder", legend: [["a", "relative to RS(528,514)"], ["ink", "selected"]],
       draw(svg, { now: { o } }) {
-        labPlot(svg, { x: { from: 0, to: 32, ticks: [0, 7, 15, 23, 31], name: "Symbols it can repair" }, y: { from: 0, to: 36, name: "Times as large" }, marks: [{ x: o.fix, k: "ink" }], stems: [{ at: Object.entries(FC_CHIP).map(([t, c]) => [+t, c[0]]), k: "a" }],
+        labPlot(svg, { x: { from: 0, to: 32, ticks: [0, 7, 15, 23, 31], name: "Correction capability, t" }, y: { from: 0, to: 36, name: "Times as large" }, marks: [{ x: o.fix, k: "ink" }], stems: [{ at: Object.entries(FC_CHIP).map(([t, c]) => [+t, c[0]]), k: "a" }],
           dots: Object.entries(FC_CHIP).map(([t, c]) => ({ x: +t, y: c[0], k: "a", r: 5, text: `${c[0]}×` })) });
       } }],
   },
   {
-    name: "What extra bits cost", start: { ...FC_START, loss: 0, t: 160 }, knobs: ["loss", "t"],
-    text: `More spare symbols repair more errors. But the lane must still carry ${FC_PAY} Gb/s of data, so every extra bit makes it run faster. A faster signal lets in more noise, and a copper trace weakens it more.`,
-    math: s => { const { o, price: p } = s.now; return ecExplain(s, String.raw`<p>To repair ${o.t} symbols, the code sends ${2 * o.t} spare ones with every 514. The lane runs ${fcPct(1 / p.rate - 1)} faster.</p>
-        <p>The receiver needs ${p.need.toFixed(2)} dB for this code, and running faster costs ${p.toll.toFixed(2)} dB. Together:</p>$$${p.need.toFixed(2)}+${p.toll.toFixed(2)}=${p.all.toFixed(2)}\ \text{dB}$$<p>Lower is better.</p>`,
-      String.raw`<p>With $R$ the share of data, the lane runs $1/R$ times faster. That costs twice:</p><p>More noise gets in:</p>$$10\log_{10}\frac1R=${(-labDb(p.rate)).toFixed(2)}\ \text{dB}$$
-        <p>And a trace with loss $A$ loses more. A good receiver undoes the loss, but it still feels the average over its band, half of the extra loss:</p>$$\frac A2\left(\frac1R-1\right)=${(p.toll + labDb(p.rate)).toFixed(2)}\ \text{dB}$$
-        <p>The first spare symbols help a lot, later ones less and less. The price keeps growing. Somewhere they balance.</p>`,
-      "Extra bits are not free. The more the trace loses, the fewer spare symbols are worth sending."); },
-    ask: "Without loss, this heavy code is the best on the slider. Put in a 30 dB trace, and get within 0.1 dB of the best code for it.",
+    name: "Parity and bandwidth", start: { ...FC_START, loss: 0, t: 160 }, knobs: ["loss", "t"],
+    text: `Return to the ${FC_PAY} Gb/s link. More parity lets the receiver tolerate more noise, but the transmitter must send more bits each second. That requires a wider receiver bandwidth and pushes the signal into frequencies where a copper trace has more loss.`,
+    math: s => { const { o, price: p } = s.now; return ecExplain(s, String.raw`<p>With ${2 * o.t} parity symbols per 514 data symbols, the line rate increases by ${fcPct(1 / p.rate - 1)}. The code needs ${p.need.toFixed(2)} dB at the receiver. Add the ${p.toll.toFixed(2)} dB penalty for the higher rate to find the required SNR at the original rate.</p>
+        $$${p.need.toFixed(2)}+${p.toll.toFixed(2)}\approx${p.all.toFixed(2)}\ \text{dB}$$`,
+      String.raw`<p>The code rate $R=514/(514+2t)$ is the fraction of transmitted symbols carrying data. The bandwidth grows by a factor of $1/R$. With uniform noise power per hertz, the noise penalty is</p>$$10\log_{10}\frac1R=${(-labDb(p.rate)).toFixed(2)}\ \text{dB}$$
+        <p>We model trace loss in dB as proportional to frequency. For an original band-edge loss of $A$ dB, the average additional loss across the band is</p>$$\frac A2\left(\frac1R-1\right)=${(p.toll + labDb(p.rate)).toFixed(2)}\ \text{dB}$$`,
+      "Beyond the minimum of the SNR curve, the bandwidth and trace penalties outweigh the benefit of additional parity."); },
+    ask: "Set the trace loss to 30 dB. Adjust t until the required SNR is within 0.1 dB of the minimum.",
     goal({ now: { o, price }, tried }) {
       const best = Math.min(...FC_PARITY.map(t => fcPrice(t, o.loss).all)), ok = o.loss === 30 && price.all <= best + .1;
-      return [ok, ok ? `${price.all.toFixed(2)} dB, with ${fcPct(1 / price.rate - 1)} extra. RS(544,514) repairs 15 and needs only ${(fcPrice(15, 30).all - best).toFixed(2)} dB more than the best here. It is a good compromise.`
-        : o.loss !== 30 ? tried.size > 1 ? "The goal is for a 30 dB trace." : "" : `${price.all.toFixed(2)} dB, ${(price.all - best).toFixed(2)} dB more than the best. ${price.toll > 2 ? "Running faster costs too much." : "It could repair more."}`];
+      return [ok, ok ? `With ${fcPct(1 / price.rate - 1)} overhead, the link requires ${price.all.toFixed(2)} dB. For comparison, RS(544,514) needs ${(fcPrice(15, 30).all - best).toFixed(2)} dB above the minimum.`
+        : o.loss !== 30 ? tried.size > 1 ? "Set the trace loss to 30 dB." : "" : `The required SNR is ${(price.all - best).toFixed(2)} dB above the minimum. Follow the curve toward lower SNR.`];
     },
-    stats: ({ now: { o, price: p } }) => [["Overhead", fcPct(1 / p.rate - 1), `${2 * o.t} parity symbols`], ["Line rate", `${(FC_PAY / p.rate).toFixed(0)} Gb/s`, `for ${FC_PAY} Gb/s of data`], ["Price", `${p.toll.toFixed(2)} dB`, "for running faster"], ["Link needs", `${p.all.toFixed(2)} dB`, "of SNR before parity is added"]],
-    figs: [{ name: "SNR the link needs", legend: [["a", "with this trace"], ["ref", "without loss"], ["ink", "now"]],
+    stats: ({ now: { o, price: p } }) => [["Overhead", fcPct(1 / p.rate - 1), `${2 * o.t} parity symbols`], ["Line rate", `${(FC_PAY / p.rate).toFixed(0)} Gb/s`, `for ${FC_PAY} Gb/s of data`], ["SNR penalty", `${p.toll.toFixed(2)} dB`, "for running faster"], ["Required SNR", `${p.all.toFixed(2)} dB`, "of SNR before parity is added"]],
+    figs: [{ name: "SNR the link needs", legend: [["a", "with this trace"], ["ref", "without loss"], ["ink", "selected"]],
       draw(svg, { now: { o, price } }) {
         const of = loss => FC_PARITY.map(t => [200 * t / EC_K, fcPrice(t, loss).all]);
         labPlot(svg, { x: { from: .3, to: 100, log: true, ticks: [1, 3, 10, 30, 100], name: "Overhead (%)" }, y: { from: 15, to: 25, name: "SNR (dB)" }, marks: [{ x: 3000 / EC_K, k: "ok", text: "t = 15" }],
           lines: [{ at: of(0), k: "ref", dash: true }, { at: of(o.loss), k: "a", wide: true }], dots: [{ x: 200 * o.t / EC_K, y: price.all, k: "ink", r: 6 }] });
-      } }, { name: "The two sides of the trade", legend: [["ok", "gain over t = 1"], ["bad", "price"]],
+      } }, { name: "Coding gain and rate penalty", legend: [["ok", "gain over t = 1"], ["bad", "rate penalty"]],
       draw(svg, { now: { o } }) {
         labPlot(svg, { x: { from: .3, to: 100, log: true, ticks: [1, 3, 10, 30, 100], name: "Overhead (%)" }, y: { from: 0, to: 12, name: "dB" }, marks: [{ x: 200 * o.t / EC_K, k: "ink" }],
           lines: [{ at: FC_PARITY.map(t => [200 * t / EC_K, fcNeed({ t: 1 }) - fcNeed({ t })]), k: "ok" }, { at: FC_PARITY.map(t => [200 * t / EC_K, fcPrice(t, o.loss).toll]), k: "bad" }] });
       } }],
   },
   {
-    name: "When errors come in bursts", start: { ...FC_START, tap: 0 }, knobs: ["tap", "depth"],
-    text: `A trace smears each symbol into the next. Many receivers remove the smear by subtracting a share of their last decision, which is called decision feedback equalization (DFE). If that decision was wrong, they subtract the wrong thing, and the next decision is likely to be wrong too. The SNR stays at ${FC_BURST_SNR} dB.`,
-    math: s => { const { o, burst: b } = s.now; return ecExplain(s, String.raw`<p>The tap is the share that the DFE subtracts. After a wrong decision, the next one is wrong with a chance of</p>$$a=${fcTex(b.again)}$$<p>so errors come in runs of ${b.run.toFixed(1)} on average.</p>
-        <p>The dots are PAM4 symbols of two bits. Five of them make one ten-bit symbol of the code. The letters say which word it belongs to. ${o.depth === 1 ? "All go to word A." : `Neighbors go to ${o.depth} different words.`}</p>`,
-      String.raw`<p>With a tap of 1 and one word at a time, the bit error rate is only ${fcRate(fcRun({ ...FC_START, tap: 1 }).burst.ber)}. Spread at random, as many errors would lose ${fcRate(fcRs("kp4", fcRun({ ...FC_START, tap: 1 }).burst.ber))} of the words. In runs they lose ${fcRate(fcRun({ ...FC_START, tap: 1 }).burst.lost)}.</p>
-        <p>A run hits several neighboring symbols, and a word can afford only 15. <b>Interleaving</b> deals the symbols to several words like cards. Each word then takes only a share of a run.</p>
-        <p>The receiver must wait for all of the words to arrive:</p>$$${o.depth}\times${FC_BLOCK.toFixed(1)}=${(o.depth * FC_BLOCK).toFixed(0)}\ \text{ns}$$`,
-      "The error rate alone does not tell whether a code will cope. Bursts hurt more, and interleaving spreads them at the cost of delay."); },
-    ask: "Raise the tap to 1 and watch the words get lost. Then interleave until the link is back within the limit.",
+    name: "Interleaving burst errors", start: { ...FC_START, tap: 0 }, knobs: ["tap", "depth"],
+    text: `So far we’ve assumed independent bit errors. On a copper trace, part of each pulse extends into the next sample. A decision feedback equalizer (DFE) subtracts an estimate of that contribution using the previous decision. A wrong decision can therefore cause another error.`,
+    math: s => { const { o, burst: b } = s.now; return ecExplain(s, String.raw`<p>The DFE tap sets the weight of the previous decision. At ${FC_BURST_SNR} dB, the probability of another error immediately after one is $a=${fcTex(b.again)}$. The mean burst length is $1/(1-a)\approx${b.run.toFixed(1)}$ decisions.</p>
+        <p>Each dot represents a two-bit PAM4 symbol. Five dots form a ten-bit RS symbol. The letters identify which codeword receives each RS symbol. <b>Interleaving</b> alternates between codewords so a burst affects fewer symbols in each one.</p>`,
+      String.raw`<p>With a tap of 1, the bit error rate is ${fcRate(fcRun({ ...FC_START, tap: 1 }).burst.ber)}. Independent errors at that rate would give a loss probability of ${fcRate(fcRs("kp4", fcRun({ ...FC_START, tap: 1 }).burst.ber))}. With bursts and no interleaving, it rises to ${fcRate(fcRun({ ...FC_START, tap: 1 }).burst.lost)}.</p>
+        <p>Interleaving leaves the physical errors in place. The receiver now collects ${o.depth} codeword${o.depth === 1 ? "" : "s"} in</p>$$${o.depth}\times${FC_BLOCK.toFixed(1)}\approx${(o.depth * FC_BLOCK).toFixed(0)}\ \text{ns}$$`,
+      "Interleaving reduces the probability of exceeding 15 symbol errors in one codeword, at the cost of additional delay."); },
+    ask: "Set the DFE tap to 1. Increase the interleaving depth until the loss probability falls below 10⁻¹².",
     goal({ now: { o, burst: b }, tried }) {
       const pass = b.lost <= FC_LIMIT, ok = o.tap === 1 && pass;
-      return [ok, ok ? `Back within the limit, with ${fcRate(b.lost)} of the words lost. But the receiver now waits ${(o.depth * FC_BLOCK).toFixed(0)} ns for its words. The next step finds a quicker way.`
-        : o.tap < 1 ? tried.size > 1 ? `${fcRate(b.lost)} of the words are lost at a tap of ${o.tap}.` : "" : o.depth === 1 ? `Now ${fcRate(b.lost)} of the words are lost. Interleave them.` : `${fcRate(b.lost)}. Better, but not enough.`];
+      return [ok, ok ? `Interleaving four codewords reduces the loss probability to ${fcRate(b.lost)}. Collecting them takes ${(o.depth * FC_BLOCK).toFixed(0)} ns.`
+        : o.tap < 1 ? tried.size > 1 ? "Set the tap to 1 to compare the interleaving depths." : "" : `The loss probability is ${fcRate(b.lost)}. Try a greater interleaving depth.`];
     },
     stats: s => fcBurstStats(s),
     figs: [fcFigRun, fcFigCount],
   },
   {
-    name: "Cancel the middle", start: { ...FC_START, tap: 1, depth: 2 }, knobs: ["depth", "precode"],
-    text: "Waiting for four words took 103 ns, and this link allows only 60. A second trick helps. In a run of DFE errors, decisions are too high, too low, too high, in turn. The sender can code its symbols so that such errors cancel. That is called precoding.",
-    math: s => { const { o } = s.now; return ecExplain(s, `<p>Two words are interleaved, and the DFE tap is 1. ${o.precode ? "The row “decoded” shows what is left once the precoder is undone." : "Switch the precoder on, and a second row appears in the upper plot."}</p>`,
-      String.raw`<p>The receiver adds each decision to the one before it. Inside a run, +1 is followed by −1, and their sum is 0. The errors cancel.</p><p>For those sums to give the data $d$, the sender transmits other symbols $c$. With the levels numbered 0 to 3, and 4 counted as 0 again:</p>$$d_k=c_k+c_{k-1}\pmod4$$<p>An example with a run of three errors:</p>
+    name: "Precoding for DFE bursts", start: { ...FC_START, tap: 1, depth: 2 }, knobs: ["depth", "precode"],
+    text: "Four interleaved codewords take 103 ns to collect. Suppose the link allows only 60 ns. We can shorten bursts before RS decoding by exploiting a property of the DFE. If one decision is too high, the equalizer subtracts too much, so the next decision tends to be too low.",
+    math: s => { const { o } = s.now; return ecExplain(s, `<p>A <b>precoder</b> changes what the transmitter sends so the receiver can recover each data symbol by adding consecutive decisions. Errors of +1 and −1 cancel in this sum.</p><p>${o.precode ? "Compare the red dots in the decision row with those remaining after decoding." : "Enable the precoder to see which errors remain after the receiver adds consecutive decisions."}</p>`,
+      String.raw`<p>Label the PAM4 levels 0 through 3. To send data $d_k$, the transmitter chooses $c_k=d_k-c_{k-1}$ modulo 4. After adding adjacent decisions, the receiver keeps the remainder after division by four.</p>
+        $$d_k=c_k+c_{k-1}\pmod4$$<p>Start with $c_0=0$ and follow a burst of three errors.</p>
         $$\begin{array}{r|ccccc}\text{data }d&1&3&3&3&2\\\text{sent }c&1&2&1&2&0\\\text{error}&&+1&-1&+1&\\\text{decided}&1&3&0&3&0\\\hline\text{sums}&1&0&3&3&3\end{array}$$
-        <p>Only the first sum of the run and the one just after it are wrong. </p><p>There is a catch: a lone error also has a start and an end, so it counts twice.</p>`,
-      "A precoder turns a long run of DFE errors into two. It pays off when errors come in runs."); },
-    ask: "Get within the limit without waiting more than 60 ns.",
+        <p>Compare the sums with the data. Only the second and fifth positions differ. An isolated error also changes two sums, so precoding can increase the error count when bursts are rare.</p>`,
+      "An alternating burst leaves two errors, one at its start and one immediately after its end."); },
+    ask: "Choose a precoder setting and interleaving depth that meet both limits, 10⁻¹² loss probability and 60 ns delay.",
     goal({ now: { o, burst: b }, tried }) {
       const pass = b.lost <= FC_LIMIT, ok = pass && o.depth <= 2, of = v => fcRate(fcRun({ ...o, ...v }).burst.lost);
-      return [ok, ok ? `${fcRate(b.lost)}, in ${(o.depth * FC_BLOCK).toFixed(0)} ns. It takes both tricks: ${of({ precode: false })} without the precoder, ${of({ depth: 1 })} without interleaving.`
-        : pass ? `${fcRate(b.lost)}, but it waits ${(o.depth * FC_BLOCK).toFixed(0)} ns.` : tried.size > 1 ? `${fcRate(b.lost)}. Not enough yet.` : ""];
+      return [ok, ok ? `Two interleaved codewords and precoding give ${fcRate(b.lost)} loss probability in ${(o.depth * FC_BLOCK).toFixed(0)} ns. Without precoding the probability is ${of({ precode: false })}. Without interleaving it is ${of({ depth: 1 })}.`
+        : pass ? `Collecting these codewords takes ${(o.depth * FC_BLOCK).toFixed(0)} ns. Reduce the depth.` : tried.size > 1 ? `The loss probability of ${fcRate(b.lost)} exceeds the target.` : ""];
     },
     stats: s => fcBurstStats(s),
     figs: [fcFigRun, fcFigCount],
   },
   {
-    name: "Rows and columns", start: { ...FC_START }, knobs: ["shape", "passes"], beside: true,
-    text: "Can weak codes add up to a strong one? Put 4,096 bits in a square. Protect every row and every column with a Hamming code that repairs one error. First repair the rows, then the columns, then the rows again. This is a product code.",
-    math: s => ecExplain(s, "<p>A line with one error is repaired. A line with two is left alone, because the code notices them but cannot place them. (Each line has one more parity bit than the Hamming code you know, over the whole line. That raises the distance from 3 to 4.) With three it may even add a wrong bit.</p><p>Move the passes one by one, and watch columns finish what rows could not.</p>",
-      String.raw`<p>A row that is stuck with two errors needs only one of its columns to repair one of them. Then the row can do the rest. So the errors dissolve, step by step.</p>
-        <p>Four errors at the corners of a square block this. Every row and every column involved sees two. This is a <b>stall pattern</b>, and it makes a product code word uncorrectable.</p><p>There are about four million places for such a square. At 40 random errors, the expected number of full ones is</p>
-        $$\binom{64}{2}^{2}\left(\frac{40}{4096}\right)^4\approx${((64 * 63 / 2) ** 2 * (40 / 4096) ** 4).toFixed(3)}$$<p>It falls only with the fourth power of the error rate, not with the sixteenth as before. So a better signal helps slowly here. This is called an <b>error floor</b>.</p>`,
-      "Simple codes that help each other can repair many errors. What defeats them is not the number of errors but a pattern in which every line is stuck."),
-    ask: "Repair the 40 random errors. Then find the smallest pattern that survives all 10 passes.",
+    name: "When product codes stall", start: { ...FC_START }, knobs: ["shape", "passes"], beside: true,
+    text: "Interleaving distributes errors across independent codewords. A product code gives each bit two sets of checks. Arrange 4,096 bits in a 64 × 64 array and encode each row and column with an extended Hamming code. The decoder alternates between rows and columns.",
+    math: s => ecExplain(s, "<p>Each row or column can correct one error and detect two. With three errors it can miscorrect a bit. Advance one pass at a time. Odd passes decode rows and even passes decode columns.</p>",
+      String.raw`<p>Suppose two errors share a row. The row decoder leaves them alone. If a column decoder corrects one, the next row pass can correct the other.</p>
+        <p>Four errors at the corners of a rectangle form a <b>stall pattern</b>. Each affected row and column has two errors, so no pass can change the array.</p>
+        <p>There are $\binom{64}{2}$ ways to choose two rows and as many to choose two columns. For independent bit errors with probability $p=40/4096$, the expected number of rectangles with all four corners in error is</p>
+        $$\binom{64}{2}^{2}p^4\approx${((64 * 63 / 2) ** 2 * (40 / 4096) ** 4).toFixed(3)}$$`,
+      "The same decoder can correct dozens of scattered errors and stall on four errors in a rectangle."),
+    ask: "Increase the pass count until all 40 random errors are corrected. Then set 10 passes and find the smallest pattern that remains.",
     goal({ now: { o, left }, tried }) {
       const all = [...tried], clean = all.some(r => r.o.shape === 40 && !r.left), stall = all.some(r => r.o.shape === "square" && r.o.passes === 10);
-      return [clean && stall, clean && stall ? "Forty errors were repaired and four were not. Stronger lines help: if each repairs three errors, the smallest stall pattern has 4 × 4 = 16."
-        : clean ? o.shape === 40 ? left ? `${left} left.` : "All repaired. Now try the small patterns, with 10 passes." : !left ? "Gone." : o.passes < 10 ? "Not repaired yet. Give it all 10 passes." : "It survives, but there is a smaller one." : tried.size > 1 ? `${left} left after ${ecPlural(o.passes, "pass", "passes")}.` + (o.shape === 40 ? "" : " Repair the 40 random errors too.") : ""];
+      return [clean && stall, clean && stall ? "All 40 scattered errors cleared. The four corners remained because each affected row and column contained two errors."
+        : clean ? o.shape === 40 ? left ? `${left} errors remain.` : "Now set 10 passes and compare the smaller patterns." : !left ? "This pattern cleared. Try another." : o.passes < 10 ? "Check whether the pattern survives all 10 passes." : "A smaller pattern also survives." : tried.size > 1 ? o.shape === 40 ? `${left} errors remain after ${ecPlural(o.passes, "pass", "passes")}.` : "First select 40 random errors and decode until none remain." : ""];
     },
     stats({ now: { o, left } }) {
       const at = fcPasses({ shape: o.shape }), change = o.passes ? left - fcSum(at[o.passes - 1]) : 0;
-      return [["Wrong bits", `${left}`, "of 4,096"], ["At the start", `${fcSum(at[0])}`, ""], ["Last pass", o.passes ? o.passes % 2 ? "rows" : "columns" : "none", o.passes ? change ? `${Math.abs(change)} ${change < 0 ? "fewer" : "more"}` : "same number as before" : ""], ["Data bits", fcPct((57 / 64) ** 2, 0), "57 × 57 of 64 × 64"]];
+      return [["Bit errors", `${left}`, "of 4,096"], ["At the start", `${fcSum(at[0])}`, ""], ["Last pass", o.passes ? o.passes % 2 ? "rows" : "columns" : "none", o.passes ? change ? `${Math.abs(change)} ${change < 0 ? "fewer" : "more"}` : "same number as before" : ""], ["Data bits", fcPct((57 / 64) ** 2, 0), "57 × 57 of 64 × 64"]];
     },
-    figs: [{ name: "The square", legend: [["bad", "wrong"], ["b", "made wrong by the decoder"], ["ok", "fixed"]],
+    figs: [{ name: "Product code array", legend: [["bad", "wrong"], ["b", "made wrong by the decoder"], ["ok", "fixed"]],
       draw(svg, { now: { o } }) {
         const g = fcPasses({ shape: o.shape }), is = g[o.passes], dots = [];
         g[0].forEach((was, i) => { if (was || is[i]) dots.push({ x: i % FC_SIDE, y: Math.floor(i / FC_SIDE), k: is[i] ? was ? "bad" : "b" : "ok", r: is[i] ? 5 : 2.5 }); });
         labPlot(svg, { x: { from: -1, to: 64, ticks: [0, 16, 32, 48, 63], name: "Column" }, y: { from: 64, to: -1, ticks: [0, 16, 32, 48, 63], name: "Row" }, dots });
-      } }, { name: "Wrong bits after each pass", legend: [["a", "these errors"], ["ink", "now"]],
+      } }, { name: "Bit errors after each pass", legend: [["a", "these errors"], ["ink", "selected"]],
       draw(svg, { now: { o, left } }) {
         const at = fcPasses({ shape: o.shape }).map((g, i) => [i, fcSum(g)]);
-        labPlot(svg, { x: { from: -.3, to: 10.3, ticks: [0, 2, 4, 6, 8, 10], name: "Passes" }, y: { from: 0, to: Math.max(5, at[0][1]) * 1.15, name: "Wrong bits" }, lines: [{ at: at.slice(0, o.passes + 1), k: "a", wide: true }], dots: [{ x: o.passes, y: left, k: "ink", r: 6 }] });
+        labPlot(svg, { x: { from: -.3, to: 10.3, ticks: [0, 2, 4, 6, 8, 10], name: "Passes" }, y: { from: 0, to: Math.max(5, at[0][1]) * 1.15, name: "Bit errors" }, lines: [{ at: at.slice(0, o.passes + 1), k: "a", wide: true }], dots: [{ x: o.passes, y: left, k: "ink", r: 6 }] });
       } }],
   },
   {
     name: "Choose a code", start: { ...FC_START }, knobs: ["job", "pick"],
-    text: "Four links, four codes. Each link has its own SNR, and its own limits on waiting and on extra bits. oFEC is a large product code for long fiber links, which are called coherent. Its decoder also uses how sure the receiver was of each bit.",
+    text: "Each link has a limit on delay and on the extra bits it can transmit. Among the codes that fit, check whether the available SNR is sufficient. The fourth option, oFEC, uses a product code and information about the reliability of each bit decision.",
     math(s) {
       const { o, match: m } = s.now, j = FC_JOBS[o.job], toll = (j.snr - m.have).toFixed(2);
-      return ecExplain(s, String.raw`<p><b>${j.name}</b>, with ${j.snr} dB of SNR.</p><p>Running ${fcPct(m.over)} faster${j.loss ? ` over ${j.loss} dB of loss` : ""} costs ${toll} dB. The code needs ${m.need.toFixed(2)} dB${!j.tap ? "" : FC_CODES[o.pick].needs ? " for random errors, and more with the bursts of this DFE" : " with the bursts of this DFE"}. That leaves</p>
-        $$${j.snr}-${toll}-${m.need.toFixed(2)}=${m.spare.toFixed(2)}\ \text{dB}$$<p>The decoder waits ${fcWait(m.wait)} for its bits. This link allows ${fcWait(j.wait)}.</p>`,
-        `<p><b>Trace on a board.</b> The signal is good and time is short, so the lightest code will do.</p><p><b>Copper cable.</b> The DFE makes bursts, so the words are interleaved.</p><p><b>500 m of fiber.</b> The noise is too strong for 7 repairs. The errors are scattered, so there is no need to interleave.</p>
-         <p><b>Coherent link.</b> The fiber itself delays the signal by hundreds of microseconds. Three more do not matter, so it takes the strongest code.</p>`,
-        "There is no best code. SNR, the pattern of the errors, delay and extra bits decide.");
+      return ecExplain(s, String.raw`<p><b>${j.name}</b> starts with ${j.snr} dB of SNR. The ${fcPct(m.over)} overhead costs ${toll} dB. Subtract that penalty and the decoder’s required SNR to find the <b>SNR margin</b>.</p>
+        $$${j.snr}-${toll}-${m.need.toFixed(2)}\approx${m.spare.toFixed(2)}\ \text{dB}$$<p>A negative margin means the link needs more SNR. ${j.tap && FC_CODES[o.pick].needs ? "The oFEC estimate assumes independent errors and may underestimate the required SNR on this cable." : ""}</p>`,
+        `<p><b>Board trace.</b> Only RS(528,514) fits the 3% overhead budget.</p><p><b>Copper cable.</b> Four-way interleaving spreads DFE bursts across codewords within the 150 ns budget.</p><p><b>500 m fiber.</b> RS(528,514) needs more SNR than the link provides. RS(544,514) works without interleaving.</p>
+         <p><b>Coherent link.</b> Only oFEC tolerates this much noise. Its assumed 3 µs delay fits the 5 µs budget.</p>`,
+        "To select a code, check the error pattern and SNR at the coded line rate, then verify overhead and delay.");
     },
-    ask: "Find a code for each of the four links.",
+    ask: "For each link, select a code with a nonnegative SNR margin that meets both the delay and overhead limits.",
     spec: ({ tried }) => Object.entries(FC_JOBS).map(([job, j]) => { const r = [...tried].find(r => r.o.job === job && r.match.ok.every(Boolean)); return [!!r, j.name, r ? FC_CODES[r.o.pick].tag : ""]; }),
     goal(s) {
       const { o, match: m } = s.now, j = FC_JOBS[o.job], [snr, wait, over] = m.ok;
-      if (this.spec(s).every(x => x[0])) return [true, "All four. The editor opens the link on screen, before correction."];
-      return [false, snr && wait && over ? "This one works. Next link." : [!snr && `It is ${(-m.spare).toFixed(1)} dB short.`, !wait && `It waits ${fcWait(m.wait)}, and ${fcWait(j.wait)} is allowed.`, !over && `It sends ${fcPct(m.over)} extra, and ${fcPct(j.over, 0)} is allowed.`].filter(Boolean).join(" ")];
+      if (this.spec(s).every(x => x[0])) return [true, "You found a feasible code for each link. The editor shows the selected link before FEC."];
+      return [false, snr && wait && over ? "This code meets all three constraints. Select another link." : [!snr && `SNR is ${(-m.spare).toFixed(1)} dB below the requirement.`, !wait && `Delay is ${fcWait(m.wait)} against a ${fcWait(j.wait)} limit.`, !over && `Overhead is ${fcPct(m.over)} against a ${fcPct(j.over, 0)} limit.`].filter(Boolean).join(" ")];
     },
-    stats: ({ now: { o, match: m } }) => [["To spare", `${labSign(m.spare, 1)} dB`, !m.ok[0] ? "too many words get lost" : FC_JOBS[o.job].tap && FC_CODES[o.pick].needs ? "if errors were random" : "enough"], ["Wait", fcWait(m.wait), `${fcWait(FC_JOBS[o.job].wait)} allowed`], ["Overhead", fcPct(m.over), `${fcPct(FC_JOBS[o.job].over, 0)} allowed`], ["Line rate", `${(FC_PAY * (1 + m.over)).toFixed(0)} Gb/s`, `for ${FC_PAY} Gb/s of data`]],
+    stats: ({ now: { o, match: m } }) => [["SNR margin", `${labSign(m.spare, 1)} dB`, !m.ok[0] ? "below requirement" : FC_JOBS[o.job].tap && FC_CODES[o.pick].needs ? "if errors were random" : "enough"], ["Delay", fcWait(m.wait), `${fcWait(FC_JOBS[o.job].wait)} allowed`], ["Overhead", fcPct(m.over), `${fcPct(FC_JOBS[o.job].over, 0)} allowed`], ["Line rate", `${(FC_PAY * (1 + m.over)).toFixed(0)} Gb/s`, `for ${FC_PAY} Gb/s of data`]],
     figs: [{ name: "SNR this link would need", legend: [["ok", "works"], ["bad", "more than it has"], ["b", "too slow, or too much overhead"]],
       draw(svg, { now: { o } }) {
         const all = Object.keys(FC_CODES).map(code => fcMatch(o.job, code)), { snr } = FC_JOBS[o.job], at = FC_KNOBS.pick.values.indexOf(o.pick), kind = m => !m.ok[0] ? "bad" : m.ok[1] && m.ok[2] ? "ok" : "b";
-        labPlot(svg, { x: { from: -.6, to: 3.6, ticks: Object.values(FC_CODES).map((c, i) => [i, c.tag]), name: "" }, y: { from: 12, to: 26, name: "SNR before parity (dB)" }, marks: [{ y: snr, k: "ink", text: "what it has" }], bands: [{ x: [at - .4, at + .4], k: "ref" }],
+        labPlot(svg, { x: { from: -.6, to: 3.6, ticks: Object.values(FC_CODES).map((c, i) => [i, c.tag]), name: "" }, y: { from: 12, to: 26, name: "SNR before parity (dB)" }, marks: [{ y: snr, k: "ink", text: "available SNR" }], bands: [{ x: [at - .4, at + .4], k: "ref" }],
           stems: ["ok", "bad", "b"].map(k => ({ k, base: 12, at: all.flatMap((m, i) => kind(m) === k ? [[i, snr - m.spare]] : []) })), dots: all.map((m, i) => ({ x: i, y: snr - m.spare, k: kind(m), r: 5 })) });
       } }],
   },
@@ -426,9 +431,9 @@ function initFecLab(openInEditor) {
   return async () => {
     stage ||= labBoard({
       id: "fec-lab", title: "Error correction on a real link", chapters: FC_CHAPTERS, knobs: FC_KNOBS, stats: fcStats, run: fcRun,
-      about: `Every Hamming and product word on screen is really decoded. Rates too low to count are exact sums, for independent errors or for the DFE's chain of errors.
-        A lost word in 10¹² is this lab's limit. Standards limit the frame loss ratio instead, which leads to nearly the same bit error rates. The noise is Gaussian. The DFE has one tap, and its bursts alternate in sign. Waiting times count only the time to collect a block.
-        Which clock multiples are whole numbers, and the size and delay of the decoders, follow Wang et al., IEEE 802.3bs, January 2015 (wang_x_3bs_01a_0115). The story of 16 and 15 is from Brown and Wang, IEEE 802.3bj, May 2012 (brown_01a_0512). oFEC is not simulated: its limit of 2×10⁻² is the published one, and its 3 µs is an assumption. The four links are made up. The coherent one carries 16-QAM, which has the error rate of PAM4 at the same SNR.`,
+      about: `The product code uses an extended Hamming decoder. We compute RS loss by summing probabilities for independent errors or a two-state model of DFE error propagation.
+        We count a codeword as lost whenever errors exceed t. The 10⁻¹² target applies to codewords in this exercise. Ethernet specifications use frame loss. The noise is Gaussian. The DFE has one tap, and its bursts alternate in sign. Waiting times count only the time to collect a block.
+        Which clock multiples are whole numbers, and the size and delay of the decoders, follow Wang et al., IEEE 802.3bs, January 2015 (wang_x_3bs_01a_0115). The story of 16 and 15 is from Brown and Wang, IEEE 802.3bj, May 2012 (brown_01a_0512). oFEC is not simulated: its limit of 2×10⁻² is the published one, and its 3 µs is an assumption. The four links are design examples. The coherent one carries 16-QAM, which has the error rate of PAM4 at the same SNR.`,
       edit: ({ now }) => openInEditor(fcDesign(now)),
     });
     stage.open();

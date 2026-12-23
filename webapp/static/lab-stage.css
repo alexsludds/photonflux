@@ -213,6 +213,7 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 .lk-band { fill:var(--k); opacity:.13; }
 .lk-dot { fill:var(--k); stroke:var(--canvas); stroke-width:1; }
 .lab-stage .lk-key::before { background:var(--k); }
+:is(#ec-lab, #fec-lab) .rl-math p + p { margin-top:12px; }
 .lk-body > .rl-math h4:first-child { margin-top:0; }
 .lk-figs :is(.ec-ring, .ec-tile) { fill:var(--k); fill-opacity:.12; stroke:var(--k); stroke-width:2; }
 .lk-figs .ec-bit { fill:var(--k); } .lk-figs .ec-here { fill:none; stroke:var(--ink); stroke-width:3; }

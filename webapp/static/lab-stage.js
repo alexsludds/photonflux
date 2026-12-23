@@ -140,6 +140,7 @@ function labStage(lab) {
     q(".rl-text").textContent = labText(c.text);
     q(".rl-ask").textContent = c.ask;
     q(".rl-side").scrollTop = 0;
+    q(".rl-math").scrollTop = 0;
     for (const name of Object.keys(knobs)) knob(name).hidden = knobs[name].hidden || !c.knobs.includes(name);
     q(".rl-answers").replaceChildren(...(c.answers || []).map(([label, answer, right]) => {
       const b = document.createElement("button");

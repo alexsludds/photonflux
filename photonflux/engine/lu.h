@@ -17,7 +17,8 @@ typedef struct {
   double *scale;            /* row scales, to judge a pivot */
   char *flt;                /* an undetermined unknown, held at zero */
   T *x;                     /* work column */
-  double growth;            /* largest scaled multiplier of the last refactor */
+  double growth, head;      /* largest scaled multiplier of the last refactor,
+                               and of its first k1 columns */
 } N(lu);
 
 typedef struct { int n, cap; int *j; T *x; } N(row);
@@ -293,6 +294,7 @@ static int N(lu_head)(N(lu) *F, const int *Ap, const int *Ai, const T *Ax) {
 #undef TAKE
     for (int p = Ap[j]; p < Ap[j + 1]; p++) ok &= N(leftover)(F, F->ir[Ai[p]]);
   }
+  F->head = F->growth;
   return ok;
 }
 
@@ -301,7 +303,7 @@ static int N(lu_head)(N(lu) *F, const int *Ap, const int *Ai, const T *Ax) {
 static int N(lu_tail)(N(lu) *F, const int *Np, const int *Ni, const T *Nx) {
   T *restrict x = F->x;
   int ok = 1;
-  F->growth = 0.0;
+  F->growth = F->head;
   for (int k = F->k1; k < F->n; k++) {
     for (int e = F->Um[k]; e < F->Up[k + 1]; e++) x[F->Ui[e]] = F->Su[e];
     for (int l = F->Lp[k]; l < F->Lp[k + 1]; l++) x[F->Li[l]] = F->Sl[l];

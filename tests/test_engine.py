@@ -12,10 +12,11 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "webapp"), str(ROOT)]
 
+import catalog  # noqa: E402
 import simulate  # noqa: E402
 
-from photonflux import native, tables  # noqa: E402
-from photonflux.engine import Unsupported, from_circulax  # noqa: E402
+from photonflux import cx, native, tables  # noqa: E402
+from photonflux.engine import Unsupported, from_circulax, graph, kinds  # noqa: E402
 from photonflux.engine.circuit import Source  # noqa: E402
 
 pytestmark = pytest.mark.skipif(native.compiler() is None, reason="no C compiler")
@@ -158,6 +159,137 @@ def test_hard_edges_do_not_spoil_later_runs():
         engine.start(level, 3e-12, feed)
         last = engine.steps(40, feed=feed)
     np.testing.assert_allclose(last, np.tile(level, (40, 1)), atol=1e-6)
+
+
+def test_an_updated_engine_equals_a_new_one():
+    """Pivots chosen for one set of a ring's values are no good for another."""
+    circuit, meta, analysis = _example("32")
+    h = simulate.bdf2_step(analysis, meta)
+
+    def last(engine):
+        engine.start(engine.dc(), h)
+        return engine.steps(80)[-1]
+
+    base = from_circulax(circuit)
+    first = {"WG.length_um": 0.1, "WG.center_wavelength_nm": 10.0}
+    nominal = {k: float(base.params[base.where(k)]) for k in first}
+    low = {"WG.loss_dB_cm": 0.02, "CPL.coupling": 1.5e-4}
+    fresh = from_circulax(circuit)
+    fresh.update(low)
+    engine = base.with_sources(base.sources)
+    engine.update({k: x * nominal[k] for k, x in first.items()})
+    last(engine)
+    engine.update({**nominal, **low})
+    want = last(fresh)
+    np.testing.assert_allclose(last(engine), want, atol=1e-5 * np.abs(want).max())
+
+
+def test_frequency_sweep_equals_single_frequencies():
+    """One order of pivots does not suit 1 kHz and 10 THz."""
+    circuit, meta, _ = _example("54")
+    engine = from_circulax(circuit)
+    y = np.asarray(simulate._dc_solve(circuit, meta, None))[engine.kept]
+    freqs = [1e3, 1e9, 5e11, 1.5e12, 3e12, 1e13]
+    rhs = np.random.default_rng(0).normal(size=(1, engine.n))
+    for f, got in zip(freqs, engine.ac(y, freqs, rhs)):
+        alone = engine.ac(y, [f], rhs)[0]
+        np.testing.assert_allclose(got, alone, atol=1e-8 * np.abs(alone).max())
+
+
+COMPARATOR = """`include "disciplines.vams"
+module pfcomparator(inp, out);
+  inout inp, out; electrical inp, out;
+  parameter real vth = 0.5;
+  parameter real rout = 50.0;
+  analog begin
+    if (V(inp) > vth) I(out) <+ (V(out) - 1.0) / rout;
+    else I(out) <+ V(out) / rout;
+    I(inp) <+ 1e-9 * V(inp);
+  end
+endmodule
+"""
+
+
+def test_an_input_that_is_only_compared(tmp_path, monkeypatch):
+    """The output of a comparator has no slope to its input, and yet needs it."""
+    if not cx.openvaf_ir_path().exists():
+        pytest.skip("bin/openvaf-ir not built")
+    monkeypatch.setattr(catalog, "USER_VA_DIR", tmp_path)
+    (tmp_path / "pfcomparator.va").write_text(COMPARATOR)
+    catalog.register_user_va("pfcomparator")
+    simulate._MODELS_CACHE.clear()
+    try:
+        for level, want in ((0.0, 0.0), (1.0, 0.5)):
+            circuit, _, _ = simulate._get_circuit({
+                "instances": {
+                    "V1": {"type": "vdc", "settings": {"V": level}},
+                    "X1": {"type": "uva_pfcomparator", "settings": {}},
+                    "R1": {"type": "resistor", "settings": {"R": 50.0}},
+                    "G": {"type": "ground"}},
+                "wires": [["V1,p1", "X1,inp"], ["V1,p2", "G,p1"], ["X1,out", "R1,p1"],
+                          ["R1,p2", "G,p1"]],
+                "probes": [{"name": "vout", "at": "R1,p1"}]})
+            engine = from_circulax(circuit)
+            assert engine.dc()[engine.ports["vout"][0]] == pytest.approx(want, abs=1e-6)
+    finally:
+        del catalog.CATALOG["uva_pfcomparator"]
+        simulate._MODELS_CACHE.clear()
+        simulate._CIRCUIT_CACHE.clear()
+
+
+def test_complex_square_root_is_the_principal_one():
+    def root(re, im):
+        z = jnp.sqrt(jax.lax.complex(re, im))
+        return z.real, z.imag
+
+    def traced(fn):
+        tracer = kinds._Tracer()
+        s, closed = tracer.s, jax.make_jaxpr(fn)(1.0, 1.0)
+        u = [s.add(f"u[{i}]", fixed=False) for i in range(2)]
+        out = tracer.run(closed.jaxpr, [(np.array(a, np.int64), None) for a in u],
+                         closed.consts)
+        return s, u, [int(a) for a, _ in out]
+
+    s, u, out = traced(root)
+    for z in (-4.0 + 0j, 4.0 + 0j, -3.0 + 4j, -3.0 - 4j, 3.0 - 4j, 0j):
+        got = graph.evaluate(s, out, {u[0]: z.real, u[1]: z.imag})
+        np.testing.assert_allclose(complex(*map(float, got)), np.sqrt(z), atol=1e-15)
+    # only the root of a number that cannot be negative is known to stay real
+    assert s.known(graph.rebuild(s, out, {u[1]: 0.0})[1]) is None
+    s, u, out = traced(lambda re, im: root(jnp.exp(re), im))
+    assert s.known(graph.rebuild(s, out, {u[1]: 0.0})[1]) == 0.0
+
+
+def test_what_the_caller_hands_over():
+    """Columns in any integer type, waveforms fed once, tables changed in place."""
+    circuit, meta, analysis = _example("10")
+    h = simulate.bdf2_step(analysis, meta)
+    engine = from_circulax(circuit)
+    y0 = engine.dc()
+    save = engine.saved(["vout"])[0]
+    runs = []
+    for kind in (np.int32, np.int64):
+        engine.start(y0, h)
+        runs.append(engine.steps(20, save.astype(kind)))
+    np.testing.assert_array_equal(*runs)
+
+    source = engine.sources[engine.source("PAT1")]
+    fed = engine.with_sources([Source("PAT1", source.row, None, None, 0.0, 1.0)])
+    level = fed.dc()
+    fed.dc(feed=np.array([0.7]))
+    np.testing.assert_array_equal(fed.dc(), level)          # that one is gone again
+
+    source.v[:] *= 0.5
+    engine.refresh()
+    changed = engine.with_sources(engine.sources)
+    runs = []
+    for one in (engine, changed):
+        one.start(y0, h)
+        runs.append(one.steps(200, save))
+    np.testing.assert_array_equal(*runs)
+    source.v = source.v[:-1]
+    with pytest.raises(ValueError):
+        engine.refresh()
 
 
 def test_pdk_transistors_are_refused(sky130_available):

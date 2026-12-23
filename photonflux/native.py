@@ -323,14 +323,14 @@ class _Writer:
             return div(x, y, s.one, s.times(x, y))
 
         def root(a, b):
-            """The principal root; real on the whole real axis (0 below 0)."""
+            """The principal root."""
             size = s.op("sqrt({})", s.plus(s.times(a, a), s.times(b, b)))
             big = s.op("sqrt({})", s.times(s.const(0.5),
                                            s.plus(size, s.op("fabs({})", a))))
             small = s.select(s.op("(double)({} > {})", big, s.zero),
                              s.over(s.times(s.const(0.5), b), big), s.zero)
             right = s.op("(double)({} >= {})", a, s.zero)
-            sign = s.op("(double)(({0} > 0.0) - ({0} < 0.0))", b)
+            sign = s.select(s.op("(double)({} < {})", b, s.zero), s.const(-1.0), s.one)
             return (s.select(right, big, s.times(sign, small)),
                     s.select(right, small, s.times(sign, big)))
 

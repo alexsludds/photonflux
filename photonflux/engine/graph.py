@@ -16,12 +16,14 @@ import numpy as np
 
 from ..native import _EXTREME, _Scalars
 
-__all__ = ["Graph", "HELD", "rebuild", "jacobian", "gradient", "evaluate", "reads"]
+__all__ = ["Graph", "HELD", "rebuild", "jacobian", "gradient", "evaluate", "reads",
+           "switches"]
 
 Graph = _Scalars
 
 _MAX, _MIN = _EXTREME["max"], _EXTREME["min"]
 _SELECT = "{} != 0.0 ? {} : {}"
+_MORE, _LEAST = "(double)({} > {})", "(double)({} >= {})"
 _SIGN = "(double)(({0} > 0.0) - ({0} < 0.0))"
 _LOGISTIC = "1.0 / (1.0 + exp(-{}))"
 HELD = "({})"                      # lax.stop_gradient
@@ -91,7 +93,7 @@ def _partials(s: Graph, a: int) -> list[int | None]:
     if head in _FLAT:
         return [None] * len(x)
     if head in (_MAX, _MIN):
-        first = s.op("(double)({} > {})" if head == _MAX else "(double)({} < {})", *x)
+        first = s.op(_MORE if head == _MAX else "(double)({} < {})", *x)
         return [first, s.minus(one, first)]
     if head == "pow({}, {})":
         b = s.known(x[1])
@@ -125,7 +127,7 @@ def _partials(s: Graph, a: int) -> list[int | None]:
         "acosh({})": lambda: [inv(root(s.minus(sq(x[0]), one)))],
         "atanh({})": lambda: [inv(s.minus(one, sq(x[0])))],
         # (at zero, that of a magnitude: none, as JAX has it for |E|)
-        "sqrt({})": lambda: [s.select(s.op("(double)({} > {})", a, s.zero),
+        "sqrt({})": lambda: [s.select(s.op(_MORE, a, s.zero),
                                       s.over(half, a), s.zero)],
         "fabs({})": lambda: [s.op(_SIGN, x[0])],
         "cbrt({})": lambda: [s.over(a, s.times(s.const(3.0), x[0]))],
@@ -154,11 +156,66 @@ def reads(s: Graph, targets: Iterable[int]) -> set[int]:
     return seen
 
 
+def switches(s: Graph, targets: list[int], wrt: list[int]) -> list[set[int]]:
+    """For each target, the positions in wrt of what it changes with in steps: by
+    comparing or rounding it, which the derivatives do not tell."""
+    bare: dict[int, set] = {a: {k} for k, a in enumerate(wrt)}
+    steps: dict[int, set] = {}
+    for a in sorted(reads(s, targets)):
+        head, *x = s.nodes[a]
+        if not x or a in bare:
+            continue
+        slow = {k for b in x for k in steps.get(b, ())}
+        own = {k for b in x for k in bare.get(b, ())}
+        if head in _FLAT:
+            slow, own = slow | own, set()
+        elif head == _SELECT:
+            slow |= bare.get(x[0], set())
+        if slow:
+            steps[a] = slow
+        if own:
+            bare[a] = own
+    return [steps.get(a, set()) for a in targets]
+
+
+def _positive(s: Graph, a: int, seen: dict[int, bool]) -> bool:
+    """Whether a value is zero or more by the way it is written."""
+    def above(test: int, b: int) -> bool:
+        """Does the test only pass when b is larger than something positive?"""
+        head, *x = s.nodes[test]
+        if head == _SELECT:
+            return all(s.known(y) == 0.0 or above(y, b) for y in x[1:])
+        return head == _MORE and x[0] == b and _positive(s, x[1], seen)
+
+    if a not in seen:
+        head, *x = s.nodes[a]
+        seen[a] = False
+        if s.known(a) is not None:
+            seen[a] = s.known(a) >= 0.0
+        elif head in ("exp({})", "sqrt({})", "fabs({})"):
+            seen[a] = True
+        elif head == _SELECT:
+            seen[a] = _positive(s, x[2], seen) and (above(x[0], x[1])
+                                                    or _positive(s, x[1], seen))
+        elif head == _MAX:
+            seen[a] = any(_positive(s, b, seen) for b in x)
+        elif head in ("{} + {}", "{} * {}", "{} / {}", _MIN):
+            seen[a] = head == "{} * {}" and x[0] == x[1] or all(
+                _positive(s, b, seen) for b in x)
+    return seen[a]
+
+
 def rebuild(s: Graph, targets: list[int], given: dict[int, float]) -> list[int]:
     """The targets with some nodes replaced by numbers, simplified again."""
+    def least(a: int, b: int) -> int:
+        # (so that the square root of a real number keeps no imaginary part)
+        sure = s.known(b) == 0.0 and _positive(s, a, seen)
+        return s.one if sure else s.op(_LEAST, a, b)
+
     new: dict[int, int] = {}
+    seen: dict[int, bool] = {}
     simple = {"{} + {}": s.plus, "{} - {}": s.minus, "-{}": s.neg,
-              "{} * {}": s.times, "{} / {}": s.over, _SELECT: s.select}
+              "{} * {}": s.times, "{} / {}": s.over, _SELECT: s.select, _LEAST: least}
     for a in sorted(reads(s, targets)):         # operands come first
         head, *x = s.nodes[a]
         if a in given:
@@ -171,7 +228,7 @@ def rebuild(s: Graph, targets: list[int], given: dict[int, float]) -> list[int]:
             if None not in known:
                 with np.errstate(all="ignore"):
                     new[a] = s.const(_NUMPY[head](*known))
-            elif y == x:
+            elif y == x and head != _LEAST:
                 new[a] = a
             else:
                 new[a] = simple[head](*y) if head in simple else s.op(head, *y)

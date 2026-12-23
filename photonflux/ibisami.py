@@ -436,6 +436,16 @@ class _CtypesExecutor:
             self.lib.AMI_Close(self.handle)
             self.handle = ctypes.c_void_p()
 
+    def unload(self) -> None:
+        """Close, and give the library back: Windows does not delete its file
+        while it is loaded."""
+        import _ctypes
+
+        self.close()
+        free = getattr(_ctypes, "FreeLibrary", None) or _ctypes.dlclose
+        free(self.lib._handle)
+        self.lib = self._gw = None
+
 
 def _clock_list(clk: np.ndarray) -> np.ndarray:
     end = np.flatnonzero(clk == -1.0)
@@ -664,6 +674,13 @@ class AmiModel:
         if self._exec is not None:
             self._exec.close()
             self._exec = None
+
+    def unload(self) -> None:
+        """Close, and unload a library that ran in this process."""
+        if isinstance(self._exec, _CtypesExecutor):
+            self._exec.unload()
+            self._exec = None
+        self.close()
 
     def __enter__(self) -> "AmiModel":
         return self

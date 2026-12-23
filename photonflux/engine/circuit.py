@@ -103,7 +103,9 @@ class Circuit:
                     self._where[f"{name}.{p.name}"] = at + p.at, p
                 at += g.kind.np
         self._sources = {s.name: i for i, s in enumerate(sources)}
-        self._handle = self.lib.call("pf_new", self.ints(), self.reals())
+        reals = self.reals()
+        self._size = len(reals)
+        self._handle = self.lib.call("pf_new", self.ints(), reals)
         self._close = weakref.finalize(self, self.lib.call, "pf_free", self._handle)
 
     # -- the image the C side reads ------------------------------------------
@@ -183,9 +185,25 @@ class Circuit:
             raise ValueError("a source's scale is part of its offset and gain")
 
     def refresh(self) -> None:
-        self.lib.call("pf_params", self._handle, self.reals())
+        """Take up what was changed in :attr:`params` or :attr:`sources` (their
+        values; a waveform must keep its number of points)."""
+        reals = self.reals()
+        if len(reals) != self._size:
+            raise ValueError("a waveform has another number of points: use with_sources()")
+        self.lib.call("pf_params", self._handle, reals)
 
     # -- analyses ------------------------------------------------------------
+    def _fed(self, feed: np.ndarray | None, name: str, *args: Any) -> Any:
+        """Call the engine with the values of the fed waveforms (it reads them
+        where they are, so only during the call)."""
+        if feed is not None:
+            feed = np.ascontiguousarray(feed, dtype=float)
+        self.lib.call("pf_feed", self._handle, feed)
+        try:
+            return self.lib.call(name, self._handle, *args)
+        finally:
+            self.lib.call("pf_feed", self._handle, None)
+
     def dc(self, y0: np.ndarray | None = None, *, t: float = 0.0,
            feed: np.ndarray | None = None, max_steps: int = 300,
            tol: float = 1e-6) -> np.ndarray:
@@ -194,28 +212,31 @@ class Circuit:
         y = np.zeros(self.n + 1)
         if y0 is not None:
             y[:self.n] = y0
-        self.lib.call("pf_feed", self._handle, feed)
-        if not self.lib.call("pf_dc", self._handle, y, t, max_steps, tol):
+        if not self._fed(feed, "pf_dc", y, t, max_steps, tol):
             raise EngineError("no DC operating point found")
         return y[:self.n]
 
     def start(self, y0: np.ndarray, h: float, feed: np.ndarray | None = None,
               t0: float = 0.0) -> None:
-        self.lib.call("pf_feed", self._handle, feed)
-        if not self.lib.call("pf_start", self._handle,
-                             np.ascontiguousarray(y0, dtype=float), t0, h):
+        if not self._fed(feed, "pf_start", np.ascontiguousarray(y0, dtype=float), t0, h):
             raise EngineError("the circuit's matrix is singular")
 
     def steps(self, count: int, save: np.ndarray | None = None,
               feed: np.ndarray | None = None, out: np.ndarray | None = None) -> np.ndarray:
         """Take steps; the unknowns ``save`` (None: all) after each one taken,
         in ``out`` if given."""
+        if save is not None:
+            save = np.ascontiguousarray(save, dtype=np.int32)
         width = self.n if save is None else len(save)
         if out is None:
             out = np.empty((count, width))
-        self.lib.call("pf_feed", self._handle, feed)
-        taken = self.lib.call("pf_run", self._handle, count, save, width, out)
-        return out[:taken]
+        return out[:self._fed(feed, "pf_run", count, save, width, out)]
+
+    def state(self) -> np.ndarray:
+        """Every unknown after the last step taken."""
+        y = np.zeros(self.n + 1)
+        self.lib.call("pf_state", self._handle, y, np.zeros(8, np.int64))
+        return y[:self.n]
 
     def stats(self) -> dict[str, int]:
         y, counts = np.zeros(self.n + 1), np.zeros(8, np.int64)
@@ -278,7 +299,6 @@ class Circuit:
         its equation with, k0 + k1 w(t).
         """
         gp, gw = np.zeros(len(self.params) + 1), np.zeros((len(ys), len(self.sources)))
-        self.lib.call("pf_feed", self._handle, None)
         self.lib.call("pf_back", self._handle, t0, h)
         if not self.lib.call("pf_backward", self._handle, len(ys) - 1, len(ys),
                              np.ascontiguousarray(ys, dtype=float),

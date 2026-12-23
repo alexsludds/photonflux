@@ -1,8 +1,10 @@
 """Schematics exported as IBIS-AMI models (``photonflux.ami_export``,
 ``webapp/amiexport.py``), run through photonflux's own IBIS-AMI side."""
 import base64
+import ctypes
 import io
 import json
+import locale
 import shutil
 import subprocess
 import sys
@@ -17,6 +19,7 @@ sys.path[:0] = [str(ROOT / "webapp"), str(ROOT)]
 
 import amiexport  # noqa: E402
 import simulate  # noqa: E402
+from progress import PROGRESS  # noqa: E402
 
 from photonflux import ami_export, ibisami, native  # noqa: E402
 
@@ -112,6 +115,56 @@ def test_blocks_of_any_size_give_the_same_waveform(mzm_link):
     np.testing.assert_array_equal(*waves)
 
 
+def test_channel_delay_only_shifts_the_impulse_response(mzm_link):
+    """The nonlinear correction is taken where the channel's response is."""
+    done, _ = mzm_link
+    pulses = []
+    for delay in (0, 60, 720):
+        h = np.zeros(32 * 900)
+        h[32 * delay] = 1.0 / TS
+        with _load(done) as model:
+            h = np.ravel(model.init(h, TS, UI).impulse)
+        assert np.isfinite(h).all()
+        pulses.append(np.convolve(h[32 * delay:][:32 * 40], np.ones(32))[:32 * 40] * TS)
+    for pulse in pulses[1:]:
+        np.testing.assert_allclose(pulse, pulses[0], atol=2e-3 * np.abs(pulses[0]).max())
+
+
+def test_numbers_do_not_follow_the_locale(mzm_link):
+    """A tool that runs in German writes 0.5 as 0,5, but not in an AMI string."""
+    done, _ = mzm_link
+    before = locale.setlocale(locale.LC_NUMERIC)
+    try:
+        locale.setlocale(locale.LC_NUMERIC, "de_DE.UTF-8")
+    except locale.Error:
+        pytest.skip("no German locale")
+    try:
+        with _load(done, LAS1_power=0.0025) as model:
+            level = model.init(_flat(), TS, UI).params_out["out_high"]
+    finally:
+        locale.setlocale(locale.LC_NUMERIC, before)
+    with _load(done, LAS1_power=0.0025) as model:
+        assert level == model.init(_flat(), TS, UI).params_out["out_high"] != 0.0
+
+
+def test_a_failed_start_does_not_run(mzm_link):
+    done, _ = mzm_link
+    lib = ctypes.CDLL(str(done.libraries[HERE]))
+    lib.AMI_Init.argtypes = ([ctypes.c_void_p, ctypes.c_long, ctypes.c_long, ctypes.c_double,
+                              ctypes.c_double, ctypes.c_char_p]
+                             + [ctypes.POINTER(ctypes.c_void_p)] * 3)
+    lib.AMI_GetWave.argtypes = [ctypes.c_void_p, ctypes.c_long, ctypes.c_void_p,
+                                ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    out, memory, message = (ctypes.c_void_p() for _ in range(3))
+    wave = np.ones(64)
+    assert lib.AMI_Init(None, 0, 0, 0.0, UI, b"(mzm_link)", ctypes.byref(out),
+                        ctypes.byref(memory), ctypes.byref(message)) == 0
+    assert b"sample interval" in ctypes.string_at(message.value)
+    assert lib.AMI_GetWave(wave.ctypes.data, 64, None, ctypes.byref(out), memory) == 0
+    lib.AMI_Close.argtypes = [ctypes.c_void_p]
+    lib.AMI_Close(memory)
+
+
 def test_output_half_of_a_redriver_passes_its_input_on(mzm_link):
     done, _ = mzm_link
     model = ibisami.AmiModel(done.libraries[HERE], done.folder / "mzm_link_out.ami", kind="tx")
@@ -165,6 +218,100 @@ def test_other_channels_keep_their_patterns(tmp_path, monkeypatch):
         amiexport.export(sch, analysis, {**spec, "input": "PAT1"}, tmp_path)
 
 
+def _divider(**instances):
+    """V1 into two resistors, the output between them."""
+    return {"instances": {"V1": {"type": "vdc", "settings": {"V": 1.0}},
+                          "R1": {"type": "resistor", "settings": {"R": 50.0}},
+                          "R2": {"type": "resistor", "settings": {"R": 50.0}},
+                          "G": {"type": "ground"}, **instances},
+            "wires": [["V1,p1", "R1,p1"], ["V1,p2", "G,p1"], ["R1,p2", "R2,p1"],
+                      ["R2,p2", "G,p1"]],
+            "probes": [{"name": "vout", "at": "R2,p1"}]}
+
+
+def _request(sch, **change):
+    return amiexport.run({"schematic": sch, "analysis": {"mode": "transient", "t_stop": 1e-8},
+                          "export": {"name": "m", "input": "V1", "output": "vout",
+                                     "platforms": [HERE], **change}})
+
+
+def test_parameter_names_stay_apart(tmp_path):
+    """A driver called "out" has a gain, and so has the model's output."""
+    sch = _divider(out={"type": "mod_driver", "settings": {"gain": 2.0}},
+                   RN={"type": "resistor", "settings": {"R": 50.0}})
+    sch["wires"] = [["V1,p1", "out,inp"], ["V1,p2", "G,p1"], ["out,outp", "R1,p1"],
+                    ["R1,p2", "R2,p1"], ["R2,p2", "G,p1"], ["out,outn", "RN,p1"],
+                    ["RN,p2", "G,p1"]]
+    done, _ = amiexport.export(simulate.with_global_ui(sch), {"mode": "transient", "t_stop": 1e-8}, {
+        "name": "m", "input": "V1", "output": "vout", "platforms": [HERE],
+        "params": [{"instance": "out", "param": "gain"}]}, tmp_path)
+    levels = []
+    for change in ({}, {"out_gain": 2.0}, {"out_gain_2": 1.0}):
+        with _load(done, **change) as model:
+            levels.append(model.init(_flat(), TS, UI).params_out["out_high"])
+    assert levels[1] == pytest.approx(2.0 * levels[0])
+    assert levels[2] < 0.8 * levels[0]
+    knob = ami_export.Knob("out_gain", "x", 1.0, 0.0, 2.0)
+    with pytest.raises(ValueError, match="out_gain"):
+        ami_export.export(None, tmp_path, name="m", source="V1", mid=0.0, swing=1.0,
+                          output={}, dt=1e-12, start=None, knobs=[knob])
+
+
+def test_another_source_is_not_part_of_the_response(tmp_path):
+    """A sine as large as the signal leaves the linear model alone."""
+    pulses = []
+    for level in (0.0, 0.5):
+        sch = _divider(V2={"type": "vsin", "settings": {"V": level, "freq": 3.1e8}},
+                       R3={"type": "resistor", "settings": {"R": 50.0}})
+        sch["wires"] += [["V2,p1", "R3,p1"], ["V2,p2", "G,p1"], ["R3,p2", "R2,p1"]]
+        done, _ = amiexport.export(
+            simulate.with_global_ui(sch), {"mode": "transient", "t_stop": 1e-8},
+            {"name": "m", "input": "V1", "output": "vout", "platforms": [HERE]},
+            tmp_path / str(level))
+        with _load(done) as model:
+            pulses.append(np.ravel(model.init(_flat(), TS, UI).impulse))
+    np.testing.assert_allclose(*pulses, atol=5e-3 * np.abs(pulses[0]).max())
+
+
+def test_probe_on_the_pin_of_a_subcircuit():
+    sch = _divider(X1={"type": "half", "settings": {}})
+    del sch["instances"]["R1"]
+    sch["wires"] = [["V1,p1", "X1,a"], ["V1,p2", "G,p1"], ["X1,b", "R2,p1"], ["R2,p2", "G,p1"]]
+    sch["probes"][0]["at"] = "X1,b"
+    sch["subcircuits"] = {"half": {"params": [], "schematic": {
+        "instances": {"A": {"type": "port", "settings": {"name": "a", "domain": "electrical"}},
+                      "B": {"type": "port", "settings": {"name": "b", "domain": "electrical"}},
+                      "R": {"type": "resistor", "settings": {"R": 50.0}}},
+        "wires": [["A,p", "R,p1"], ["R,p2", "B,p"]], "probes": []}}}
+    assert amiexport.offer({"schematic": sch})["outputs"] == ["vout"]
+    assert _request(sch)["check"]["relative"] < 1e-6
+
+
+def test_stopping_an_export(monkeypatch):
+    """The Stop button works during an export, and the next one runs."""
+    step = amiexport._time_step
+
+    def stopped(*args):
+        PROGRESS.request_cancel()
+        return step(*args)
+
+    monkeypatch.setattr(amiexport, "_time_step", stopped)
+    res = _request(_divider())
+    assert not res["ok"] and res["cancelled"]
+    monkeypatch.undo()
+    assert _request(_divider())["ok"] and not PROGRESS.snapshot()["active"]
+
+
+def test_whatever_goes_wrong_is_an_answer(monkeypatch):
+    loop = _divider(V2={"type": "vdc", "settings": {"V": 2.0}})
+    loop["wires"] += [["V1,p1", "V2,p1"], ["V2,p2", "G,p1"]]
+    assert _request(loop)["ok"] is False
+    assert amiexport.offer({"schematic": {"instances": {"a": None}}})["ok"] is False
+    monkeypatch.setattr(amiexport, "_step_response", lambda *a: 1 / 0)
+    res = _request(_divider())
+    assert not res["ok"] and "ZeroDivisionError" in res["error"]
+
+
 def test_web_request_returns_a_zip():
     sch, analysis = _doc("13")
     offer = amiexport.offer({"schematic": sch})
@@ -180,7 +327,9 @@ def test_web_request_returns_a_zip():
 @pytest.mark.parametrize("change, message", [
     ({"input": "LAS1"}, "voltage source"), ({"output": "nothing"}, "electrical probe"),
     ({"name": "2 bad"}, "model name"), ({"kind": "both"}, "kind is one of"),
-    ({"params": [{"instance": "LAS1", "param": "colour"}]}, "no parameter LAS1.colour")])
+    ({"params": [{"instance": "LAS1", "param": "colour"}]}, "no parameter LAS1.colour"),
+    ({"params": [1]}, "params"), ({"ui": -1e-10}, "unit interval"),
+    ({"platforms": ["../../x"]}, "unknown platform")])
 def test_mistakes_are_named(change, message):
     sch, analysis = _doc("10")
     res = amiexport.run({"schematic": sch, "analysis": analysis, "export": {

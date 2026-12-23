@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from ..native import _MAX_NODES, Unavailable, _is_complex, _number, _Writer
-from .graph import HELD, evaluate, gradient, jacobian, reads, rebuild
+from .graph import HELD, evaluate, gradient, jacobian, reads, rebuild, switches
 
 __all__ = ["Model", "Kind", "Param", "Unavailable"]
 
@@ -172,21 +172,24 @@ class Kind:
         rows = jacobian(s, both, u)
         df, dq = rows[:n], rows[n:]
 
-        # a derivative that depends on parameters only is a linear stamp
-        fixed = s.fixed
-        self.g = [(i, j) for i in range(n) for j in sorted(df[i]) if fixed[df[i][j]]]
-        self.c = [(i, j) for i in range(n) for j in sorted(dq[i]) if fixed[dq[i][j]]]
-        bent = {(i, j) for d in (df, dq) for i in range(n) for j in d[i]
-                if not fixed[d[i][j]]}
-        inputs = sorted({j for _, j in bent})
+        # a derivative that depends on parameters only is a linear stamp (unless
+        # the equation also compares that unknown with something)
+        fixed, steps = s.fixed, switches(s, both, u)
+        sf, sq = ([{j for j, v in d[i].items() if fixed[v] and j not in on[i]}
+                   for i in range(n)] for d, on in ((df, steps[:n]), (dq, steps[n:])))
+        self.g = [(i, j) for i in range(n) for j in sorted(sf[i])]
+        self.c = [(i, j) for i in range(n) for j in sorted(sq[i])]
+        bent = {(i, j) for d, on in ((df, sf), (dq, sq)) for i in range(n) for j in d[i]
+                if j not in on[i]}
+        inputs = sorted({j for _, j in bent}.union(*steps))
 
         # what is left with the linear unknowns of each equation at zero
-        def remainder(target: int, row: dict[int, int]) -> int:
-            return rebuild(s, [target], {u[j]: 0.0 for j in range(n)
-                                         if j not in row or fixed[row[j]]})[0]
+        def remainder(target: int, row: dict[int, int], linear: set, step: set) -> int:
+            return rebuild(s, [target], {u[j]: 0.0 for j in range(n) if j in linear
+                                         or j not in row and j not in step})[0]
 
-        f0 = [remainder(f[i], df[i]) for i in range(n)]
-        q0 = [remainder(q[i], dq[i]) for i in range(n)]
+        f0 = [remainder(f[i], df[i], sf[i], steps[i]) for i in range(n)]
+        q0 = [remainder(q[i], dq[i], sq[i], steps[n + i]) for i in range(n)]
         on_u = [bool(reads(s, [a]) & set(u)) for a in f0]
         varying_q = [not fixed[a] for a in q0]
         self.r = [i for i in range(n) if on_u[i] or varying_q[i]]
@@ -200,9 +203,9 @@ class Kind:
         self.t = [i for i in rest if not fixed[f0[i]]]
         self.s = sorted((self.r.index(i), self.z.index(j)) for i, j in bent)
 
-        def slope(d, a, b):
-            v = d[self.r[a]].get(self.z[b])
-            return zero if v is None or fixed[v] else v
+        def slope(d, linear, a, b):
+            i, j = self.r[a], self.z[b]
+            return zero if j in linear[i] else d[i].get(j, zero)
 
         # local unknowns of the nonlinear part are numbered by z
         lf = [s.add(f"lf[{i}]", fixed=False) for i in range(n)]
@@ -214,8 +217,8 @@ class Kind:
             "stamp_b": [f0[i] for i in self.b],
             "drive": [f0[i] for i in self.t],
             "f": curr, "q": chrg,
-            "df": [slope(df, a, b) for a, b in self.s],
-            "dq": [slope(dq, a, b) for a, b in self.s],
+            "df": [slope(df, sf, a, b) for a, b in self.s],
+            "dq": [slope(dq, sq, a, b) for a, b in self.s],
             "grad": gradient(s, both, lf + lq, model.p) if model.p else [],
         }
         self._u = {a: i for i, a in enumerate(u)}

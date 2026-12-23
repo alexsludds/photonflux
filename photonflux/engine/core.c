@@ -19,7 +19,6 @@
 #undef MAG
 #undef N
 
-#ifndef PF_NO_AC
 typedef double _Complex cplx;
 #define T cplx
 #define MAG(x) (fabs(__real__(x)) + fabs(__imag__(x)))
@@ -28,7 +27,6 @@ typedef double _Complex cplx;
 #undef T
 #undef MAG
 #undef N
-#endif
 
 enum { ITERATIONS = 40 };
 static const double TOL = 1e-5;       /* circulax's transient Newton tolerance */
@@ -74,7 +72,7 @@ struct pf_circuit {
   int *Cp, *Ci;           /* the entries of C that are not zero */
   double *Cx;
   double *f, *q, *df, *dq;
-  double *store;
+  double *store, *tstore;
   int32_t *ustore, *wstore;
   matrix dc, tr;
   /* transient */
@@ -196,7 +194,7 @@ pf_circuit *pf_new(const int32_t *ints, const double *reals) {
     }
   }
 #undef SLOT
-  /* tables: pointers into a copy of the reals */
+  /* tables (pf_params fills them in) */
   int points = 0;
   c->tab = NEW(c->ntab, table);
   for (int e = 0; e < c->ntab; e++) {
@@ -214,16 +212,11 @@ pf_circuit *pf_new(const int32_t *ints, const double *reals) {
     q->t = NEW(q->n * (1 + q->k->nw), double);
     reads += q->n * q->k->nw;
   }
-  double *own = NEW(2 * points, double);
-  const double *from = reals + c->np + 2 * nl + n;
+  double *own = c->tstore = NEW(2 * points, double);
   for (int e = 0; e < c->ntab; e++) {
-    table *a = &c->tab[e];
-    from += 3;
-    memcpy(own, from, 2 * a->n * sizeof(double));
-    a->t = own;
-    a->v = own + a->n;
-    own += 2 * a->n;
-    from += 2 * a->n;
+    c->tab[e].t = own;
+    c->tab[e].v = own + c->tab[e].n;
+    own += 2 * c->tab[e].n;
   }
   double **work[] = {&c->y, &c->y1, &c->qc, &c->qc1, &c->r, &c->w, &c->w2, &c->l1,
                      &c->l2, &c->m, &c->v};
@@ -239,7 +232,7 @@ pf_circuit *pf_new(const int32_t *ints, const double *reals) {
   return c;
 }
 
-/* New parameter values (the reals of pf_new; table shapes are not re-read). */
+/* New values of everything (the reals of pf_new, as many of them). */
 void pf_params(pf_circuit *c, const double *R) {
   const int n = c->n, nnz = c->Ap[n];
   memcpy(c->store, R, c->np * sizeof(double));
@@ -273,11 +266,15 @@ void pf_params(pf_circuit *c, const double *R) {
       if (c->C[p] != 0.0) { c->Ci[m] = c->Ai[p]; c->Cx[m++] = c->C[p]; }
   }
   c->Cp[n] = m;
+  double *points = c->tstore;
   for (int e = 0; e < c->ntab; e++) {
+    const int two = 2 * c->tab[e].n;
     c->tab[e].k0 = R[0];
     c->tab[e].k1 = R[1];
     c->tab[e].period = R[2];
-    R += 3 + 2 * c->tab[e].n;
+    memcpy(points, R + 3, two * sizeof(double));
+    points += two;
+    R += 3 + two;
   }
   c->dc.alpha = c->tr.alpha = -1.0;       /* factors are out of date */
 }
@@ -294,11 +291,10 @@ void pf_free(pf_circuit *c) {
   if (!c) return;
   matrix_free(&c->dc);
   matrix_free(&c->tr);
-  if (c->ntab) free((void *)c->tab[0].t);
   for (int g = 0; g < c->ng; g++) free(c->g[g].t);
   void *all[] = {c->g, c->tab, c->wstore, c->zi, c->ri, c->Ap, c->Ai, c->G, c->C, c->b, c->ls,
                  c->gs, c->cs, c->es, c->ds, c->rtail, c->ctail, c->nls, c->Cp,
-                 c->Ci, c->Cx, c->f, c->q, c->df, c->dq, c->store, c->ustore,
+                 c->Ci, c->Cx, c->f, c->q, c->df, c->dq, c->store, c->tstore, c->ustore,
                  c->y, c->y1, c->qc, c->qc1, c->qd, c->qd1, c->r, c->w, c->w2,
                  c->l1, c->l2, c->m, c->v};
   for (size_t i = 0; i < sizeof all / sizeof *all; i++) free(all[i]);
@@ -885,7 +881,6 @@ int pf_linear(pf_circuit *c, const double *y, int32_t *Ap, int32_t *Ai, double *
   return nnz;
 }
 
-#ifndef PF_NO_AC
 /* Solve (G + 2 pi i f C) x = b, or its transpose, for each of nf frequencies
    and nb right-hand sides (re, im pairs; b is the same at every frequency).
    Returns the frequencies solved. */
@@ -929,4 +924,3 @@ int pf_ac(int n, const int32_t *Ap, const int32_t *Ai, const double *G,
   free(A); free(g); free(w); free(v); free(none);
   return done;
 }
-#endif

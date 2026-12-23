@@ -54,10 +54,23 @@ def _levels(settings: dict, ctype: str) -> tuple[float, float]:
     return float(s["V"]), 1.0
 
 
+def _stop() -> None:
+    """Raise if the user has asked to stop."""
+    from progress import PROGRESS, RunCancelled
+
+    if PROGRESS.cancelled:
+        raise RunCancelled("export stopped by user")
+
+
 def choices(sch: dict) -> dict:
     """What an export of this schematic can use: its voltage sources, its
     electrical probes and its parameters."""
+    from subcircuit import flatten_subcircuits
+
     instances = sch.get("instances") or {}
+    flat, _, probes = flatten_subcircuits(instances, sch.get("wires"), sch.get("probes"),
+                                          sch.get("subcircuits"))
+    own = {p["name"] for p in sch.get("probes") or []}
     params = []
     for name, inst in instances.items():
         entry = CATALOG.get(inst.get("type"), {})
@@ -70,15 +83,25 @@ def choices(sch: dict) -> dict:
                                "unit": p.get("unit", ""), "label": p.get("label", "")})
     return {"sources": [n for kind in SOURCES
                         for n, i in instances.items() if i.get("type") == kind],
-            "outputs": [p["name"] for p in sch.get("probes") or []
-                        if simulate._port_domain(p["at"], instances) == "electrical"],
+            "outputs": [p["name"] for p in probes if p["name"] in own
+                        and simulate._port_domain(p["at"], flat) == "electrical"],
             "params": params}
 
 
-def _knobs(wanted: list, sch: dict, meta: dict, engine) -> list[ami_export.Knob]:
+def _knobs(wanted: list, sch: dict, meta: dict, engine, model: str) -> list[ami_export.Knob]:
     if len(wanted) > MAX_KNOBS:
         raise NetlistError(f"at most {MAX_KNOBS} parameters can go into the model")
-    out = []
+    out, taken = [], {*ami_export.RESERVED, model, f"{model}_out"}
+
+    def named(text: str) -> str:
+        name = first = re.sub(r"\W+", "_", text if text[:1].isalpha() else "p_" + text)[:40]
+        k = 1
+        while name in taken:
+            k += 1
+            name = f"{first[:37]}_{k}"
+        taken.add(name)
+        return name
+
     for w in wanted:
         inst, param = str(w.get("instance")), str(w.get("param"))
         entry = CATALOG.get(sch["instances"].get(inst, {}).get("type"), {})
@@ -100,7 +123,7 @@ def _knobs(wanted: list, sch: dict, meta: dict, engine) -> list[ami_export.Knob]
             raise NetlistError(f"{inst}.{param}: its value {value:g} is outside "
                                f"{low:g} to {high:g}")
         out.append(ami_export.Knob(
-            re.sub(r"\W+", "_", f"{inst}_{param}")[:40], path, value, low, high, scale,
+            named(f"{inst}_{param}"), path, value, low, high, scale,
             f"{inst}: {about.get('label', param)}"
             + (f", {about['unit']}" if about.get("unit") else "")))
     return out
@@ -113,32 +136,37 @@ def _step_response(engine, source: str, swing: float, y0: np.ndarray, dt: float,
     k = engine.sources[engine.source(source)]
     m = max(1, round(ui / dt))
     n, warm = min(MAX_SETTLE * m, 400_000), WARM_UI * m
+    save, columns = engine.saved(list(output))
+    weight = np.zeros(len(save))
+    for port, w in output.items():
+        weight[columns[port][0]] += w
 
     def run(step: float, count: int, y: np.ndarray) -> np.ndarray:
+        """The output after each of ``count`` steps with the source moved by ``step``."""
         level, k.k0 = k.k0, k.k0 + step
         engine.refresh()
         try:
             engine.start(y, ui / m)
-            got = engine.steps(count)
+            got = []
+            for at in range(0, count, 4096):
+                _stop()
+                got.append(engine.steps(min(4096, count - at), save) @ weight)
+                if len(got[-1]) < min(4096, count - at):
+                    raise NetlistError("the circuit's step response did not converge")
         finally:
             k.k0 = level
             engine.refresh()
-        if len(got) < count:
-            raise NetlistError("the circuit's step response did not converge")
-        return got
+        return np.concatenate(got)
 
-    save, columns = engine.saved(list(output))
-    weight = np.zeros(engine.n)
-    for port, w in output.items():
-        weight[save[columns[port][0]]] += w
-    v = run(swing / 2, n, y0) @ weight - y0 @ weight
+    v = run(swing / 2, n, y0) - y0[save] @ weight
     idle = run(0.0, warm, y0)
-    others = np.ptp(idle @ weight)
+    settled = engine.state()
+    others = np.ptp(idle)
     still = others < 1e-3 * np.abs(v).max()
     if not still:
         # the step's own part of what a settled circuit does (which is close: the
         # time, and with it carriers and patterns, start again)
-        v = (run(swing / 2, n, idle[-1]) - run(0.0, n, idle[-1])) @ weight
+        v = run(swing / 2, n, settled) - run(0.0, n, settled)
         if np.abs(v).max() < 0.05 * others:
             raise NetlistError(f"{' - '.join(output)} follows other sources: {source} "
                                "hardly moves it")
@@ -163,7 +191,7 @@ def _time_step(engine, start: np.ndarray, dt: float, ui: float, output: dict
     m, last = max(1, math.ceil(ui / NSPUI / dt * (1 - 1e-9))), None
     for halvings in range(6):
         run = engine.transient(t1=ts[-1], dt=ui / NSPUI / m * (1 + 1e-9), ts=ts,
-                               ports=list(output), y0=start)
+                               ports=list(output), y0=start, on_time=lambda _t: _stop())
         if not run.ok:
             raise NetlistError("the circuit's transient did not converge")
         v = _output(run, output)[len(ts) // 8:]
@@ -191,7 +219,8 @@ def _check(done, circuit, pattern, start: np.ndarray, spec: dict, dt: float,
     source = pattern.sources[pattern.source(spec["input"])]
     drive = (source.k0 + source.k1 * np.interp(np.arange(1, n + 1) * ts, source.t, source.v)
              - mid) / swing
-    with AmiModel(lib, done.ami, kind="tx" if spec["kind"] == "tx" else "rx") as model:
+    model = AmiModel(lib, done.ami, kind="tx" if spec["kind"] == "tx" else "rx")
+    try:
         levels = 4 if model.params["Modulation"] == "PAM4" else 2
         data = np.repeat(np.random.default_rng(1).integers(0, levels, CHECK_UI), NSPUI
                          ) / (levels - 1) - 0.5
@@ -207,6 +236,9 @@ def _check(done, circuit, pattern, start: np.ndarray, spec: dict, dt: float,
             model.init(impulse, ts, ui)
             x = data
         random = model.getwave(data).wave
+    finally:
+        model.unload()
+    _stop()
     # (the circuit has been at the first value for ever)
     pulse = np.ravel(first.impulse)[:len(impulse)] * ts
     linear = fftconvolve(x - x[0], pulse)[len(x) - n:len(x)] + x[0] * pulse.sum()
@@ -214,7 +246,7 @@ def _check(done, circuit, pattern, start: np.ndarray, spec: dict, dt: float,
     y0[pattern.kept] = start
     run = simulate._fast_bdf2(
         circuit, t1=n * ts, dt=ts / math.ceil(ts / dt * (1 - 1e-9)) / 2, y0=y0, ts=times,
-        ports=list(output), params=None, on_time=None)
+        ports=list(output), params=None, on_time=lambda _t: _stop())
     # (circuits that solver does not take)
     run = run or pattern.transient(t1=n * ts, dt=dt / 2, ts=times, ports=list(output), y0=start)
     want = gain * sum(w * np.asarray(run.port(p)).real for p, w in output.items())[1:]
@@ -282,6 +314,13 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
             log.append(f"{name}: its pattern repeats in the model")
     baud = float((sch.get("globals") or {}).get("baud") or 1e10)
     ui = float(spec.get("ui") or (source.get("settings") or {}).get("ui") or 1.0 / baud)
+    if not 0.0 < ui < math.inf:
+        raise NetlistError(f"the unit interval must be positive, not {ui:g} s")
+    for part, form in (("params", dict), ("platforms", str)):
+        given = spec.get(part)
+        if given is not None and not (isinstance(given, (list, tuple))
+                                      and all(isinstance(x, form) for x in given)):
+            raise NetlistError(f"{part}: not a list")
     if source["type"] not in PATTERNS:
         driven["instances"][spec["input"]].update(type="prbs", settings={
             "ui": ui, "tr": ui / 4, "order": 9, "v0": mid - swing / 2, "v1": mid + swing / 2})
@@ -301,6 +340,7 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
             s.period = float(s.t[-1])
     start = _start(circuit, meta, engine, log=log)
     first = _start(real, real_meta, pattern, (engine, start))
+    _stop()
     dt, change = _time_step(pattern, first, simulate.bdf2_step(analysis, real_meta), ui, output)
     gain, settle, still = _step_response(engine, spec["input"], swing, start, dt, ui, output)
     if settle >= MAX_SETTLE:
@@ -314,16 +354,18 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
                 "points": 201}, [])["rms"]
         except NetlistError:
             pass
-    knobs = _knobs(spec.get("params") or [], sch, meta, engine)
+    _stop()
+    name = str(spec.get("name") or "pf_link")
+    knobs = _knobs(spec.get("params") or [], sch, meta, engine, name)
     title = str(spec.get("text") or f"photonflux circuit from {spec['input']} to "
                 + " - ".join(output))
     done = ami_export.export(
-        engine, folder, name=str(spec.get("name") or "pf_link"), source=spec["input"],
+        engine, folder, name=name, source=spec["input"],
         mid=mid, swing=swing, output=output, dt=dt, start=start, kind=spec["kind"],
         knobs=knobs, gain=gain, ignore_bits=settle, rx_noise=noise,
         warm=0.0 if still else WARM_UI * ui,
         code="PAM4" if (source.get("settings") or {}).get("mode") == "pam4" else "NRZ",
-        text=title, platforms=spec.get("platforms"))
+        text=title, platforms=spec.get("platforms"), between=_stop)
     report = {"name": done.name, "libraries": {p: f.name for p, f in done.libraries.items()},
               "missing": done.missing, "dt": dt, "dt_error": change, "mid": mid, "swing": swing,
               "inverted": gain < 0, "ignore_bits": settle, "rx_noise": noise,
@@ -375,15 +417,21 @@ def offer(payload: dict) -> dict:
         return {"ok": False, "error": "no schematic"}
     try:
         return {"ok": True, **choices(sch)}
-    except (NetlistError, ValueError, KeyError, TypeError) as e:
+    except NetlistError as e:
         return {"ok": False, "error": f"{e}"}
+    except Exception as e:  # noqa: BLE001 - a broken schematic: say so
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
 
 def run(payload: dict) -> dict:
-    """The web request: export, zip, and return it with the report."""
+    """The web request: export, zip, and return it with the report. The Stop
+    request of a simulation stops it too."""
+    from progress import PROGRESS, RunCancelled
+
     log: list[str] = []
-    sch = simulate.with_global_ui(payload.get("schematic") or {})
+    PROGRESS.enter(payload.get("run_token"))
     try:
+        sch = simulate.with_global_ui(payload.get("schematic") or {})
         with tempfile.TemporaryDirectory() as tmp:
             done, report = export(sch, payload.get("analysis") or {},
                                   payload.get("export") or {}, tmp, log)
@@ -392,7 +440,13 @@ def run(payload: dict) -> dict:
                 for f in sorted(Path(tmp).rglob("*")):
                     if f.is_file():
                         z.write(f, f"{done.name}/{f.relative_to(tmp)}")
+    except RunCancelled:
+        return {"ok": False, "cancelled": True, "error": "export stopped by user", "log": log}
     except (NetlistError, ValueError, Unavailable) as e:
         return {"ok": False, "error": str(e), "log": log}
+    except Exception as e:  # noqa: BLE001 - an answer, whatever happens
+        return {"ok": False, "error": f"{type(e).__name__}: {e}", "log": log}
+    finally:
+        PROGRESS.leave()
     return {"ok": True, **report, "log": log, "file": f"{done.name}.zip",
             "zip": base64.b64encode(data.getvalue()).decode()}

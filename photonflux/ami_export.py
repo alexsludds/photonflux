@@ -16,7 +16,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
@@ -26,7 +26,7 @@ from .engine.library import source as kinds_source
 from .ibisami import host_platform
 from .native import Unavailable, compiler, zig
 
-__all__ = ["Knob", "Export", "KINDS", "TARGETS", "export", "moves", "targets"]
+__all__ = ["Knob", "Export", "KINDS", "RESERVED", "TARGETS", "export", "targets"]
 
 # what zig compiles for; the glibc is RHEL 7's, the oldest an EDA tool supports
 TARGETS = {
@@ -39,6 +39,10 @@ TARGETS = {
 _IBIS_PLATFORM = {"linux-x86_64": "Linux_gcc_64",
                   "windows-x86_64": "Windows_VisualStudio_64"}
 KINDS = ("rx", "tx", "redriver")
+# parameters every model has
+RESERVED = ("AMI_Version", "Init_Returns_Impulse", "GetWave_Exists", "Max_Init_Aggressors",
+            "Ignore_Bits", "Modulation", "Rx_Noise", "Reserved_Parameters", "Model_Specific",
+            "Description", "in_gain", "in_offset", "out_gain", "out_low", "out_high")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
 
 
@@ -77,11 +81,6 @@ def targets() -> list[str]:
     return [here] if compiler() else []
 
 
-def moves(source: Source) -> bool:
-    """Does the source have a waveform of its own?"""
-    return source.row >= 0 and source.t is not None and np.ptp(source.v) > 0.0
-
-
 def _numbers(name: str, kind: str, values: Any) -> str:
     texts = [repr(x) for x in np.asarray(values).tolist()] or ["0"]
     lines = [", ".join(texts[i:i + 8]) for i in range(0, len(texts), 8)]
@@ -92,7 +91,7 @@ def _program(circuit: Circuit, name: str, fed: int, output: dict[int, float],
              dt: float, gain: float, warm: float, start: np.ndarray,
              knobs: Sequence[Knob], first: bool) -> str:
     """The generated C file: device kinds, circuit data and the model table."""
-    reals, busy = circuit.reals(), any(moves(s) for s in circuit.sources)
+    reals = circuit.reals()
     params = ", ".join(f'{{"{k.name}", {circuit.place(k.path)}, {k.scale!r}}}'
                        for k in knobs) or "{0, 0, 0.0}"
     return "\n".join([
@@ -105,7 +104,7 @@ def _program(circuit: Circuit, name: str, fed: int, output: dict[int, float],
         "const pf_ami_model pf_ami = {"
         f'"{name}", pf_ints, pf_reals, {len(reals)}, pf_start_, {len(knobs)}, '
         f"pf_params_, {circuit.place(circuit.sources[fed].name + '.offset')}, "
-        f"{len(output)}, pf_out, pf_weight, {dt!r}, {gain!r}, {warm!r}, {int(first)}, {int(busy)}}};\n"])
+        f"{len(output)}, pf_out, pf_weight, {dt!r}, {gain!r}, {warm!r}, {int(first)}}};\n"])
 
 
 def _ami_file(name: str, kind: str, text: str, knobs: Sequence[Knob], gain: float,
@@ -237,7 +236,9 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
            mid: float, swing: float, output: dict[str, float], dt: float,
            start: np.ndarray, kind: str = "rx", knobs: Sequence[Knob] = (),
            gain: float = 1.0, ignore_bits: int = 0, rx_noise: float | None = None,
-           warm: float = 0.0, code: str = "NRZ", text: str = "", platforms: Sequence[str] | None = None) -> Export:
+           warm: float = 0.0, code: str = "NRZ", text: str = "",
+           platforms: Sequence[str] | None = None,
+           between: Callable[[], None] = lambda: None) -> Export:
     """Write ``circuit`` as the IBIS-AMI model ``name`` into ``folder``.
 
     ``source`` names the voltage source the tool's waveform replaces: 0 V puts
@@ -249,7 +250,7 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
     another channel: an optical module between two boards). ``warm`` is how long
     a circuit takes to settle that never stands still, for beating carriers or
     the patterns of other sources. ``code`` is the default line code, "NRZ" or
-    "PAM4".
+    "PAM4". ``between()`` is called before each compilation and may raise to stop.
     """
     if not _NAME.fullmatch(name):
         raise ValueError(f"model name {name!r}: letters, digits and _ only, "
@@ -257,8 +258,13 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
     if kind not in KINDS:
         raise ValueError(f"kind is one of {', '.join(KINDS)}")
     names = [k.name for k in knobs]
-    for bad in {n for n in names if names.count(n) > 1 or not _NAME.fullmatch(n)}:
+    for bad in {n for n in names if names.count(n) > 1 or not _NAME.fullmatch(n)
+                or n in RESERVED or n in (name, f"{name}_out")}:
         raise ValueError(f"parameter name {bad!r} is not usable")
+    wanted = list(dict.fromkeys(targets() if platforms is None else platforms))
+    known = {host_platform().tag, *TARGETS}
+    for bad in (p for p in wanted if p not in known):
+        raise ValueError(f"unknown platform {bad!r}: choose from {', '.join(sorted(known))}")
     fed = circuit.source(source)
     sources = [Source(s.name, s.row, None, None, mid, swing) if i == fed else s
                for i, s in enumerate(circuit.sources)]
@@ -287,6 +293,7 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
         (folder / f"{name}_out.ami").write_text(_out_file(name, code))
 
     def build(platform: str) -> str | None:
+        between()
         out = folder / f"{name}-{platform}{TARGETS.get(platform, ('', '', '.so'))[2]}"
         try:
             _build(src, platform, out)
@@ -295,7 +302,6 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
         done.libraries[platform] = out
         return None
 
-    wanted = list(targets() if platforms is None else platforms)
     with ThreadPoolExecutor(max_workers=3) as pool:
         for platform, problem in zip(wanted, pool.map(build, wanted)):
             if problem:

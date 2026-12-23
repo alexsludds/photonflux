@@ -29,36 +29,72 @@ typedef struct {
   pf_circuit *c;
   double *reals, *y, *feed, *out;  /* y: the operating point at mid level */
   double ts, centre, gain, last;
-  int m, begun, failed;            /* m: time steps per sample */
+  int m, begun, failed, passes;    /* m: time steps per sample; passes: <name>_out */
   double level[2], sum;            /* sum: of the outputs simulated */
   char text[256], msg[256];
 } model;
 
-/* The number after "(name " in the parameter string, or fallback. */
-static double setting(const char *s, const char *name, double fallback) {
+static int blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+
+/* What follows "(name " in the parameter string; null if it is not there. */
+static const char *entry(const char *s, const char *name) {
   const size_t n = strlen(name);
   while (s && (s = strchr(s, '('))) {
-    s++;
-    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
-    if (strncmp(s, name, n)) continue;
-    const char *v = s + n;
-    if (*v != ' ' && *v != '\t' && *v != '\n' && *v != '\r') continue;
-    char *end;
-    const double x = strtod(v, &end);
-    return end == v ? fallback : x;
+    for (s++; blank(*s); s++) {}
+    if (strncmp(s, name, n) || !blank(s[n])) continue;
+    for (s += n; blank(*s) || *s == '"'; s++) {}
+    return s;
   }
-  return fallback;
+  return NULL;
+}
+
+/* The number there, or fallback. (Not by strtod: a tool that has set its locale
+   to one with decimal commas would have it stop at the point.) */
+static double setting(const char *s, const char *name, double fallback) {
+  double x = 0.0;
+  int digits = 0, power = 0, e = 0;
+  if (!(s = entry(s, name))) return fallback;
+  const int minus = *s == '-';
+  if (*s == '-' || *s == '+') s++;
+  for (int point = 0; (*s >= '0' && *s <= '9') || (*s == '.' && !point); s++) {
+    if (*s == '.') { point = 1; continue; }
+    if (x < 1e17) { x = 10.0 * x + (*s - '0'); power -= point; }
+    else power += !point;
+    digits++;
+  }
+  if (!digits) return fallback;
+  if (*s == 'e' || *s == 'E') {
+    const int down = s[1] == '-';
+    for (s += 1 + (s[1] == '-' || s[1] == '+'); *s >= '0' && *s <= '9'; s++)
+      if (e < 1000) e = 10 * e + (*s - '0');
+    if (down) e = -e;
+  }
+  power += e;
+  /* (powers of ten up to 22 are exact) */
+  for (; power > 0 && x < INFINITY; power -= 22) x *= pow(10.0, power < 22 ? power : 22);
+  for (; power < 0 && x > 0.0; power += 22) x /= pow(10.0, power > -22 ? -power : 22);
+  return minus ? -x : x;
+}
+
+/* The number x with six digits, whatever the locale. */
+static void print(char to[32], double x) {
+  int e = 0;
+  if (!(fabs(x) < INFINITY)) x = 0.0;
+  if (x != 0.0) {
+    e = (int)floor(log10(fabs(x)));
+    if (fabs(x) * pow(10.0, -e) + 5e-6 >= 10.0) e++;
+  }
+  const long m = lround(fabs(x) * pow(10.0, -e) * 1e5);
+  snprintf(to, 32, "%s%ld.%05lde%d", x < 0.0 ? "-" : "", m / 100000, m % 100000, e);
 }
 
 /* Is this the parameter string of <name>_out? */
 static int passes_on(const char *s) {
   const size_t n = strlen(pf_ami.name);
   if (!s || !(s = strchr(s, '('))) return 0;
-  s++;
-  while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+  for (s++; blank(*s); s++) {}
   return !strncmp(s, pf_ami.name, n) && !strncmp(s + n, "_out", 4)
-         && (s[n + 4] == ' ' || s[n + 4] == ')' || s[n + 4] == '\n' || s[n + 4] == '\r'
-             || s[n + 4] == '\t' || s[n + 4] == '(');
+         && (blank(s[n + 4]) || s[n + 4] == ')' || s[n + 4] == '(');
 }
 
 static double output(const double *y, int stride) {
@@ -157,23 +193,57 @@ static int response(model *M, double swing, const double *e, double *p, long n) 
   return ok;
 }
 
+/* The Fourier transform of n complex values (n a power of two), in place. */
+static void fourier(double *a, long n, int sign) {
+  for (long i = 1, j = 0; i < n; i++) {
+    long bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j)
+      for (int k = 0; k < 2; k++) {
+        const double t = a[2 * i + k];
+        a[2 * i + k] = a[2 * j + k];
+        a[2 * j + k] = t;
+      }
+  }
+  for (long half = 1; half < n; half *= 2)
+    for (long k = 0; k < half; k++) {
+      const double turn = sign * 3.141592653589793 * k / half, c = cos(turn), s = sin(turn);
+      for (long i = k; i < n; i += 2 * half) {
+        double *u = a + 2 * i, *v = u + 2 * half;
+        const double x = c * v[0] - s * v[1], y = c * v[1] + s * v[0];
+        v[0] = u[0] - x; v[1] = u[1] - y;
+        u[0] += x; u[1] += y;
+      }
+    }
+}
+
 /* Filter the ``cols`` impulse responses of ``rows`` samples at m with p. */
 static int filter(double *m, long rows, long cols, const double *p) {
-  double *h = malloc(rows * sizeof *h), most = 0.0;
-  if (!h) return 0;
-  for (long i = 0; i < rows; i++) most = fmax(most, fabs(p[i]));
-  long len = rows;
-  while (len > 1 && fabs(p[len - 1]) < 1e-9 * most) len--;
-  for (; cols > 0; cols--, m += rows) {
-    memcpy(h, m, rows * sizeof *h);
-    for (long i = 0; i < rows; i++) {
-      double s = 0.0;
-      for (long j = i < len ? 0 : i - len + 1; j <= i; j++) s += h[j] * p[i - j];
-      m[i] = s;
-    }
+  long n = 2;
+  while (n < 2 * rows) n *= 2;
+  double *f = calloc(2 * n, sizeof *f), *a = malloc(2 * n * sizeof *a);
+  const int ok = f && a;
+  if (ok) {
+    for (long i = 0; i < rows; i++) f[2 * i] = p[i] / n;
+    fourier(f, n, -1);
   }
-  free(h);
-  return 1;
+  for (; ok && cols > 0; cols -= 2, m += 2 * rows) {    /* two real ones at a time */
+    double *other = cols > 1 ? m + rows : NULL;
+    memset(a, 0, 2 * n * sizeof *a);
+    for (long i = 0; i < rows; i++) { a[2 * i] = m[i]; a[2 * i + 1] = other ? other[i] : 0.0; }
+    fourier(a, n, -1);
+    for (long i = 0; i < n; i++) {
+      const double x = a[2 * i], y = a[2 * i + 1];
+      a[2 * i] = x * f[2 * i] - y * f[2 * i + 1];
+      a[2 * i + 1] = x * f[2 * i + 1] + y * f[2 * i];
+    }
+    fourier(a, n, 1);
+    for (long i = 0; i < rows; i++) { m[i] = a[2 * i]; if (other) other[i] = a[2 * i + 1]; }
+  }
+  free(f);
+  free(a);
+  return ok;
 }
 
 /* out += the symbols a on the pulse response p */
@@ -193,42 +263,46 @@ static void superpose(const double *a, long symbols, int ui, const double *p, lo
    symbol. */
 static int correct(model *M, const double *e, double *h, long rows, int ui, int pam4) {
   enum { CURSORS = 64, SYMBOLS = 768 };
-  const long n = (long)SYMBOLS * ui;
+  double *q = malloc(rows * sizeof *q), most = 0.0, sum = 0.0;
+  if (!q) return 0;
+  /* the pulse response of h, and its first cursor */
+  for (long i = 0; i < rows; i++) q[i] = sum += h[i];
+  for (long i = rows - 1; i >= ui; i--) q[i] -= q[i - ui];
+  for (long i = 0; i < rows; i++) most = fmax(most, fabs(q[i]));
+  long at = 0;
+  while (at < rows && fabs(q[at]) < 0.01 * most) at++;
+  at = at / ui;
+  /* (the answer comes that much later than the data) */
+  const long symbols = at + SYMBOLS, n = symbols * ui;
   double *p = malloc(rows * sizeof *p), *x = calloc(n, sizeof *x), *y = malloc(n * sizeof *y);
-  double *a = malloc(SYMBOLS * sizeof *a), *R = calloc(CURSORS * CURSORS, sizeof *R);
+  double *a = malloc(symbols * sizeof *a), *R = calloc(CURSORS * CURSORS, sizeof *R);
   double *d = calloc((size_t)CURSORS * ui, sizeof *d);
   int ok = p && x && y && a && R && d;
   if (ok) {
     uint32_t state = 0x2545F491u;
-    for (int k = 0; k < SYMBOLS; k++) {
+    for (long k = 0; k < symbols; k++) {
       state ^= state << 13; state ^= state >> 17; state ^= state << 5;
       a[k] = pam4 ? (double)((state >> 9) & 3) / 3.0 - 0.5 : (double)((state >> 9) & 1) - 0.5;
     }
     for (long i = 0; i < rows; i++) p[i] = (e ? e[i] : 1.0) - (i < ui ? 0.0 : e ? e[i - ui] : 1.0);
-    superpose(a, SYMBOLS, ui, p, rows, 1.0, x);
+    superpose(a, symbols, ui, p, rows, 1.0, x);
     ok = begin(M, 0.0, 1, NULL) && simulate(M, x, y, n);
   }
-  if (ok && pf_ami.busy) {          /* less what the other patterns alone do */
+  if (ok && pf_ami.warm > 0.0) {    /* less what the other patterns alone do */
     for (long i = 0; i < n; i++) x[i] = 0.0;
     ok = begin(M, 0.0, 1, NULL) && simulate(M, x, x, n);
     for (long i = 0; i < n; i++) y[i] -= x[i];
   }
   if (ok) {
-    double most = 0.0, sum = 0.0, mean = 0.0;
-    for (long i = 0; i < rows; i++) p[i] = sum += h[i];
-    for (long i = rows - 1; i >= ui; i--) p[i] -= p[i - ui];
-    superpose(a, SYMBOLS, ui, p, rows, -1.0, y);
-    for (long i = 0; i < n; i++) mean += y[i] / n;
+    double mean = 0.0;
+    superpose(a, symbols, ui, q, rows, -1.0, y);
+    for (long i = at * ui; i < n; i++) mean += y[i] / (n - at * ui);
     for (long i = 0; i < n; i++) y[i] -= mean;
-    for (long i = 0; i < rows; i++) most = fmax(most, fabs(p[i]));
-    long at = 0;                                    /* the first cursor */
-    while (at < rows && fabs(p[at]) < 0.01 * most) at++;
-    at = at / ui;
     const int count = rows / ui - at < CURSORS ? (int)(rows / ui - at) : CURSORS;
     /* least squares, the same matrix at every phase */
     double *b = d;
     for (int i = 0; i < count; i++, b += ui)
-      for (long k = at + i; k < SYMBOLS; k++) {
+      for (long k = at + i; k < symbols; k++) {
         const double s = a[k - at - i];
         for (int j = 0; j <= i; j++) R[i * CURSORS + j] += s * a[k - at - j];
         for (int j = 0; j < ui; j++) b[j] += s * y[k * ui + j];
@@ -237,10 +311,10 @@ static int correct(model *M, const double *e, double *h, long rows, int ui, int 
     for (int i = 0; i < count; i++) {                /* Cholesky */
       double *r = R + i * CURSORS;
       for (int j = 0; j <= i; j++) {
-        const double *q = R + j * CURSORS;
+        const double *q = R + j * CURSORS;            /* (row j) */
         double s = r[j];
         for (int k = 0; k < j; k++) s -= r[k] * q[k];
-        r[j] = j < i ? s / q[j] : sqrt(s);
+        r[j] = j < i ? s / q[j] : sqrt(fmax(s, 1e-9));
       }
       for (int j = 0; j < ui; j++) {
         double s = d[i * ui + j];
@@ -271,14 +345,14 @@ static int correct(model *M, const double *e, double *h, long rows, int ui, int 
       for (int j = 0; j < ui; j++) d[i * ui + j] += d[(i - 1) * ui + j];
     for (long i = 0; i < (long)count * ui; i++) h[at * ui + i] += d[i] - (i ? d[i - 1] : 0.0);
   }
-  free(p); free(x); free(y); free(a); free(R); free(d);
+  free(q); free(p); free(x); free(y); free(a); free(R); free(d);
   return ok;
 }
 
 /* AMI_Init's part: the circuit's linear model applied to the impulse matrix. */
 static int linear(model *M, double *matrix, long rows, long aggressors, double ui, int pam4) {
   double *p = malloc(rows * sizeof *p), *e = malloc(rows * sizeof *e);
-  const double exact = ui / M->ts;
+  const double exact = ui > 0.0 && ui < 1e6 * M->ts ? ui / M->ts : 0.0;
   const int per = (int)(exact + 0.5), whole = per >= 4 && fabs(exact - per) < 1e-3 && rows >= 8 * per;
   int ok = p && e;
   if (ok && pf_ami.first)                    /* a transmitter: ideal edges in */
@@ -327,10 +401,16 @@ EXPORT long AMI_Init(double *matrix, long rows, long aggressors, double ts, doub
   if (message) *message = M ? M->msg : lost;
   if (!M) return 0;
   if (out) *out = M->text;
-  if (passes_on(in)) {
+  if ((M->passes = passes_on(in))) {
     snprintf(M->text, sizeof M->text, "(%s_out)", pf_ami.name);
     return 1;
   }
+  M->failed = 1;                       /* until all of this has worked */
+  /* (the circuit's own allocations are many and small: see that there is room) */
+  void *room = malloc(((size_t)pf_ami.nreals * 64 + (size_t)(rows > 0 ? rows : 0) * 16)
+                      * sizeof(double) + ((size_t)16 << 20));
+  free(room);
+  if (!room) { snprintf(M->msg, sizeof M->msg, "%s", lost); return 0; }
   if (!(ts > 0.0)) { snprintf(M->msg, sizeof M->msg, "no sample interval"); return 0; }
   M->ts = ts;
   M->m = (int)ceil(ts / pf_ami.dt * (1.0 - 1e-9));
@@ -372,13 +452,17 @@ EXPORT long AMI_Init(double *matrix, long rows, long aggressors, double ts, doub
   if (begin(M, -0.5, 1, &M->level[0]) && begin(M, 0.5, 1, &M->level[1]))
     M->centre = 0.5 * (M->level[0] + M->level[1]);
   else M->level[0] = M->level[1] = M->centre;
+  const char *pam4 = entry(in, "Modulation");
   if (matrix && rows > 0
-      && !linear(M, matrix, rows, aggressors, ui, in && strstr(in, "PAM4"))) {
+      && !linear(M, matrix, rows, aggressors, ui, pam4 && !strncmp(pam4, "PAM4", 4))) {
     snprintf(M->msg, sizeof M->msg, "the circuit did not converge");
     return 0;
   }
-  snprintf(M->text, sizeof M->text, "(%s (out_low %.6g) (out_high %.6g))", pf_ami.name,
-           M->gain * (M->level[0] - M->centre), M->gain * (M->level[1] - M->centre));
+  char low[32], high[32];
+  print(low, M->gain * (M->level[0] - M->centre));
+  print(high, M->gain * (M->level[1] - M->centre));
+  snprintf(M->text, sizeof M->text, "(%s (out_low %s) (out_high %s))", pf_ami.name, low, high);
+  M->failed = 0;
   snprintf(M->msg, sizeof M->msg, "photonflux: %d unknowns, %d time step%s per sample",
            n, M->m, M->m > 1 ? "s" : "");
   return 1;
@@ -390,7 +474,7 @@ EXPORT long AMI_GetWave(double *wave, long size, double *clocks, char **out,
   if (!M || M->failed) return 0;
   if (out) *out = M->text;
   if (clocks) clocks[0] = -1.0;        /* no clock recovery: the tool's own */
-  if (!M->c || size < 1) return 1;
+  if (M->passes || size < 1) return 1;
   if (!M->begun && !begin(M, wave[0], 0, NULL) && !begin(M, 0.0, 0, NULL)) size = -1;
   M->begun = 1;
   if (size > 0 && simulate(M, wave, wave, size)) return 1;

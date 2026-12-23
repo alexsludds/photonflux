@@ -217,17 +217,17 @@ const EC_CHAPTERS = [
       const { o } = s.now, at = EC_SHOWN[o.open];
       return ecExplain(s, String.raw`<p>Click a bit to flip it. Click a symbol in the bottom row to open it.</p><p>Symbol ${at + 1} is open. It holds ${at < EC_K ? "data" : "spare bits, which the sender adds so that errors can be repaired"}. Its ten bits, read as one number, are ${ecWord({ parity: 30 })[at] ^ ecFlipped(o)[o.open]}.</p>
         <p>The code word has</p>$$514\ \text{data}+30\ \text{spare}=544$$<p>symbols, or</p>$$544\times10=5440\ \text{bits}$$`,
-        "<p>A symbol is one number. If any of its bits is wrong, the number is wrong. A second wrong bit in it changes nothing about that.</p><p>This code repairs whole symbols. So what counts is how many <b>symbols</b> of a code word are wrong, not how many bits.</p><p>The next steps use tiny code words of three to eight bits, where every symbol is a single bit. You can follow those by hand. Then we come back to this one.</p>",
+        "<p>A symbol is one number. If any of its bits is wrong, the number is wrong. A second wrong bit in it changes nothing about that.</p><p>This code repairs whole symbols. So what counts is how many <b>symbols</b> of a code word are wrong, not how many bits.</p><p>Most of the next steps use tiny code words of three to eight bits, where every symbol is a single bit. You can follow those by hand. Then we come back to this one.</p>",
         "10 bits make a symbol. 544 symbols make a code word. One wrong bit or ten: the symbol is wrong.");
     },
     ask: "Flip two bits in one symbol, and watch the number of wrong symbols. Then open another symbol and flip a bit there.",
     goal({ now: { o }, tried }) {
-      const count = r => { const m = ecFlipped(r.o).map(ecWeight); return [m.reduce((a, b) => a + b), m.filter(Boolean).length]; }, all = [...tried].map(count), [bits, symbols] = count({ o });
-      const same = all.some(([b, n]) => n === 1 && b > 1), two = all.some(([, n]) => n > 1), ok = same && two;
-      return [ok, ok ? `${ecPlural(bits, "wrong bit")}, ${ecPlural(symbols, "wrong symbol")}. Only a bit in another symbol raises the second number.` : !bits ? "" : two ? "Two wrong symbols. Now see what two wrong bits in the same symbol do. Flip the others back first."
-        : same ? `${bits} wrong bits, but still one wrong symbol. Now open another symbol and flip a bit there.` : "One wrong bit makes one wrong symbol. Flip another bit of the same symbol."];
+      const count = r => { const m = ecFlipped(r.o).map(ecWeight); return [m.reduce((a, b) => a + b), m.filter(Boolean).length]; }, all = [...tried].map(count), [bits, symbols] = count({ o }), pair = r => ecFlipped(r.o).some(m => ecWeight(m) > 1);
+      const same = [...tried].some(pair), two = all.some(([, n]) => n > 1), ok = same && two;
+      return [ok, ok ? `${ecPlural(bits, "wrong bit")}, ${ecPlural(symbols, "wrong symbol")}. Only a bit in another symbol raises the second number.` : !bits ? "" : symbols > 1 ? `${ecPlural(symbols, "wrong symbol")}. Now flip a second bit in one of them.`
+        : bits > 1 ? `${bits} wrong bits, but still one wrong symbol. Now open another symbol and flip a bit there.` : `One wrong bit makes one wrong symbol. ${same ? "Now open another symbol and flip a bit there." : "Flip another bit of the same symbol."}`];
     },
-    stats: ({ now: { o } }) => { const m = ecFlipped(o).map(ecWeight); return [["Wrong bits", `${m.reduce((a, b) => a + b)}`, "of 5,440"], ["Wrong symbols", `${m.filter(Boolean).length}`, "of 544"], ["Wrong code words", m.some(Boolean) ? "1" : "0", "of 1"]]; },
+    stats: ({ now: { o } }) => { const m = ecFlipped(o).map(ecWeight); return [["Wrong bits", `${m.reduce((a, b) => a + b)}`, "of 5,440"], ["Wrong symbols", `${m.filter(Boolean).length}`, "of 544"], ["Code word", m.some(Boolean) ? "repairable" : "right", "it can repair 15 symbols"]]; },
     figs: [{ name: "From bit to code word", legend: [["a", "bit"], ["ref", "data symbol"], ["c", "spare symbol"], ["bad", "wrong"]], draw: ecZoom }],
   },
   {
@@ -372,8 +372,8 @@ const EC_CHAPTERS = [
   },
   {
     name: "The real thing", start: { ...EC_START, hits: 3 }, knobs: ["hits"],
-    text: "This is the code in fast Ethernet links, RS(544,514). It sends 544 numbers for 514 numbers of data. Each number is ten bits, and is called a symbol. The decoder here is a real one, and sees only what arrives.",
-    math: s => ecExplain(s, `<p>The same idea, with a much bendier curve. All 544 symbols together are one <b>code word</b>.</p><p>With ${ecPlural(s.now.o.hits, "wrong symbol")} the decoder says: ${s.now.hit.ok ? s.now.o.hits ? "corrected" : "no errors" : "uncorrectable"}.</p>`,
+    text: "This is the code in fast Ethernet links, RS(544,514). It sends 544 numbers for 514 numbers of data. Each number is a symbol of ten bits, as in the first step. The decoder here is a real one, and sees only what arrives.",
+    math: s => ecExplain(s, `<p>The same idea, with a much bendier curve. All 544 symbols together are one code word.</p><p>With ${ecPlural(s.now.o.hits, "wrong symbol")} the decoder says: ${s.now.hit.ok ? s.now.o.hits ? "corrected" : "no errors" : "uncorrectable"}.</p>`,
       String.raw`<p>Spare symbols, two for each repair:</p>$$t=\frac{544-514}2=15$$<p>Why 30 spare symbols and not 20 or 40? The next lab works that out.</p><p>How can it know that it has failed? It works in two steps.</p>
         <p>1. From the spare symbols it works out <b>how many</b> errors would explain what arrived. It can count to 15.</p><p>2. It searches the word for <b>where</b> they are.</p>
         <p>Up to 15 errors, both agree. With 16, step 1 claims ${ecHit({ hits: 16 }).degree} and step 2 places ${ecHit({ hits: 16 }).roots}. The two do not match, so no explanation fits, and the word is uncorrectable.</p><p>They match by accident in at most about one word in a million million. So this code almost never miscorrects.</p>`,

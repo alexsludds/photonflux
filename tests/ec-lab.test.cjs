@@ -55,6 +55,9 @@ function met(i, seen = []) {
 test("only the right settings finish a chapter", () => {
   const flips = i => met(i[0], i[1]).map(([x]) => get("ecWeight")(x));
   assert.ok(!chapters[0].goal({ now: run({ ...chapters[0].start, in1: 5 }), tried: new Set([run({ ...chapters[0].start, in1: 1 }), run({ ...chapters[0].start, in1: 5 })]) })[0], "one symbol is not enough");
+  const say = (...steps) => { const all = steps.map(v => run({ ...chapters[0].start, ...v })); return chapters[0].goal({ now: all.at(-1), tried: new Set(all) }); };
+  assert.match(say({ in1: 1 }, { in1: 1, in2: 1 }, { in1: 1 })[1], /^One wrong bit/);
+  assert.ok(say({ in1: 1 }, { in1: 1, in2: 1 }, { in1: 3, in2: 1 })[0], "either order will do");
   assert.deepEqual(met(1), [[1e-17], [1e-18]]);
   assert.deepEqual(flips([2, [{ trip: 1 }]]), [2, 2, 2, 3]);
   assert.ok(met(2).length === 0 && met(3).length === 0 && met(4).length === 0, "these take more than one try");

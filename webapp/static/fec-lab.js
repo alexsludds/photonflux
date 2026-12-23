@@ -186,10 +186,10 @@ const fcGood = lost => lost <= FC_LIMIT ? "within the limit" : "the limit is 10�
 
 // ---------------- figures ----------------
 // Chance of each number of wrong symbols among n, on both sides of the t that can be repaired.
-function fcDrawWrong(svg, n, t, p) {
-  const at = labRange(0, 24, 25).map(v => [v, fcExactly(n, v, p)]).filter(a => a[1] > 1e-20);
-  labPlot(svg, { x: { from: -.7, to: 24.7, name: "Wrong symbols" }, y: { from: 1e-20, to: 1, log: true, ticks: labTens(-20, -16, -12, -8, -4, 0), name: "Chance" }, marks: [{ x: t + .5, k: "ok", text: t ? `t = ${t}` : "no code" }],
-    stems: [{ at: at.filter(a => a[0] <= t), k: "ok", base: 1e-20 }, { at: at.filter(a => a[0] > t), k: "bad", base: 1e-20 }] });
+function fcDrawWrong(svg, n, t, p, most = 24, low = -20, step = 4) {
+  const base = 10 ** low, at = labRange(0, most, most + 1).map(v => [v, fcExactly(n, v, p)]).filter(a => a[1] > base);
+  labPlot(svg, { x: { from: -.7, to: most + .7, name: "Wrong symbols" }, y: { from: base, to: 1, log: true, ticks: labTens(...[5, 4, 3, 2, 1, 0].map(i => -i * step)), name: "Chance" }, marks: [{ x: t + .5, k: "ok", text: t ? `t = ${t}` : "no code" }],
+    stems: [{ at: at.filter(a => a[0] <= t), k: "ok", base }, { at: at.filter(a => a[0] > t), k: "bad", base }] });
 }
 // A stretch of simulated decisions with a long burst in it.
 const fcLongest = labMemo(({ tap }) => {
@@ -244,11 +244,11 @@ const FC_CHAPTERS = [
   },
   {
     name: "How many repairs?", start: { ...FC_START }, knobs: ["fix"],
-    text: "Why does this code repair 15 symbols, and not 5 or 50? Do the math that its designers had to do. Take a link that gets 2 bits in 10,000 wrong, and a code word with 514 data symbols. Every repair needs two spare symbols.",
+    text: "Why does this code repair 15 symbols, and not 5 or 50? It takes some math to see. Take a link that gets 2 bits in 10,000 wrong, a little better than the limit of the last step, and a code word with 514 data symbols. Every repair needs two spare symbols.",
     math: s => { const { fix: t } = s.now.o, n = EC_K + 2 * t, p = fcSymbol(FC_RAW); return ecExplain(s, String.raw`<p><b>1. One symbol.</b> It is right if all ten bits are right. So it is wrong with a chance of</p>$$p_s=1-(1-0.0002)^{10}=${fcTex(p)}$$
         <p><b>2. The word.</b> With ${t} ${t === 1 ? "repair" : "repairs"} it has</p>$$n=514+2\times${t}=${n}$$<p>symbols, and ${n} × 0.002 = ${(n * p).toFixed(1)} of them are wrong on average.</p>
         <p><b>3. One too many.</b> The chance that exactly ${t + 1} are wrong:</p>$$\binom{${n}}{${t + 1}}\,p_s^{${t + 1}}\,(1-p_s)^{${n - t - 1}}$$$$=${fcTex(fcExactly(n, t + 1, p))}$$
-        <p><b>4. Lost.</b> Add the chances of ${t + 2}, ${t + 3} and so on:</p>$$P_\text{lost}=${fcTex(fcDrop(t))}$$`,
+        <p><b>4. Lost.</b> Add the chances of ${t + 2}, ${t + 3} and so on:</p>$$P_\text{lost}${fcDrop(t) < 1e-30 ? "<10^{-30}" : `=${fcTex(fcDrop(t))}`}$$`,
       String.raw`<p>Step 3 has three factors: the number of ways to pick which symbols are wrong, the chance that all of those are wrong, and the chance that all others are right.</p>
         <p>Around the answer, each further repair makes a lost word about ${(fcDrop(FC_LEAST - 1) / fcDrop(FC_LEAST)).toFixed(0)} times rarer.</p>
         <p>Why one in 10¹²? A word takes ${FC_BLOCK.toFixed(1)} ns at ${FC_PAY} Gb/s, so that is still a lost word every ${ecTime(FC_BLOCK * 1e-9 / FC_LIMIT)}. The target is a choice. The rest is arithmetic.</p>`,
@@ -257,10 +257,10 @@ const FC_CHAPTERS = [
     goal({ now: { o }, tried }) {
       const lost = fcDrop(o.fix), ok = o.fix === FC_LEAST;
       return [ok, ok ? `${o.fix} repairs lose ${fcRate(lost)} of the words. With ${o.fix - 1} it was ${fcRate(fcDrop(o.fix - 1))}, too many. But the real code repairs 15. The next step shows why.`
-        : lost > FC_LIMIT ? `${tried.size > 1 ? "" : "No. "}One word in ${Math.round(1 / lost) < 1e4 ? Math.round(1 / lost).toLocaleString("en-US") : fcRate(1 / lost)} is lost, one every ${fcOften(lost)}. More repairs.` : `Only ${fcRate(lost)} are lost. Fewer repairs would do.`];
+        : lost > FC_LIMIT ? `${tried.size > 1 ? "" : "No. "}One word in ${Math.round(1 / lost) < 1e4 ? Math.round(1 / lost).toLocaleString("en-US") : fcRate(1 / lost)} is lost, one every ${fcOften(lost)}. More repairs.` : `That is more than enough: ${fcRate(lost)} of the words are lost. Fewer repairs would do.`];
     },
     stats: ({ now: { o } }) => [["Code", `RS(${EC_K + 2 * o.fix},514)`, `${2 * o.fix} spare symbols`], ["Wrong symbols", ((EC_K + 2 * o.fix) * fcSymbol(FC_RAW)).toFixed(1), "per word, on average"], ["Words lost", fcRate(fcDrop(o.fix)), fcGood(fcDrop(o.fix))], ["One lost every", fcOften(fcDrop(o.fix)), `on a ${FC_PAY} Gb/s lane`]],
-    figs: [{ name: "Wrong symbols in a word", legend: [["ok", "repaired"], ["bad", "lost"]], draw: (svg, { now: { o } }) => fcDrawWrong(svg, EC_K + 2 * o.fix, o.fix, fcSymbol(FC_RAW)) },
+    figs: [{ name: "Wrong symbols in a word", legend: [["ok", "repaired"], ["bad", "lost"]], draw: (svg, { now: { o } }) => fcDrawWrong(svg, EC_K + 2 * o.fix, o.fix, fcSymbol(FC_RAW), 34, -40, 8) },
       { name: "Words lost for each number of repairs", legend: [["a", "tried"], ["ink", "now"], ["ok", "limit"]],
         draw(svg, { now: { o }, tried, solved }) {
           const all = solved ? FC_KNOBS.fix.values : [...new Set([...tried].map(r => r.o.fix))];
@@ -272,13 +272,13 @@ const FC_CHAPTERS = [
     name: "Why exactly 15?", start: { ...FC_START, fix: FC_LEAST }, knobs: ["fix"],
     text: `The noise asks for at least ${FC_LEAST} repairs. Two more things decide. Spare symbols make the lane run faster, and a chip makes its clock most easily as a whole multiple of a 156.25 MHz reference. And every repair makes the decoder larger.`,
     math: s => { const { fix: t } = s.now.o, n = EC_K + 2 * t, x = fcTimes(t), whole = Number.isInteger(x); return ecExplain(s, String.raw`<p><b>1. The data.</b> 512 symbols of data get labels, one bit for every 256. That makes the 514.</p>
-        <p><b>2. The speed.</b> The lane sends ${n} symbols in the time of 512. A lane that had 25 GHz now needs</p>$$25\times\frac{${n}}{512}=${(FC_LANE / 1e9 * n / 512).toFixed(4)}\ \text{GHz}$$
+        <p><b>2. The speed.</b> The lane sends ${n} symbols in the time of 512. Take a lane that carries 25 Gb/s, one bit per clock tick. Its clock must now run at</p>$$25\times\frac{${n}}{512}=${+(FC_LANE / 1e9 * n / 512).toFixed(6)}\ \text{GHz}$$
         <p><b>3. The clock.</b> In multiples of the reference:</p>$$\frac{25\,000}{156.25}\times\frac{${n}}{512}=\frac{5\times${n}}{16}=${+x.toFixed(3)}$$<p>${whole ? "A whole number. The clock is easy to make." : "Not a whole number."}</p>`,
-      String.raw`<p>The multiple is whole only if 16 divides $514+2t$. That leaves four codes. The sizes and delays of their decoders were published for the IEEE in 2015:</p>
+      String.raw`<p>The multiple is whole only if 16 divides $514+2t$. Up to 31 repairs, that leaves four codes. An IEEE study of 2015 compared them:</p>
         $$\begin{array}{c|cccc}t&n&\text{clock}&\text{size}&\text{delay}\\\hline${Object.entries(FC_CHIP).map(([t, [size, delay]]) => String.raw`${t}&${EC_K + 2 * t}&${fcTimes(+t)}&${size}\times&${delay}\text{ ns}`).join(String.raw`\\`)}\end{array}$$
         <p><b>7</b> loses ${fcRate(fcDrop(7))} of the words here. <b>23</b> works, but its decoder is ${(FC_CHIP[23][0] / FC_CHIP[15][0]).toFixed(0)} times as large as that of 15. So it is <b>15</b>.</p>
         <p>The exact noise hardly matters. Every link with a bit error rate from ${fcRate(fcKr)} to ${fcRate(fcKp)} ends at 15.</p>
-        <p>It was not the first plan. The plan of March 2012 repaired 16, in a smaller word. The change to 15 let it share its 514 data symbols, and much of its hardware, with RS(528,514), for less than 0.1 dB.</p>`,
+        <p><b>What really happened.</b> The plan of March 2012 repaired 16, with 412 data symbols. In May, two engineers proposed 15 with 514. The code then shared its data block and much of its hardware with RS(528,514), its clock multiple fell from 88 to 87 (that link had other extra bits too), and it lost less than 0.1 dB. The study of 2015 weighed it again for faster links, and 15 stayed.</p>`,
       "Noise sets the least number of repairs. The clock leaves 7, 15, 23 and 31. The size of the decoder picks the smallest that is enough: 15."); },
     ask: "Find a number of repairs that passes both checks, with the smallest decoder.",
     spec: ({ now: { o } }) => [[fcDrop(o.fix) <= FC_LIMIT, "At most one lost word in 10¹²", fcRate(fcDrop(o.fix))], [Number.isInteger(fcTimes(o.fix)), "Clock is a whole multiple", `${+fcTimes(o.fix).toFixed(2)}`]],
@@ -427,7 +427,7 @@ function initFecLab(openInEditor) {
     stage ||= labBoard({
       id: "fec-lab", title: "Error correction on a real link", chapters: FC_CHAPTERS, knobs: FC_KNOBS, stats: fcStats, run: fcRun,
       about: `Every Hamming and product word on screen is really decoded. Rates too low to count are exact sums, for independent errors or for the DFE's chain of errors.
-        A lost word in 10¹² is this lab's limit. Standards limit the frame loss ratio instead, which leads to nearly the same bit error rates. The noise is Gaussian. The trust in a bit is how much nearer the sample is, in squared distance, to a level with that bit than to one with the other. The DFE has one tap, and its bursts alternate in sign. Waiting times count only the time to collect a block.
+        A lost word in 10¹² is this lab's limit. Standards limit the frame loss ratio instead, which leads to nearly the same bit error rates. The noise is Gaussian. The DFE has one tap, and its bursts alternate in sign. Waiting times count only the time to collect a block.
         Which clock multiples are whole numbers, and the size and delay of the decoders, follow Wang et al., IEEE 802.3bs, January 2015 (wang_x_3bs_01a_0115). The story of 16 and 15 is from Brown and Wang, IEEE 802.3bj, May 2012 (brown_01a_0512). oFEC is not simulated: its limit of 2×10⁻² is the published one, and its 3 µs is an assumption. The four links are made up. The coherent one carries 16-QAM, which has the error rate of PAM4 at the same SNR.`,
       edit: ({ now }) => openInEditor(fcDesign(now)),
     });

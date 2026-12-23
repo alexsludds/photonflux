@@ -303,7 +303,8 @@ transient, because the stress that matters appears only while the output moves.
 of cells, cascode cells and noise, against a single transistor of the same width and power.
 
 **A driver inside the modulator** joins that amplifier with the traveling-wave modulator on one chip: a gate line between the
-arms, NFETs tapped along both electrodes, and a head resistor, tapered widths and a tapered electrode that equalize what the light sees. The final design is example 65.
+arms, NFETs tapped along both electrodes, and a head resistor, tapered widths and a tapered electrode that equalize what the light sees. A doping slider then trades
+loss and capacitance of the junctions against phase shift per volt. The final design is example 65.
 `tests/test_dm_lab.py` compares light and drain voltage with a transient of all its transistors, which takes about a minute.
 
 **Line codes and scrambling** starts from a user who sends nothing but zeros. It covers clock drift, baseline wander,

@@ -32,6 +32,16 @@ test("the taps' contributions add up to what the light sees", () => {
   near(Math.hypot(...sum) / 10 ** (run(even).db[get("DM_AT")] / 20), 1, .15);      // the rest passes through the gate-drain capacitance
 });
 
+test("lighter doping pays off only with a higher electrode impedance", () => {
+  const old = { ...best, dope: 4, zd: 75 }, vpi = get("dmVpi"), cj = get("dmCj"), loss = get("twOptLoss"), net = o => run({ ...old, ...o }).eye.net;
+  near(cj({ ...old, dope: 1 }) / cj(old), .5, 1e-12);
+  near(vpi({ ...old, dope: 1 }) / vpi(old), 2, 1e-12);
+  near(loss(old) - loss({ ...old, dope: 1 }), 6, 1e-12);
+  assert.ok(net({ dope: 3 }) - net({}) < .1);
+  assert.ok(net({ dope: 3, zd: 105 }) - net({}) > .5 && net({ dope: 3, zd: 105 }) - net({ zd: 105 }) > .1);
+  assert.ok(net({ dope: 1, zd: 105 }) < net({ dope: 3, zd: 105 }) && net({ dope: 8, zd: 105 }) < net({ dope: 3, zd: 105 }));
+});
+
 test("the light levels are even and the edge settles at the low-frequency gain", () => {
   const r = run(best), [a, b, c, d] = r.levels.light;
   near(b - a, d - c, 1e-12); near(c - b, d - c, 1e-12);

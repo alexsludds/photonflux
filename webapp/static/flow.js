@@ -71,13 +71,17 @@ function flowParseAssign(text, what, errs, numeric = false) {
 const flowFmtAssign = (obj) => Object.entries(obj || {})
   .map(([k, v]) => `${k} = ${typeof v === "number" ? flowNum(v) : v}`).join("\n");
 
-// the range of a parameter: numbers, or percentages of its start value ("-20%")
+// a bound of a parameter's range: a number, or a percentage of its value ("-20%");
+// the text as it is if it is neither
+const flowPercent = (s) => /^[-+]?(\d+\.?\d*|\.\d+)%$/.test(s);
+function flowBound(text) {
+  const s = text.replace(/\s/g, ""), v = parseSI(s);
+  return isNaN(v) ? s : v;
+}
 function flowRange(a, b) {
-  const pct = (s) => /^\s*[-+]?(\d+\.?\d*|\.\d+)\s*%\s*$/.test(s);
-  const [min, max] = [a, b].map((s) => (pct(s) ? s.replace(/\s/g, "") : parseSI(s)));
-  const lo = parseFloat(min), hi = parseFloat(max);
-  return pct(a) === pct(b) ? (hi > lo ? { min, max } : null)
-    : isNaN(lo) || isNaN(hi) ? null : { min, max };
+  const min = flowBound(a), max = flowBound(b), pct = [min, max].map(flowPercent);
+  if ([min, max].some((v, k) => typeof v === "string" && !pct[k])) return null;
+  return pct[0] !== pct[1] || parseFloat(max) > parseFloat(min) ? { min, max } : null;
 }
 function flowParseParams(text, errs) {
   const out = [];

@@ -8,12 +8,15 @@ of about one more run (see gradopt.py).
 
 The circuit is built once, for the first design, and its parameters are changed in
 place. What is fixed when a circuit is built (PDK geometry, fitted channels, the
-number of sections of a traveling-wave device) stays as it is.
+number of sections of a traveling-wave device, which symbol a source sends when)
+stays as it is: a parameter that would change it is refused.
 """
 from __future__ import annotations
 
 import ast
 import math
+import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -35,6 +38,10 @@ ADVICE = "the gradient method cannot do this; use Bayesian or Nelder-Mead"
 MIN_SPLIT_S = 0.25            # a shorter transient is not worth splitting
 SPLIT_ERROR = 2e-3            # and split, it may differ this much (rms, of its swing)
 WARM_UI = (32, 128)           # what a part runs ahead of its start
+NO_EYE_DB = -0.3              # a TDEC or TDECQ below this is that of no eye
+# settings of a pattern source: which symbol it sends when, and those that stop at 0
+SYMBOLS = ("ui", "order", "seed", "run_ui", "sps")
+POSITIVE = ("tr", "rj_ui", "sj_ui", "dj_ui", "dcd_ui", "sj_freq", "rlm_vpi")
 
 
 # ---------------------------------------------------------------------------
@@ -173,16 +180,25 @@ def located(x: np.ndarray, y, i: int, order: int):
     return float(x[i] + h * u) + (T.dot(w, y[k]) - w @ v[k]) * h
 
 
+def evaluated(expr, ctx: dict, funcs: dict):
+    """The value of an expression over numbers, traces and Vars."""
+    if re.search(r"[<>=%]|//", str(expr)) and any(
+            isinstance(ctx.get(n), Var) for n in names([expr])):
+        raise FlowError(f"{expr}: a comparison, % or // has no derivative: {ADVICE}")
+    return fl._eval(expr, ctx, funcs)
+
+
 def number(expr, ctx: dict, funcs: dict, where: str = ""):
     """An expression that comes out as one number: a float, or a Var."""
-    v = fl._eval(expr, ctx, funcs)
+    v = evaluated(expr, ctx, funcs)
     if np.ndim(value(v)):
         raise FlowError(f"{where or expr} is an array; reduce it to one number "
                         "(min, max, mean, xat_min, ...)")
     return v if isinstance(v, Var) else float(v)
 
 
-def names(texts: list) -> set:
+def names(texts) -> set:
+    """The variables and traces that expressions use."""
     out = set()
     for text in texts:
         try:
@@ -205,21 +221,64 @@ class Drive:
         self.name, self.settings, self.span, self.ami = name, settings, span, ami
         self.workers = workers
         self.shapes: dict = {}
+        self.lock = threading.Lock()
 
     def shape(self, settings: dict, t: np.ndarray) -> np.ndarray:
         """Between 0 and 1 (or the values themselves, where the levels are not
         a plain offset and gain); the last few are kept."""
-        key = (repr(sorted((k, v) for k, v in settings.items() if k not in ("v0", "v1"))),
-               len(t), t[-1])
-        if key not in self.shapes:
-            try:
-                wt, wv, _ = simulate.pattern_waveform(settings, self.span, ami=self.ami)
-            except ValueError as exc:
-                raise FlowError(f"{self.name}: {exc}") from None
+        key = repr(sorted(settings.items())), len(t), t[-1]
+        with self.lock:
+            if key in self.shapes:
+                return self.shapes[key]
+        try:
+            wt, wv, _ = simulate.pattern_waveform(settings, self.span, ami=self.ami)
+        except ValueError as exc:
+            raise FlowError(f"{self.name}: {exc}") from None
+        out = np.interp(t, wt, wv)
+        with self.lock:
             while len(self.shapes) > 8:
                 self.shapes.pop(next(iter(self.shapes)))
-            self.shapes[key] = np.interp(t, wt, wv)
-        return self.shapes[key]
+            self.shapes[key] = out
+        return out
+
+    def limits(self, name: str) -> tuple[float, float]:
+        """Between which values a setting has a derivative."""
+        if name[:4] == "ami:":
+            import amilink
+
+            try:
+                known = amilink.describe(str(self.settings.get("model") or "pf_tx"))["params"]
+            except KeyError:
+                known = []
+            p = next((p for p in known if p["key"] == name[4:]), {})
+            if p.get("choices") or p.get("type") in ("Integer", "Boolean", "String"):
+                raise FlowError(f"{self.name}.{name} takes only certain values: {ADVICE}")
+            low, high = p.get("min"), p.get("max")
+            return -math.inf if low is None else low, math.inf if high is None else high
+        if name in SYMBOLS:
+            raise FlowError(f"{self.name}.{name} is fixed when the circuit is built: {ADVICE}")
+        return 0.0 if name in POSITIVE else -math.inf, math.inf
+
+    def slope(self, name: str, x: float, dt: float, now: np.ndarray, at) -> np.ndarray:
+        """How the shape follows a setting, from its values ``at(x)`` next to it.
+        (An edge shorter than the time step dt shows only if it grows by about dt.)"""
+        low, high = self.limits(name)
+        least, h = (dt, dt) if name == "tr" else (1e-2, 1e-4)
+        if abs(x) > least:
+            h = 1e-4 * abs(x)
+
+        def change(h: float) -> tuple:
+            a, b = max(x - h, low), min(x + h, high)
+            below, above = at(a), at(b)
+            return b - a, above - below, max(np.std(below - now), np.std(above - now))
+
+        width, moved, size = change(h)
+        if not width > 0:
+            return np.zeros_like(now)
+        if np.abs(moved).max() > 0.05 and change(0.1 * h)[2] > 0.5 * size:
+            raise FlowError(f"{self.name}.{name} makes a step at {x:g}: start from another "
+                            "value, or use Bayesian or Nelder-Mead")
+        return moved / width
 
     def __call__(self, given: dict, t: np.ndarray):
         """``given``: settings to change, some of them Vars."""
@@ -243,15 +302,10 @@ class Drive:
 
         shape = at({})
         if moving:
-            ends = []                    # how the shape follows each: by differences
-            for k, v in moving:
-                x = float(v)
-                h = 1e-4 * (abs(x) or 1.0) if abs(x) < 1e-9 or abs(x) > 1e-2 else 1e-6
-                ends += [(k, x + h), (k, x - h)]
             with ThreadPoolExecutor(self.workers) as pool:
-                got = list(pool.map(lambda e: at({e[0]: e[1]}), ends))
-            slopes = [(got[2 * i] - got[2 * i + 1]) / (ends[2 * i][1] - ends[2 * i + 1][1])
-                      for i in range(len(moving))]
+                slopes = list(pool.map(lambda m: self.slope(
+                    m[0], float(m[1]), t[1] - t[0] if len(t) > 1 else 0.0, value(shape),
+                    lambda x: at({m[0]: x})), moving))
             shape = Var(shape, [v for _, v in moving], lambda g: [g @ d for d in slopes])
         if not levels:
             return shape
@@ -266,8 +320,9 @@ class Drive:
 class Step:
     """One analysis step, built for the design it is first called with."""
 
-    def __init__(self, chain: "Chain", step: dict, vars_: dict, overrides: dict) -> None:
-        self.chain, self.step = chain, step
+    def __init__(self, chain: "Chain", step: dict, outputs: dict, vars_: dict,
+                 overrides: dict) -> None:
+        self.chain, self.step, self.outputs = chain, step, outputs
         self.title = step.get("title") or step["id"]
         self.analysis = a = dict(step.get("analysis") or {})
         self.mode = a.get("mode", "dc")
@@ -295,14 +350,15 @@ class Step:
                 engine = from_circulax(circuit, tstep=self.t1 / self.steps, tstop=self.t1)
             else:
                 engine = from_circulax(circuit)
-            start = np.asarray(simulate._dc_solve(circuit, meta, None))[engine.kept] \
-                if meta.get("hard_dc") or meta.get("hot_rings") else None
         except simulate.NetlistError as exc:
             raise FlowError(str(exc)) from None
         except (Unsupported, Unavailable) as exc:
             raise FlowError(f"{exc}: {ADVICE}") from None
-        self.run = Adjoint(engine, start=start, workers=chain.workers)
+        self.run = Adjoint(engine, workers=chain.workers)
         self.engine, self.circuit = engine, circuit
+        # (a laser above threshold and a ring that heats itself have several
+        # operating points: every design starts from the one the app finds)
+        self.several = bool(meta.get("hard_dc") or meta.get("hot_rings"))
         self.built = self._assigned(plain, fixed)
         self.patterns = {n: {**p, "ui": float(p.get("ui", 100e-12))}
                          for n, p in (meta.get("patterns") or {}).items()}
@@ -335,19 +391,29 @@ class Step:
         """({position: parameter}, {instance: pattern source settings})"""
         params: dict = {}
         waves: dict = {}
+        self.moved: dict = {}            # {circulax path: value}
         for (inst, param), v in self._assigned(vars_, overrides).items():
             moved = isinstance(v, Var) or v != self.built.get((inst, param))
             if inst in self.drives:
                 waves.setdefault(inst, {})[param] = v
+                if moved:
+                    self.drives[inst].limits(param)        # (says so if it may not)
             elif moved:
-                at, scale = self._place(inst, param)
+                path, at, scale = self._place(inst, param)
                 params[at] = v * scale
+                self.moved[path] = float(value(v)) * scale
+        for inst, given in waves.items():
+            levels = wavesrc.level_map({**self.patterns[inst], **{
+                k: float(value(v)) for k, v in given.items() if k in ("v0", "v1", "rlm_vpi")}})
+            if levels:
+                self.moved[f"{inst}.offset"], self.moved[f"{inst}.gain"] = levels
         return params, waves
 
-    def _place(self, inst: str, param: str) -> tuple[int, float]:
+    def _place(self, inst: str, param: str) -> tuple[str, int, float]:
+        """(circulax path, position in the engine, scale) of a parameter."""
         try:
             path, scale = simulate._param_path(inst, param, self.meta)
-            return self.engine.where(path), scale
+            return path, self.engine.where(path), scale
         except simulate.NetlistError as exc:
             raise FlowError(str(exc)) from None
         except (KeyError, ValueError):
@@ -358,13 +424,15 @@ class Step:
     def _axis(self) -> None:
         a = self.analysis
         if self.mode == "transient":
-            n = max(16, min(int(a.get("points", 800)), simulate.MAX_FLOW_POINTS))
-            ui = next(iter(self.patterns.values()))["ui"] if self.patterns else None
-            if ui is None:
-                self.sps, self.x = None, np.linspace(0.0, self.t1, n)
-            else:                       # whole samples per UI, close to the step's own
-                self.sps = max(8, round(ui * (n - 1) / self.t1))
-                self.x = np.arange(int(self.t1 / ui + 1e-6) * self.sps + 1) * (ui / self.sps)
+            n = simulate.saved_points(a, self.meta)
+            self.x = np.linspace(0.0, self.t1, n)
+            if self.patterns:
+                # an eye is scored with whole samples per UI (as photonflux.tdec does):
+                # where they are on x
+                ui, rate = next(iter(self.patterns.values()))["ui"], (n - 1) / self.t1
+                self.sps = max(16, round(ui * rate))
+                self.even = (np.arange(int(self.t1 / ui + 1e-6) * self.sps + 1)
+                             * (ui / self.sps * rate))
         elif self.mode == "dcsweep":
             self.x = np.array([float(v) for v in a["values"]]) if a.get("values") else \
                 np.linspace(float(a["start"]), float(a["stop"]),
@@ -378,15 +446,14 @@ class Step:
             self.x = np.zeros(1)
 
     def _probes(self) -> None:
-        """The probes its outputs use, and the unknowns behind them."""
-        self.outputs = self.step.get("outputs") or {}
-        lines = []
-        for line in str(self.analysis.get("expressions") or "").splitlines():
+        """The expressions and probes its outputs use, and the unknowns behind them."""
+        used = names(self.outputs.values())
+        self.lines: list = []
+        for line in reversed(str(self.analysis.get("expressions") or "").splitlines()):
             m = exprs._LINE.match(line.split("#", 1)[0])
-            if m:
-                lines.append((m.group(1), m.group(3)))
-        self.lines = lines
-        used = names([*self.outputs.values(), *(e for _, e in lines)])
+            if m and m.group(1) in used:
+                self.lines.insert(0, (m.group(1), m.group(3)))
+                used |= names([m.group(3)])
         self.probes = [p for p in self.meta["probe_domains"] if p in used]
         self.save, self.columns = self.engine.saved(self.probes)
 
@@ -402,17 +469,22 @@ class Step:
         """The step's outputs, for variables and overrides that may be Vars."""
         params, waves = self._inputs(vars_, overrides)
         try:
-            saved = getattr(self, "_" + self.mode)(params, waves)
+            saved = getattr(self, "_" + self.mode)(params, waves) if len(self.save) else []
         except EngineError as exc:
             raise FlowError(f"{self.title}: {exc}") from None
-        ctx = {k: math.nan if v is None else v for k, v in vars_.items()}
-        ctx["x"] = ctx["t"] = self.x
+        own = {"x": self.x, "t": self.x}
         for p in self.probes:
             wave = self._wave(saved, p)
-            ctx[p] = wave[0] if self.mode == "dc" else wave
-        funcs = {**functions(self.x, self.chain.rounding), **self._measures(waves)}
+            own[p] = wave[0] if self.mode == "dc" else wave
+        funcs = {**functions(self.x, self.chain.rounding), **self._measures()}
+        given = {k: math.nan if v is None else v for k, v in vars_.items()}
+        # (as in the app: a line of the expressions sees the traces, an output the
+        # variables first, and the first of several things of one name)
+        seen = {**given, **own}
         for name, expr in self.lines:
-            ctx[name] = fl._eval(expr, ctx, funcs)
+            seen[name] = evaluated(expr, seen, funcs)
+            own.setdefault(name, seen[name])
+        ctx = {**own, **given, "x": self.x, "t": self.x}
         out = {}
         for name, expr in self.outputs.items():
             missing = {"ami_ber", "ami_ber_counted", "link_q", "link_log_ber",
@@ -432,36 +504,37 @@ class Step:
         return [y[:, k] for k in range(len(self.save))]
 
     def _dc(self, params: dict, waves: dict) -> list:
-        return self._columns(self.run.points(params, self._feeds(waves, np.zeros(1)), count=1,
-                                             save=self.save))
+        return self._columns(self.run.points(
+            params, self._feeds(waves, np.zeros(1)), count=1, save=self.save,
+            starts=self._found({}) if self.several else None))
 
     def _dcsweep(self, params: dict, waves: dict) -> list:
-        params = {**params, **{at: self.x * scale for at, scale in self.swept}}
+        params = {**params, **{at: self.x * scale for _, at, scale in self.swept}}
         feeds = {k: d[0] for k, d in self._feeds(waves, np.zeros(2)).items()}
         starts = None
-        if self.meta.get("hot_rings"):
-            starts = self._hot_starts()
-        elif self.analysis.get("warm_start") and not self.meta.get("hard_dc"):
+        if self.meta.get("hard_dc"):
+            starts = self._found({})
+        elif self.several:
+            starts = np.stack([self._found({path: x * scale for path, _, scale in self.swept})
+                               for x in self.x])
+        elif self.analysis.get("warm_start"):
             first = {k: float(np.ravel(value(v))[0]) for k, v in params.items()}
             starts = self.run.points(first, {k: float(value(d)) for k, d in feeds.items()},
                                      count=1, save=np.arange(self.engine.n))[0]
         return self._columns(self.run.points(params, feeds, count=len(self.x), save=self.save,
                                              starts=starts))
 
-    def _hot_starts(self) -> np.ndarray | None:
-        """A self-heating ring has several states: follow the one the app finds."""
-        if "points" in self.run._kept:
-            return None
-        paths = [(simulate._param_path(n, self.analysis["param"], self.meta))
-                 for n in fl._expand(self.sch, self.analysis["instance"], self.analysis["param"])]
-        return np.stack([np.asarray(simulate._dc_solve(
-            self.circuit, self.meta, None, {p: x * s for p, s in paths}))[self.engine.kept]
-            for x in self.x])
+    def _found(self, more: dict) -> np.ndarray:
+        """The operating point the app finds for this design."""
+        return np.asarray(simulate._dc_solve(
+            self.circuit, self.meta, None, {**self.moved, **more} or None))[self.engine.kept]
 
     def _transient(self, params: dict, waves: dict) -> list:
         t = np.arange(self.steps + 1) * (self.t1 / self.steps)
         feeds = self._feeds(waves, t)
         parts, warm = self.parts
+        if self.several:
+            self.run.start = self._found({})
         y = self.run.transient(params, feeds, t1=self.t1, steps=self.steps, save=self.save,
                                parts=parts, warm=warm)
         at = self.x * (self.steps / self.t1)
@@ -469,8 +542,10 @@ class Step:
 
     def split(self, vars_: dict, overrides: dict) -> str | None:
         """Run the transient in parts side by side from now on, if that is faster
-        and gives the same waveforms for this design."""
-        if self.mode != "transient" or not self.patterns or self.chain.workers < 2:
+        and gives the same waveforms for this design. (Not with a ring that heats
+        itself: its temperature follows the whole pattern so far.)"""
+        if (self.mode != "transient" or not self.patterns or self.chain.workers < 2
+                or not len(self.save) or self.meta.get("hot_rings")):
             return None
         params, waves = self._inputs(vars_, overrides)
         began = time.perf_counter()
@@ -497,7 +572,7 @@ class Step:
         return None
 
     # -- figures of merit -------------------------------------------------------
-    def _measures(self, waves: dict) -> dict:
+    def _measures(self) -> dict:
         x = self.x
 
         def dip(y, sign):
@@ -535,17 +610,21 @@ class Step:
 
         def opening(y):
             known = seen(y)[1]
-            return smooth.opening(y, known["symbols"], self.sps, levels=known["levels"],
-                                  settle=fl.SETTLE_UI)
+            gaps, least = smooth.openings(T.lerp(y, self.even), known["symbols"], self.sps,
+                                          levels=known["levels"], settle=fl.SETTLE_UI)
+            # what rounding them takes off, for the first design: it hardly changes
+            off = known.setdefault("off", least - min(float(value(g)) for g in gaps))
+            return self.chain.rounding.least(tuple(g + off for g in gaps))
 
         def bandwidth(*_):
             raise FlowError("bw_3db() has no derivative: " + ADVICE)
 
         def power(v):
             """Input power, after the settling that scoring drops."""
-            if not np.ndim(value(v)):
+            if not np.ndim(value(v)) or not self.patterns:
                 return v
-            return T.mean(v[int(fl.SETTLE_UI * self.sps):])
+            ui = next(iter(self.patterns.values()))["ui"]
+            return T.mean(v[int(np.searchsorted(x, fl.SETTLE_UI * ui)):])
 
         def relative(y, pin):
             return eye(y).oma / power(pin)
@@ -553,9 +632,9 @@ class Step:
         def db(v):
             return 10.0 * T.log10(v) if float(value(v)) > 0 else math.nan
 
-        def penalty(y):                    # (below 0 there is no eye: see fom_values)
+        def penalty(y):
             v = eye(y).tdecq
-            return v if float(value(v)) >= 0 else math.nan
+            return v if float(value(v)) > NO_EYE_DB else math.nan
 
         return {
             "xat_min": lambda y: dip(y, 1.0), "xat_max": lambda y: dip(y, -1.0),
@@ -571,46 +650,54 @@ class Step:
 
     def _known(self, y, k: int) -> dict:
         """What the k-th scored trace carries, and how it was scored last."""
-        if not self.patterns or self.mode != "transient":
+        sources = [p for n, p in self.patterns.items() if self.meta["types"][n] != "qam_source"]
+        if not sources or self.mode != "transient":
             raise FlowError("figures of merit need a transient with a PRBS source")
+        if len({p["ui"] for p in self.patterns.values()}) > 1:
+            raise FlowError(f"figures of merit with sources of different symbol times: {ADVICE}")
         if k == len(self.eyes):
-            p = fl.driver(list(self.patterns.values()), self.x, np.asarray(value(y)))
+            p = fl.driver(sources, self.x, np.asarray(value(y)))
             levels = 4 if str(p.get("mode")) == "pam4" else 2
-            symbols = wavesrc._symbols(p, (len(self.x) - 1) // self.sps + 1)
+            symbols = wavesrc._symbols(p, (len(self.even) - 1) // self.sps + 1)
             cfg = {**fl.STATEYE_DEFAULTS, **(self.chain.runner.flow.get("stateye") or {})}
             self.eyes.append({
                 "levels": levels, "symbols": np.rint(symbols * (levels - 1)).astype(np.int8),
-                "ref": smooth.reference(1.0 / p["ui"], levels, cfg), "scored": None})
+                "ref": smooth.reference(1.0 / p["ui"], levels, cfg),
+                "settle": fl.SETTLE_UI + int(cfg.get("settle_ui", 2)), "scored": None})
         return self.eyes[k]
 
     def _score(self, y, known: dict) -> smooth.Eye:
         try:
-            return smooth.measure(y, known["symbols"], self.sps, levels=known["levels"],
-                                  ref=known["ref"], settle=fl.SETTLE_UI)
+            return smooth.measure(T.lerp(y, self.even), known["symbols"], self.sps,
+                                  levels=known["levels"],
+                                  ref=known["ref"], settle=known["settle"])
         except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
             raise FlowError(f"{self.title}: {exc}") from None
 
     def keep(self) -> None:
         """Start from the operating points found last next time."""
-        self.run.keep()
+        if not self.several:
+            self.run.keep()
         for known in self.eyes:
             known["scored"] = known["next"] = None       # (and all they hold)
 
 
 class Chain:
     """The steps ``ids`` of a flow, in order, each one's outputs added to the
-    variables: call it with (variables, overrides), get the variables."""
+    variables: call it with (variables, overrides), get the variables. With
+    ``needed``, a set of names, only what these depend on is run and worked out."""
 
-    def __init__(self, runner, ids: list, vars_: dict, overrides: dict, workers: int = 1) -> None:
+    def __init__(self, runner, ids: list, vars_: dict, overrides: dict, workers: int = 1,
+                 needed: set | None = None) -> None:
         self.runner, self.workers = runner, workers
         self.rounding = Rounding()
         self.scalars = functions(np.zeros(1), self.rounding)
         self.steps: list[Step] = []
         vars_ = dict(vars_)
-        for sid in ids:
+        for sid, outputs in self._used(ids, needed):
             step = runner.by_id[sid]
             try:
-                self.steps.append(Step(self, step, vars_, overrides))
+                self.steps.append(Step(self, step, outputs, vars_, overrides))
                 note = self.steps[-1].split(vars_, overrides)
                 if note:
                     runner.say("  " + note)
@@ -621,6 +708,25 @@ class Chain:
                 raise FlowError(str(exc) if str(exc).startswith(title)
                                 else f"{title}: {exc}") from None
         self.rounding.fit()
+
+    def _used(self, ids: list, needed: set | None) -> list[tuple[str, dict]]:
+        """The steps with outputs that are needed, and these."""
+        todo: list = []
+        for sid in reversed(ids):
+            step = self.runner.by_id[sid]
+            outputs = dict(step.get("outputs") or {})
+            if needed is not None:
+                for name in reversed(list(outputs)):
+                    if name in needed:
+                        needed = needed - {name} | names([outputs[name]])
+                    else:
+                        del outputs[name]
+                if outputs:
+                    needed |= names([*(self.runner.flow.get("set") or {}).values(),
+                                     *(step.get("set") or {}).values()])
+            if outputs:
+                todo.insert(0, (sid, outputs))
+        return todo
 
     def __call__(self, vars_: dict, overrides: dict) -> dict:
         self.rounding.k = 0

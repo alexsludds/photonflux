@@ -103,7 +103,7 @@ def _symbols(settings: dict, nsym: int) -> np.ndarray:
     - ``prbs``: the PRBS (PAM4: PRBS bits Gray-paired, i.e. PRBS13Q at
       order 13).
     - ``prbs+oma``: the PRBS with a run of the top level then a run of the
-      bottom level written over it every 512 symbols (from symbol 16) --
+      bottom level written over it every 512 symbols (from symbol 64) --
       PAM4 at least 7 threes / 6 zeros, NRZ at least 8 ones / 8 zeros -- so
       OMA_outer (TDECQ) and OMA_8180 (TDEC) are measurable on a record far
       shorter than a full PRBS-13Q period.

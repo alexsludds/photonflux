@@ -333,11 +333,13 @@ def _expand(sch: dict, inst: str, param: str) -> list[str]:
     return names
 
 
-def _knobs(params: list, vars_: dict, sch: dict) -> tuple:
+def _knobs(params: list, vars_: dict, sch: dict, method: str) -> tuple:
     """(keys, lowest, highest, start) of an Optimize step's parameters: arrays,
     and ("var", name) or ("inst", "INST.param") keys. An instance name with
     wildcards stands for one parameter of each instance it matches; a bound in %
-    is relative to the start."""
+    is relative to its value. A setting the canvas does not give starts at its
+    default with the gradient method, which improves the design as it is, and in the
+    middle of its range with the others."""
     import fnmatch
 
     import amilink
@@ -345,7 +347,8 @@ def _knobs(params: list, vars_: dict, sch: dict) -> tuple:
 
     keys, lo, hi, x0 = [], [], [], []
 
-    def start(name: str, param: str):
+    def current(name: str, param: str) -> tuple:
+        """(value, whether the canvas gives it)"""
         node = sch["instances"][name]
         settings = node.get("settings") or {}
         if param.startswith("ami:"):
@@ -354,7 +357,9 @@ def _knobs(params: list, vars_: dict, sch: dict) -> tuple:
             entry = simulate.CATALOG.get(node.get("type"), {})
             v = settings.get(param, next((p["default"] for p in entry.get("params", [])
                                           if p["name"] == param), None))
-        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
+            return None, False
+        return float(v), param in settings or param.startswith("ami:")
 
     def bound(text, now, name: str) -> float:
         s = str(text).strip()
@@ -371,7 +376,8 @@ def _knobs(params: list, vars_: dict, sch: dict) -> tuple:
 
     for p in params:
         if p.get("var"):
-            found = [(("var", p["var"]), vars_.get(p["var"]))]
+            now = vars_.get(p["var"])
+            found = [(("var", p["var"]), now, now is not None)]
         else:
             inst, param = str(p["inst"]), str(p["param"])
             nodes = sch.get("instances") or {}
@@ -385,8 +391,8 @@ def _knobs(params: list, vars_: dict, sch: dict) -> tuple:
                 names = [inst]
             else:
                 raise FlowError(f"optimize: no instance {inst!r}")
-            found = [(("inst", f"{n}.{param}"), start(n, param)) for n in names]
-        for key, now in found:
+            found = [(("inst", f"{n}.{param}"), *current(n, param)) for n in names]
+        for key, now, given in found:
             a, b = (bound(p[k], now, key[1]) for k in ("min", "max"))
             if not b > a:
                 raise FlowError(f"optimize: {key[1]} needs min < max")
@@ -395,7 +401,8 @@ def _knobs(params: list, vars_: dict, sch: dict) -> tuple:
             keys.append(key)
             lo.append(a)
             hi.append(b)
-            x0.append(0.5 * (a + b) if now is None else now)
+            x0.append(now if given or now is not None and method == "gradient"
+                      else 0.5 * (a + b))
     return keys, np.asarray(lo), np.asarray(hi), np.asarray(x0)
 
 
@@ -793,7 +800,7 @@ class _Runner:
                           else ([objective], None))
         n_out = len(terms) + len(constraints)
         start_sch = _prepare(self.base, self.flow, overrides, None, vars_)
-        keys, lo, hi, x0 = _knobs(step["params"], vars_, start_sch)
+        keys, lo, hi, x0 = _knobs(step["params"], vars_, start_sch, method)
         if len(keys) > MAX_PARAMS[method]:
             raise FlowError(
                 f"optimize: at most {MAX_PARAMS[method]} parameters with this method"
@@ -866,7 +873,6 @@ class _Runner:
                             res=res)
             return J, np.asarray(y, float)
 
-        slope = None
         mark: dict = {}
         if method == "gradient":
             import gradopt
@@ -884,8 +890,8 @@ class _Runner:
                 J, outcomes = f(x)
                 return J, outcomes[len(terms):]
 
-            slope = gradopt.optimize(problem, x0, iters, penalty=_PENALTY, say=self.say,
-                                     check=own_run)
+            gradopt.optimize(problem, x0, iters, penalty=_PENALTY, say=self.say,
+                             check=own_run)
         elif method == "bayes":
             import bayesopt
             try:
@@ -919,11 +925,8 @@ class _Runner:
                         "maximize": maximize, "method": method, "params": [
                             {"name": name, "kind": kind, "min": float(a),
                              "max": float(b), "start": float(s),
-                             "value": bx[name],
-                             **({} if slope is None else {
-                                 "slope": float(slope[k]) if math.isfinite(slope[k]) else None})}
-                            for k, ((kind, name), a, b, s) in enumerate(
-                                zip(keys, lo, hi, x0))],
+                             "value": bx[name]}
+                            for (kind, name), a, b, s in zip(keys, lo, hi, x0)],
                         "checks": checks}
 
     def run_evaluate(self, step, vars_, overrides):

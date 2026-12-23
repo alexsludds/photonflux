@@ -232,6 +232,27 @@ class Circuit:
         ok = ok and bool(np.isfinite(last).all())
         return Run(ts, values, columns, ok, {**self.stats(), "dt": h})
 
+    def backward(self, h: float, ys: np.ndarray, save: np.ndarray, g: np.ndarray
+                 ) -> tuple[np.ndarray, list[np.ndarray]]:
+        """Gradient of a function L of a transient's unknowns, by the adjoint.
+
+        ``ys`` holds every unknown at the start (which must be the operating
+        point) and after each step of length ``h``; ``g`` is dL/dy of the
+        unknowns ``save`` at the same times. Returns dL/d(:attr:`params`), and
+        for each source dL/d(its k0, k1, values...).
+        """
+        gp, sizes = np.zeros(len(self.params) + 1), [
+            2 + (0 if s.t is None else len(s.t)) for s in self.sources]
+        gt = np.zeros(sum(sizes) + 1)
+        self.lib.call("pf_feed", self._handle, None)
+        self.lib.call("pf_back", self._handle, h)
+        if not self.lib.call("pf_backward", self._handle, len(ys) - 1, len(ys),
+                             np.ascontiguousarray(ys, dtype=float),
+                             np.asarray(save, np.int32), len(save),
+                             np.ascontiguousarray(g, dtype=float), gp, gt):
+            raise EngineError("the circuit's matrix is singular")
+        return gp[:-1], np.split(gt[:-1], np.cumsum(sizes)[:-1])
+
     def linearized(self, y: np.ndarray) -> tuple[np.ndarray, ...]:
         """(Ap, Ai, G, C): the small-signal matrices at y, by columns."""
         nnz = self.lib.call("pf_linear", self._handle, y, None, None, None, None)

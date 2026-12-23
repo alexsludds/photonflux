@@ -622,7 +622,7 @@ static int advance(pf_circuit *c, int64_t ahead) {
     y[j] = 2.0 * c->y[j] - y[j];
   }
   y[n] = 0.0;
-  double before = INFINITY;
+  double before = INFINITY, last = 0.0;
   int its = 0, refactored = 0, done = !tail;
   while (!done) {
     if (its == ITERATIONS) return 0;
@@ -665,11 +665,13 @@ static int advance(pf_circuit *c, int64_t ahead) {
         const double e = fabs(d) / (TOL * (1.0 + fabs(y[j])));
         if (e > err) err = e;
       }
-      const double rate = err / before;          /* contraction, if a chord step */
-      if (before < INFINITY && rate < 1.0)
-        c->rate = fmax(fmax(rate, 0.5 * c->rate), 0.01);
-      const double left = refactored ? err * 0.01 : err * fmin(c->rate, 0.9);
-      if (damp == 1.0 && left < TIGHT && err < 1.0) { done = 1; break; }
+      /* What is left of the error after this update: err times the rate it
+         shrinks at. That is seen from the second iteration on; before, go by
+         earlier steps, but not after new slopes (they may be a kink's). */
+      double rate = err / before;
+      if (before < INFINITY) rate = c->rate = fmin(fmax(rate, 0.5 * c->rate), 0.9);
+      else rate = refactored ? 1.0 : fmax(c->rate, 0.1);
+      if (damp == 1.0 && err * rate < TIGHT) { done = 1; last = err; break; }
       const int slow = err > 0.25 * before || its == 6 || refactored;
       before = err;
       if (!slow) continue;
@@ -695,7 +697,10 @@ static int advance(pf_circuit *c, int64_t ahead) {
   c->y = y;
   double *s = c->qc1; c->qc1 = c->qc; c->qc = s;
   charges(c, y, c->qc);
+  /* (the charges of the solution, not of the iterate before it: an error in
+     them would stay in the following steps) */
   s = c->qd1; c->qd1 = c->qd; c->qd = s;
+  if (last > TIGHT) devices(c, y, 0);
   memcpy(c->qd, c->q, c->nn * sizeof(double));
   c->step++;
   return 1;

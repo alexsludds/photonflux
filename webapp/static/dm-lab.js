@@ -46,8 +46,8 @@ function dmNet(o) {
     if (k < n - 1) parts.push({ l: G.l / 2, rs: G.r / 2, a: g, b: "g" + (k + 1) }, { l: D.l / 2, rs: D.r / 2, a: d, b: "d" + (k + 1) });
     else { nodes.push("de"); parts.push({ r: 2 * DM.end, a: g, b: "0" }, { l: D.l / 2, rs: D.r / 2, a: d, b: "de" }, { r: DM.end, a: "de", b: "0" }); }
   }
-  const loaded = (z, index, load) => { const l = z * index / TW_C, c = index / z / TW_C + load; return { z: Math.sqrt(l / c), index: TW_C * Math.sqrt(l * c), c }; };
-  return { net: fetAc({ nodes, parts, fets }), m, ws, cells, dz, S, gate, gline: loaded(zg, DM.ng, 2 * w * m.cgg / len * 1e3), dline: loaded(DM.z0, DM.nrf, cj / dz + w * m.c[0][0] / len * 1e3) };
+  const loaded = (z, index, load) => { const l = z * index / TW_C, c = index / z / TW_C + load; return { z: Math.sqrt(l / c), index: TW_C * Math.sqrt(l * c) }; };
+  return { net: fetAc({ nodes, parts, fets }), m, ws, cells, S, gate, gline: loaded(zg, DM.ng, 2 * w * m.cgg / len * 1e3), dline: loaded(DM.z0, DM.nrf, cj / dz + w * m.c[0][0] / len * 1e3) };
 }
 const dmSlip = (f, z) => 2 * Math.PI * f * TW_PN.n_group / TW_C * z;     // phase of the light's own delay
 // What the light sees: the junction voltages, each at the time it passes, averaged. NFETs invert, so the sign turns.
@@ -124,10 +124,10 @@ const DM_KNOBS = {
   len: { label: "Modulator length", values: [1.5, 2, 2.5, 3, 3.5, 4], show: v => `${v} mm` },
 };
 const DM_START = { n: 1, w: 200, taper: 0, len: 3, zg: 70, rh: 45, bias: 1, dope: 4, laser: 16, lock: 0 };
-const DM_SPEC = { net: .2, tdecq: 1.4, er: 3.5, watts: .16 };
 const DM_ER = 3.5;                       // least extinction ratio that the lab accepts [dB]
+const DM_SPEC = { net: .2, tdecq: 1.4, watts: .16 };
 const dmGhz = x => x >= DM_F.at(-1) ? "over 60 GHz" : `${labFloor(x / 1e9, 1)} GHz`, dmSay = (x, d = 1) => `${labSign(x, d)} dB`, dmMw = x => `${(x * 1e3).toFixed(0)} mW`;
-const dmPasses = r => r.eye.net >= DM_SPEC.net && r.eye.tdecq <= DM_SPEC.tdecq && r.er >= DM_SPEC.er && r.watts <= DM_SPEC.watts && r.eye.peak <= DM.most;
+const dmPasses = r => r.eye.net >= DM_SPEC.net && r.eye.tdecq <= DM_SPEC.tdecq && r.er >= DM_ER && r.watts <= DM_SPEC.watts && r.eye.peak <= DM.most;
 
 const DM_BY_F = { from: 0, to: 60, name: "Frequency (GHz)" }, dmCurve = r => [[0, dmDb(r.dc)], ...r.db.map((v, i) => [DM_F[i] / 1e9, v])];
 // `other` gives the design to compare with.
@@ -181,7 +181,7 @@ const dmFigTrade = { name: "Extinction ratio and bandwidth", legend: [["ref", "e
     labPlot(svg, { x: { from: 0, to: 40, name: "Bandwidth (GHz)" }, y: { from: 0, to: 10, name: "Extinction ratio (dB)" }, marks: [{ y: DM_ER, k: "ok" }], lines: [{ at: s.met || s.tried.size > 2 ? all.map(q => [q.bw / 1e9, q.er]) : [], k: "ref" }],
       dots: [...[...s.tried].map(q => ({ x: q.bw / 1e9, y: q.er, k: "a", r: 3 })), { x: s.now.bw / 1e9, y: s.now.er, k: "ink", r: 6 }] });
   } };
-const dmFigTaps = { name: "The deepest dip below 40 GHz, by number of taps", legend: [["a", "tried"], ["ink", "now"], ["ok", "goal"]],
+const dmFigTaps = { name: "Lowest response up to 40 GHz, by number of taps", legend: [["a", "tried"], ["ink", "now"], ["ok", "goal"]],
   draw(svg, s) {
     const all = DM_KNOBS.n.values.map(n => dmRun({ ...s.now.o, n }));
     labPlot(svg, { x: { from: 0, to: 17, name: "Taps" }, y: { from: -22, to: -4, name: "dB below low frequency" }, marks: [{ y: -10, k: "ok" }], lines: [{ at: s.met ? all.map(q => [q.o.n, q.worst]) : [], k: "a" }],
@@ -201,7 +201,7 @@ const dmFigTaper = { name: "TDECQ by taper", legend: [["a", "tried"], ["ink", "n
   } };
 const dmFigTried = { name: "Everything tried", legend: [["ref", "tried"], ["ink", "now"], ["ok", "target"]],
   draw(svg, { now: r, tried }) {
-    labPlot(svg, { x: { from: 0, to: 5, name: "TDECQ (dB)" }, y: { from: -5, to: 4, name: "OMA (dBm)" }, lines: [{ at: [[0, DM_SPEC.net], [DM_SPEC.tdecq, DM_SPEC.tdecq + DM_SPEC.net], [DM_SPEC.tdecq, 4]], k: "ok", dash: true }],
+    labPlot(svg, { x: { from: -.5, to: 5, name: "TDECQ (dB)" }, y: { from: -5, to: 4, name: "OMA (dBm)" }, lines: [{ at: [[-.5, DM_SPEC.net - .5], [DM_SPEC.tdecq, DM_SPEC.tdecq + DM_SPEC.net], [DM_SPEC.tdecq, 4]], k: "ok", dash: true }],
       dots: [...tried].filter(q => Number.isFinite(q.eye.tdecq)).map(q => ({ x: Math.min(4.9, q.eye.tdecq), y: Math.max(-4.9, q.omaDbm), k: q === r ? "ink" : dmPasses(q) ? "ok" : "ref", r: q === r ? 6 : 4 })) });
   } };
 const dmTdecq = r => Number.isFinite(r.eye.tdecq) ? `${r.eye.tdecq.toFixed(2)} dB` : "none, the eye is closed";
@@ -218,7 +218,7 @@ const DM_CHAPTERS = [
       $$\begin{aligned}\frac{V_\text{arm}}{V_\text{gate}}&\approx g_m\,(R_H\parallel R_T)\\&=${amTexU(r.c.m.gm * r.o.w, "S")}\cdot${(1 / (1 / r.o.rh + 1 / DM.end)).toFixed(1)}\ \Omega=${(r.c.m.gm * r.o.w / (1 / r.o.rh + 1 / DM.end)).toFixed(2)}\end{aligned}$$
       <p>But the input has to charge both gates, through its own resistor and the matching one:</p>
       $$f_\text{gate}=\frac{1}{2\pi\,\frac{R}{2}\,2C_g}=${(1e-9 / (2 * Math.PI * DM.end * r.c.m.cgg * r.o.w)).toFixed(0)}\ \text{GHz}$$
-      <p>$g_m$ and $C_g$ both grow with the width. The electrode's own loss lowers the bandwidth further.</p>`,
+      <p>$g_m$ and $C_g$ both grow with the width. The gate-drain capacitance, multiplied by the gain, and the loss of the electrode lower the bandwidth further.</p>`,
     ask: `PAM4 at 53 GBd needs response up to 26.6 GHz, the Nyquist frequency. Reach an extinction ratio of ${DM_ER} dB, then read the bandwidth.`,
     goal(s) { const r = s.now, ok = r.er >= DM_ER; return [ok, ok ? `${labFloor(r.er, 1)} dB, with ${dmGhz(r.bw)} of bandwidth. The pair is strong enough and too slow.` : s.tried.size > 1 ? `${labFloor(r.er, 1)} dB so far, at ${dmGhz(r.bw)}.` : ""]; },
     figs: [dmFigChip, dmFigTrade, dmFigResponse()],
@@ -226,17 +226,17 @@ const DM_CHAPTERS = [
   {
     name: "Down the middle", start: { ...DM_START }, knobs: ["n"],
     predict: ["The same width is spread over many small pairs. What becomes of the gate capacitance?", "It becomes part of a transmission line", "It gets smaller"],
-    hints: ["Two or three taps leave a deep dip. Look at where it moves.", "Waves that run back from evenly spaced taps add up at the frequency where the round trip between two taps is one wavelength.", "Try five or six taps."],
-    takeaway: "Many small taps turn the gate capacitance into a line and refill the electrode as it loses power. Space them well below half a wavelength.",
+    hints: ["Two or three taps leave a deep loss below 40 GHz. Look at where it moves.", "A gate line with a few heavy taps is a ladder of coils and capacitors. It passes nothing above its cutoff, which rises with the number of taps.", "Try five or six taps."],
+    takeaway: "Many small taps turn the gate capacitance into a line and refill the electrode as it loses power. Space them well below half a wavelength, or the gate line stops passing the signal.",
     text: `Cut the pair into smaller ones and spread them along the modulator. A gate line runs down the middle between the arms, and at every tap one small transistor pulls on each electrode. This is a distributed amplifier whose output line is the modulator.
       The total width stays at 200 µm per arm.`,
     math: ({ now: r }) => String.raw`<p>The gates now load a line instead of one node. Per millimetre they add</p>
       $$C'_\text{gates}=\frac{2WC_g}{L}=${amTexU(2 * r.o.w * r.c.m.cgg / r.o.len, "F")}$$
       <p>and the wire's inductance hides them, as in any cable.</p>
-      <p>Every tap also sends a wave back toward the head. Those of neighbouring taps, $L/n=${(r.o.len / r.o.n).toFixed(2)}$ mm apart, line up at</p>
-      $$f_\text{dip}\approx\frac{c}{(n_\text{gate}+n_\text{el})\,L/n}=${(TW_C / (r.c.gline.index + r.c.dline.index) / (r.o.len * 1e-3 / r.o.n) / 1e9).toFixed(0)}\ \text{GHz}$$
-      <p>with the indices of the gate line and of the electrode. More taps push it out of the band.</p>`,
-    ask: "The response dips. Keep it within 10 dB of low frequency all the way to 40 GHz.",
+      <p>But lumps on a line make a ladder, and a ladder has a cutoff. With taps $L/n=${(r.o.len / r.o.n).toFixed(2)}$ mm apart and a gate wave of index $n_\text{gate}$ it lies near</p>
+      $$f_c\approx\frac{c}{\pi\,n_\text{gate}\,L/n}=${(TW_C / (Math.PI * r.c.gline.index * r.o.len * 1e-3 / r.o.n) / 1e9).toFixed(0)}\ \text{GHz}$$
+      <p>Above it the late taps get no signal. More and smaller taps push it out of the band.</p>`,
+    ask: "The response falls too far. Keep it within 10 dB of low frequency all the way to 40 GHz.",
     goal(s) {
       const r = s.now, ok = r.worst >= -10;
       return [ok, ok ? `${dmSay(r.worst)} at worst with ${r.o.n} taps. At Nyquist the light sees ${(r.db[DM_AT] - dmRun({ ...r.o, n: 1 }).db[DM_AT]).toFixed(1)} dB more than with one pair, from the same transistors. In the last plot, the voltage used to fade along the way. Now every tap refills it. But the low frequencies stand out, and the 3 dB bandwidth is only ${dmGhz(r.bw)}. Hold that thought.`
@@ -254,14 +254,14 @@ const DM_CHAPTERS = [
     math: ({ now: r }) => String.raw`<p>The bare wire of impedance $Z$ and index 2.2, plus the gates:</p>
       $$n_\text{gate}=c\sqrt{L'\left(C'+C'_\text{gates}\right)}=${r.c.gline.index.toFixed(2)}$$
       $$Z_g=\sqrt{\frac{L'}{C'+C'_\text{gates}}}=${r.c.gline.z.toFixed(0)}\ \Omega$$
-      <p>The gates bring ${(100 * 2 * r.o.w * r.c.m.cgg / r.o.len * 1e3 / r.c.gline.c).toFixed(0)}% of that capacitance. The tap at position $z$ pushes the light with a phase error of</p>
+      <p>The gates bring ${(100 / (1 + DM.ng / r.o.zg / TW_C / (2 * r.o.w * r.c.m.cgg / r.o.len * 1e3))).toFixed(0)}% of that capacitance. The tap at position $z$ is out of step with the light, from the speed difference alone, by</p>
       $$\theta=\frac{2\pi f}{c}\,(4-n_\text{gate})\,z=${(360 * DM_NYQ / TW_C * (4 - r.c.gline.index) * r.o.len * (r.o.n - 1) / r.o.n * 1e-3).toFixed(0)}^\circ$$
       <p>for the last tap at Nyquist. The electrode has an index of ${r.c.dline.index.toFixed(2)}.</p>`,
     ask: "Bring the gate line's index within 0.15 of the light's.",
     goal(s) {
       const r = s.now, off = r.c.gline.index - 4, ok = Math.abs(off) < .15;
       return [ok, ok ? `An index of ${r.c.gline.index.toFixed(2)}. The steps line up, and the light sees ${(r.db[DM_AT] - dmRun(DM_CHAPTERS[2].start).db[DM_AT]).toFixed(1)} dB more at Nyquist than at the start. A distributed amplifier on its own needs coils for this. Here the length of the modulator provides the inductance.`
-        : s.tried.size > 1 ? `${r.c.gline.index.toFixed(2)}, still too ${off < 0 ? "fast" : "slow"}.` : ""];
+        : s.tried.size > 1 ? `${r.c.gline.index.toFixed(2)}, too ${off < 0 ? "fast" : "slow"}.` : ""];
     },
     figs: [dmFigChip, dmFigArrows, { ...dmFigResponse({ zg: 40 }, "40 Ω gate line"), wide: true }],
   },
@@ -299,7 +299,7 @@ const DM_CHAPTERS = [
   {
     name: "Where the width goes", start: { ...DM_START, n: 8, zg: 90, rh: 15 }, knobs: ["taper"],
     predict: ["Which tap can push the light along the whole modulator?", "The first one", "The last one"],
-    hints: ["What a tap launches forward only helps the light that is still ahead of it.", "At high frequency a tap counts by the share of the modulator behind it, 1 − z/L. At low frequency all count the same.", "Try 50%."],
+    hints: ["A tap's forward wave rides with the light over the rest of the modulator, and only there.", "At high frequency a tap counts by the share of the modulator still ahead, 1 − z/L. At low frequency all count the same.", "Try 50%."],
     takeaway: "Tap widths are weights. Moving width to the head lifts the high frequencies and leaves the low ones alone, for the same current.",
     text: `So far all taps were equal. But the first tap launches a wave that accompanies the light over the whole modulator, and the last tap has almost nothing left to push. Move width from one end to the other, with the same total and the same current. Now the light also passes a receiver and a 5-tap equalizer (FFE).
       TDECQ says how much noise margin the eye has lost, in dB. Less is better.`,
@@ -336,7 +336,7 @@ const DM_CHAPTERS = [
     spec: ({ now: r }) => [
       [r.eye.net >= DM_SPEC.net, `OMA − TDECQ of ${DM_SPEC.net} dBm or more`, Number.isFinite(r.eye.net) ? labSign(Math.floor(r.eye.net * 100 + 1e-9) / 100, 2) : "none"],
       [r.eye.tdecq <= DM_SPEC.tdecq, `TDECQ of ${DM_SPEC.tdecq} dB or less`, Number.isFinite(r.eye.tdecq) ? (Math.ceil(r.eye.tdecq * 100 - 1e-9) / 100).toFixed(2) : "none"],
-      [r.er >= DM_SPEC.er, `Extinction ratio of ${DM_SPEC.er} dB or more`, labFloor(r.er, 2)],
+      [r.er >= DM_ER, `Extinction ratio of ${DM_ER} dB or more`, labFloor(r.er, 2)],
       [r.watts <= DM_SPEC.watts, `${DM_SPEC.watts * 1e3} mW or less`, `${Math.ceil(r.watts * 1e3 - 1e-9)} mW`],
       [r.eye.peak <= DM.most, `Drain voltage of ${DM.most} V or less`, `${(Math.ceil(r.eye.peak * 100 - 1e-9) / 100).toFixed(2)} V`],
     ],
@@ -344,7 +344,7 @@ const DM_CHAPTERS = [
       const ok = dmPasses(r), off = r.c.gline.index - 4;
       return [ok, ok ? `Done: ${r.o.n} taps and ${2 * r.o.w} µm of transistor drive ${r.o.len} mm of modulator for ${dmMw(r.watts)}, or ${(r.watts / 106.25e9 * 1e12).toFixed(1)} pJ per bit. The same transistors at the front would have a TDECQ of ${dmTdecq(dmRun({ ...r.o, n: 1 }))}. Open it in the editor to solve every transistor.`
         : r.eye.peak > DM.most ? "The drains swing too far. Use less width." : r.watts > DM_SPEC.watts ? "Too much power. Current follows the width, and the supply follows the head resistor."
-          : r.er < DM_SPEC.er ? "Too little swing. A longer modulator turns the phase further with the same volts." : r.eye.tdecq > DM_SPEC.tdecq ? Math.abs(off) > .3 ? `The gate line has an index of ${r.c.gline.index.toFixed(2)}. Bring it back to the light's 4.` : "The eye is too slow. Flatten the response with the head resistor and the taper."
+          : r.er < DM_ER ? `Too little swing. ${r.o.len < DM_KNOBS.len.values.at(-1) ? "A longer modulator turns the phase further with the same volts." : "Add width, or some resistance at the head."}` : r.eye.tdecq > DM_SPEC.tdecq ? r.o.n < 5 ? "The gate line cuts off too early. Use more taps." : Math.abs(off) > .3 ? `The gate line has an index of ${r.c.gline.index.toFixed(2)}. Bring it back to the light's 4.` : "The eye is too slow. Flatten the response with the head resistor and the taper."
             : "Clean, but too little light moves. Add width, or some head resistance."];
     },
     figs: [dmFigChip, dmFigResponse(), dmFigTried, { ...twFigEye(), name: "Eye before the FFE" }, twFigEye(true)],

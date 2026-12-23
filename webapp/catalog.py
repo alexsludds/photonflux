@@ -155,10 +155,17 @@ CATALOG: dict[str, dict] = {
                "baseband $r=i_I+j i_Q$ the coherent DSP demodulates. The lo "
                "port takes a second CW laser (its linewidth sets the phase "
                "noise the carrier recovery must track). Differential current "
-               "outputs i_p/i_n (I) and q_p/q_n (Q).",
+               "outputs i_p/i_n (I) and q_p/q_n (Q). ffe_taps > 0 adds a "
+               "complex FFE to the coherent report: least-squares taps half a "
+               "symbol apart, trained on the sent symbols. It undoes chromatic "
+               "dispersion if its taps span the pulse spread. The taps are "
+               "fixed, so both lasers need the same frequency and narrow "
+               "lines. It does not "
+               "change the simulated currents.",
         "ports": _ports("sig:o lo:o i_p:e i_n:e q_p:e q_n:e"),
         "params": [
             _p("R", 0.8, "A/W", "Responsivity"),
+            _p("ffe_taps", 0, "", "Complex FFE taps (0 = off)"),
         ],
     },
     "phase_shifter": {
@@ -2339,6 +2346,7 @@ def _coherent_rx():
         s: States,
         R: float = 0.8,          # responsivity [A/W]
         Yopt: float = 1.0,       # matched-absorber admittance
+        ffe_taps: float = 0.0,   # read by the coherent report, not here
     ) -> tuple[dict, dict]:
         es = signals.sig
         el = signals.lo

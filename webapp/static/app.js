@@ -2780,7 +2780,8 @@ function coherentConfig() {
   for (const [name, inst] of Object.entries(insts)) {
     if (inst.type !== "coherent_rx") continue;
     const pi = probeOf(name, "i_p"), pq = probeOf(name, "q_p");
-    if (pi && pq) return { probe_i: pi, probe_q: pq };
+    const taps = parseSI(String(inst.settings.ffe_taps ?? 0));
+    if (pi && pq) return { probe_i: pi, probe_q: pq, ...taps >= 1 ? { eq: "ls", eq_taps: Math.round(taps) } : {} };
   }
   return null;
 }
@@ -3165,6 +3166,9 @@ const tickNum = (unit) => (["mW", "nm", "dB", "dBm", "V/V"].includes(unit) ? pla
 const linTicks = (unit) => (u, splits) => {
   const top = Math.max(...splits.map((v) => Math.abs(v || 0)));
   const num = top >= 0.1 && top < 1e4 ? plainNum : tickNum(unit);   // no prefix needed
+  const step = Math.abs(splits[1] - splits[0]);
+  if (step > 0 && num === plainNum && step < top * 2e-6)            // a very narrow sweep: long labels, so every second one
+    return splits.map((v, i) => (v == null || i % 2 ? "" : v.toFixed(Math.min(9, Math.ceil(-Math.log10(step))))));
   return splits.map((v) => (v == null ? "" : num(v)));
 };
 // On log axes uPlot splits every mantissa 1..9 per decade; label only the
@@ -4054,7 +4058,7 @@ function renderCoherent(holder, coh) {
         <tr><th>Modulation</th><td>${coh.name}, ${coh.pattern}, UI ${fmtQty(coh.ui, "s")}</td></tr>
         <tr><th>EVM per cluster</th><td>${clTxt}</td></tr>
         <tr><th>Symbol errors</th><td>${c.sym_errors} of ${c.symbols}</td></tr>
-        <tr><th>Equalizer</th><td>${coh.eq}</td></tr>
+        <tr><th>Equalizer</th><td>${coh.eq === "ls" ? "complex FFE, least squares" : coh.eq}</td></tr>
         <tr><th>Carrier recovery</th><td>${coh.cpr}, frequency offset ${cfo}, lag ${coh.lag}</td></tr>
       </table>
       <div id="link-plot"><canvas></canvas></div>

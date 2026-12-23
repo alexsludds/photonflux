@@ -1,0 +1,116 @@
+{
+  "tw": {
+    "card": "Co-designing a traveling-wave modulator",
+    "names": ["TW_CHAPTERS", "twRun", "TW_KNOBS", "twStats"],
+    "moves": [
+      [{"len": 0.5}, {"len": 0.25}],
+      [{"z0": 75}],
+      [{"nrf": 2.6}],
+      [{"dope": 4, "len": 1.5}],
+      [{"rterm": 35}],
+      [{"len": 2.5}],
+      [{"taps": 15}],
+      [{"bias": 1, "dope": 3}],
+      [{"lock": 15}, {"lock": 30}],
+      [{"lock": 40}, {"laser": 32}],
+      [{"even": true}],
+      [{"len": 2, "z0": 80, "nrf": 2.2, "dope": 4, "rterm": 40, "bias": 1, "lock": 10}]
+    ]
+  },
+  "ft": {
+    "card": "Cancelling reflections with floating taps",
+    "names": ["FT_CHAPTERS", "ftRun", "FT_KNOBS", "ftStats"],
+    "moves": [
+      [{"gap": 40}],
+      [{"pad": 200}],
+      [{"post": 16}, {"post": 22}],
+      [{"g1": 16}, {"g1": 20}],
+      [{"g1": 30}, {"g1": 21}],
+      [{"gap": 29.8}, {"gap": 29.4}],
+      [{"pad": 200}],
+      [{"block": 4096}],
+      [{"groups": 3, "size": 3, "g1": 20, "g2": 12, "g3": 32}]
+    ]
+  },
+  "cdr": {
+    "card": "Designing a clock recovery loop",
+    "needs": ["ft"],
+    "names": ["CD_CHAPTERS", "cdRun", "CD_KNOBS", "cdStats"],
+    "moves": [
+      [{"start": 0}, {"start": -0.08}],
+      [{"start": 0}, {"start": -0.14}],
+      [{"dfe": true}, {"before": true}],
+      [{"kp": 0.002}, {"kp": 0.01}],
+      [{"ki": 3e-08}],
+      [{"late": 2048}, {"kp": 0.0003, "ki": 1e-09}],
+      [{"kp": 0.0005, "ki": 1e-08}],
+      [{"kp": 0.0001}, {"kp": 3e-05}],
+      [{"dfe": true, "before": true}, {"kp": 0.0005, "ki": 1e-08}]
+    ]
+  },
+  "mpi": {
+    "card": "Optical multipath interference",
+    "names": ["MP_CHAPTERS", "mpRun", "MP_KNOBS", "mpStats"],
+    "moves": [
+      [{"refl": -26}],
+      [{"drift": 2}, {"drift": 5}],
+      [{"er": 5}, {"er": 7}],
+      [{"metres": 50}, {"width": 1000000.0}],
+      [{"follow": 1000000.0}, {"width": 100000.0}],
+      [{"n": 4}, {"n": 8}],
+      [{"refl": -22}, {"refl": -25}],
+      [{"clean": 2}, {"clean": 4}],
+      [{"refl": -24, "er": 5}, {"follow": 1000000.0}]
+    ]
+  },
+  "coh": {
+    "card": "Coherent link laser impairments",
+    "names": ["CO_CHAPTERS", "coPlay", "CO_KNOBS", "coStats"],
+    "moves": [
+      [{"fix": 20}, {"fix": 37}],
+      [{"tx": 300000.0}, {"lo": 300000.0}],
+      [{"win": 17}, {"win": 65}],
+      [{"win": 65}, {"win": 17}],
+      [{"pilots": true}, {"win": 33}],
+      [{"km": 100}, {"km": 1000, "edc": true}],
+      [{"km": 1000}],
+      [{"lo": 1000000}, {"lo": 300000}],
+      [{"baud": 128000000000}, {"km": 1000}],
+      [{"win": 33}, {"tx": 3000000}, {"lo": 300000, "pilots": true}]
+    ]
+  },
+  "disp": {
+    "card": "Dispersion in long fiber",
+    "names": ["DS_CHAPTERS", "dsPlay", "DS_KNOBS", "dsStats"],
+    "moves": [
+      [{"nm": 1331}, {"nm": 1311}],
+      [{"km": 2}, {"km": 2.5}],
+      [{"km": 1}, {"km": 0.6}],
+      [{"km": 10}, {"km": 5}],
+      [{"alpha": 0.5}, {"alpha": -0.5}],
+      [{"alpha": -1}, {"alpha": 0.5}],
+      [{"km": 5}, {"alpha": -1}],
+      [{"taps": 31}, {"km": 5}],
+      [{"taps": 129}, {"quiet": true}],
+      [{"field": true}, {"complex": true}],
+      [{"taps": 65}, {"taps": 81}],
+      [{"qam": 16}, {"rate": 53125000000.0}, {"taps": 65}]
+    ]
+  },
+  "vl": {
+    "card": "Vernier ring laser",
+    "names": ["VL_CHAPTERS", "vlPlay", "VL_KNOBS", "vlStats"],
+    "moves": [
+      [{"kappa": 0.05}],
+      [{"r2": 105}, {"r2": 103}],
+      [{"phi": 90}, {"phi": 0}],
+      [{"current": 30}, {"current": 60}],
+      [{"h2": 28}, {"h1": 4, "h2": 32}],
+      [{"both": 10}, {"both": 16, "phi": 440}],
+      [{"alpha": 3}, {"current": 50}],
+      [{"kappa": 0.1}, {"kappa": 0.03}],
+      [{"phi": 60}, {"phi": 100}],
+      [{"r2": 104}, {"kappa": 0.05}, {"phi": 60}, {"current": 100}]
+    ]
+  }
+}

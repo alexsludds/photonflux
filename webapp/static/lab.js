@@ -108,6 +108,155 @@ const labCases = {
     },
     async show() { await runSim(); return ["eye"]; },
   },
+  ft: {
+    example: "13_ctle_copper_channel",
+    title: "Cancelling reflections with floating taps",
+    help: "Two pads echo 21 symbols late. Reach the echo with three movable taps instead of a row of fixed ones.",
+    icon: "M4 52 H96 M10 52 V14 M18 52 V30 M26 52 V42 M34 52 V47 M66 52 V44 M74 52 V60 M82 52 V46 M58 26 V20 H90 V26",
+    init: open => initFtLab(open),
+    name: s => `PAM4 link, pads ${s.gap} mm apart`,
+    apply(sch, s, { analysis }) {
+      labCases["13_ctle_copper_channel"].apply(sch, { loss: 0, post: 0, peaking: s.peaking, noise_rms: s.noise_rms, ffe: s.taps, dfe: 0 });
+      const i = sch.instances;
+      Object.assign(i.PAT1.settings, { ui: s.ui, v0: -2 * s.volts, v1: 2 * s.volts, tr: s.ui * .5 });
+      Object.assign(i.EQ1.settings, { f_p1: s.pole, fp2_mult: 2 });
+      i.CH1 = { ...i.CH1, type: "s2p_channel", settings: { file: s.file, z0: 50, n_poles: 60 } };
+      Object.assign(analysis, { t_stop: 4096 * s.ui, points: 65536 });
+      sch.globals = { ...sch.globals, baud: 1 / s.ui };
+    },
+    async show() {
+      const shown = await labCases["13_ctle_copper_channel"].show();
+      setHint("The editor has no floating taps, so this FFE has a tap at every delay up to the last echo.");
+      return shown;
+    },
+  },
+  cdr: {
+    example: "50_ami_serdes_link",
+    title: "Designing a clock recovery loop",
+    help: "Find the lock point, track a slow crystal and survive the jitter mask, a thousand symbols late.",
+    icon: "M4 44 H16 V20 H28 V44 H40 V20 H52 V44 H64 V20 H76 V44 H88 V20 H96 M22 56 V50 M46 56 V50 M70 56 V50 M14 8 H86 M78 2 L86 8 L78 14",
+    init: open => initCdrLab(open),
+    name: s => `PAM4 receiver, Kp ${s.kp}`,
+    apply(sch, s, { analysis }) {
+      const i = sch.instances;
+      Object.assign(i.TX1.settings, { mode: "pam4", ui: s.ui, tr: s.ui / 2, ami_params: "", v0: -.4, v1: .4, rj_ui: 0, sj_ui: 0, dj_ui: 0 });
+      Object.assign(i.CH1.settings, { loss_db: +s.loss.toFixed(2), f_nyq: .5 / s.ui });
+      i.RX1.settings = { model: "pf_rx", noise_rms: .03,
+        ami_params: `ctle_mode=1 ctle_peaking_db=${s.peak} ctle_fp1=${s.pole} dfe_ntaps=${s.dfe ? 1 : 0} cdr_mode=${s.before ? 3 : 2} cdr_kp=${s.kp} cdr_ki=${s.ki}` };
+      Object.assign(analysis, { t_stop: 8192 * s.ui, points: 65536 });
+      sch.globals = { ...sch.globals, baud: 1 / s.ui };
+    },
+    async show() { await runSim(); return ["link"]; },
+  },
+  "59_tw_mzm_pam4_106g": {
+    title: "Co-designing a traveling-wave modulator",
+    help: "Impedance, velocity, loss and termination of a 106 GBd electrode, then the lock point that trades OMA for extinction ratio.",
+    icon: "M0 32 H12 Q22 32 26 14 H74 Q78 32 88 32 H100 M12 32 Q22 32 26 50 H74 Q78 32 88 32 M26 22 H74 M26 42 H74 M34 22 V42 M42 22 V42 M50 22 V42 M58 22 V42 M66 22 V42",
+    init: open => initTwLab(open),
+    name: d => `106 GBd modulator, ${+(d.length_m * 1e3).toFixed(2)} mm`,
+    apply({ instances: i }, d) {
+      for (const id of ["PN_A", "PN_B"])
+        Object.assign(i[id].settings, { length_m: d.length_m, z0_ohm: d.z0_ohm, n_rf: d.n_rf, rs_ohm_mm: d.rs_ohm_mm, loss_dB_cm: d.loss_dB_cm });
+      const [level1_shift, level2_shift] = d.shifts;
+      Object.assign(i.PA.settings, { v0: d.bias - d.volts, v1: d.bias + d.volts, level1_shift, level2_shift });
+      Object.assign(i.PB.settings, { v0: d.bias + d.volts, v1: d.bias - d.volts, level1_shift, level2_shift });
+      i.LAS.settings.power = d.laser;
+      const { length_m, neff, wavelength_nm } = i.WG_A.settings;             // a quarter wave longer is quadrature
+      i.WG_B.settings.length_m = length_m + (90 + d.lock) / 360 * wavelength_nm * 1e-9 / neff;
+      i.RSA.settings.R = i.RSB.settings.R = d.rsrc;
+      i.RTA.settings.R = i.RTB.settings.R = d.rterm;
+      i.VT.settings.V = d.bias;
+    },
+    async show() { await runSim(); return ["eye", "ptx"]; },
+  },
+  "60_mpi_two_connectors": {
+    title: "Optical multipath interference",
+    help: "Reflections 50 dB down still close a PAM4 eye. Find out why, and write the connector limit.",
+    icon: "M0 32 H100 M28 14 V50 M72 14 V50 M66 24 H34 L42 18 M34 24 L42 30 M34 42 H94 L86 36 M94 42 L86 48",
+    init: open => initMpiLab(open),
+    name: d => `Two connectors at ${d.refl} dB, ${d.metres} m apart`,
+    apply({ instances: i }, d, { analysis }) {
+      const span = 4 * (MP_LAMBDA * 1e9) ** 2 * 1e-9 / (2 * MP_N * d.metres);       // four fringes [nm]
+      i.C1.settings.R = i.C2.settings.R = +(10 ** (d.refl / 10)).toPrecision(4);
+      i.FIB.settings.length_m = d.metres;
+      Object.assign(analysis, { start: 1310 - span / 2, stop: 1310 + span / 2 });
+    },
+    async show() {
+      await runSim();
+      setHint("This is the still picture: how one pair moves the power as the laser drifts. The editor does not add up the pairs or count errors.");
+      return ["plots"];
+    },
+  },
+  "61_coherent_two_lasers": {
+    title: "Coherent link laser impairments",
+    help: "Recover a 16-QAM carrier, undo 2,000 km of dispersion, and learn which laser must be the good one.",
+    icon: "M11 12 h6 M14 9 v6 M35 12 h6 M38 9 v6 M59 12 h6 M62 9 v6 M11 32 h6 M14 29 v6 M35 32 h6 M38 29 v6 M59 32 h6 M62 29 v6 M11 52 h6 M14 49 v6 M35 52 h6 M38 49 v6 M59 52 h6 M62 49 v6 M76 14 A26 26 0 0 1 80 48 M90 44 L80 48 L78 37",
+    init: open => initCohLab(open),
+    name: d => `${d.baud / 1e9} GBd 16-QAM, two lasers`,
+    apply(sch, d, { analysis }) {
+      sch.instances.LTX.settings.linewidth_hz = d.tx;
+      sch.instances.LO.settings.linewidth_hz = d.lo;
+      sch.globals = { ...sch.globals, baud: d.baud };
+      analysis.t_stop = 4096 / d.baud;
+      analysis.noise.bw = 4 * d.baud;
+    },
+    async show() {
+      await runSim();
+      setHint("The editor's fiber cannot hold this much dispersion, so this circuit leaves it out. It shows the lasers, the modulator and the receiver.");
+      return ["link"];
+    },
+  },
+  "64_coherent_long_fiber": {
+    title: "Dispersion in long fiber",
+    help: "Watch fiber close the eye, use chirp for and against it, and find out why only a complex FFE undoes it.",
+    icon: "M2 54 H8 Q14 54 17 10 Q20 54 26 54 H40 Q52 54 68 30 Q84 54 98 54 M34 20 H54 M48 14 L54 20 L48 26",
+    init: open => initDispLab(open),
+    name: d => `${d.qam}-QAM at ${+(d.baud / 1e9).toFixed(1)} GBd, ${d.km} km`,
+    apply(sch, d, analysis) {
+      const i = sch.instances;
+      i.SI.settings.qam = i.SQ.settings.qam = d.qam === 4 ? "qpsk" : "qam" + d.qam;
+      i.RX.settings.ffe_taps = d.taps;
+      // The fiber model holds a limited spread per block. Share the length over enough of them.
+      const spans = Object.keys(i).filter(id => i[id].type === "fiber_cd"), bw = .65 * d.baud, count = Math.ceil(d.km * bw ** 2 / 3.3e22), { FIB1 } = i;
+      for (const id of spans) delete i[id];
+      sch.wires = sch.wires.filter(w => ![w.from, w.to].some(end => spans.includes(end.split(",")[0])));
+      let from = "MOD,pout";
+      for (let n = 1; n <= count; n++) {
+        i["FIB" + n] = { ...FIB1, x: FIB1.x + 140 * (n - 1), settings: { ...FIB1.settings, length_km: d.km / count, fit_bw: bw } };
+        sch.wires.push({ from, to: `FIB${n},p1` });
+        from = `FIB${n},p2`;
+      }
+      sch.wires.push({ from, to: "RX,sig" });
+      for (const id of ["LO", "G5", "RX", "RI", "RQ", "G6"]) i[id].x += 140 * (count - spans.length);
+      sch.globals = { ...sch.globals, baud: d.baud };
+      analysis.t_stop = 4096 / d.baud;
+      analysis.points = 4096 * 8 + 1;
+    },
+    async show() { await runSim(); return ["link"]; },
+  },
+  vl: {
+    example: "33_vernier_dual_ring",
+    title: "Vernier ring laser",
+    help: "Tune it, make it hop, and use the rings to narrow its line from 100 kHz to 200 Hz.",
+    icon: "M4 54 H96 M30 34 m-17 0 a17 17 0 1 0 34 0 a17 17 0 1 0 -34 0 M68 32 m-19 0 a19 19 0 1 0 38 0 a19 19 0 1 0 -38 0 M4 12 H96",
+    init: open => initVlLab(open),
+    name: d => `Rings of ${VL_R1} and ${d.r2} µm`,
+    apply({ instances: i }, d, { analysis }) {
+      for (const [ring, radius] of [["R1", VL_R1], ["R2", d.r2]]) {
+        const half = Math.PI * radius * 1e-6, waves = Math.round(2 * half * 2.4 / VL_LAMBDA);
+        for (const id of ["C1", "C2"]) i[ring + id].settings.coupling = d.kappa;
+        // the index that puts a line at 1310 nm
+        for (const id of ["WA", "WB"]) Object.assign(i[ring + id].settings, { length_m: half, neff: waves * VL_LAMBDA / 2 / half, n_group: VL_NG, loss_dB_cm: VL_LOSS / 100 });
+      }
+      for (const id of ["TT1", "TX1", "TT2", "TX2", "TD"]) i[id].settings.return_loss_db = 80;
+      Object.assign(analysis, { start: 1298, stop: 1322, points: 12001 });
+    },
+    async show() {
+      await runSim();
+      setHint("This is the laser's mirror, both rings in a row, swept over their combs. Example 37 puts such a pair in a loop with gain and lets it lase, which takes minutes.");
+      return ["plots"];
+    },
+  },
 };
 
 function labDocument(doc, spec, design) {

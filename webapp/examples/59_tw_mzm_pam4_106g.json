@@ -1,0 +1,400 @@
+{
+ "title": "Traveling-wave MZM, 106 GBd PAM4",
+ "group": "Lasers & modulators",
+ "description": "106.25 GBd PAM4 into a push-pull silicon Mach-Zehnder modulator with two loaded traveling-wave PN arms: electrode impedance, RF/optical walk-off and junction loss set the eye.",
+ "analysis": {
+  "mode": "transient",
+  "t_stop": 2.82353e-09,
+  "points": 9600,
+  "dtmax": 2.9411764705882354e-13
+ },
+ "schematic": {
+  "globals": {
+   "baud": 106250000000.0
+  },
+  "notes": [
+   {
+    "x": 20,
+    "y": -150,
+    "title": "Traveling-wave MZM, 106.25 GBd PAM4",
+    "lines": [
+     "Each arm swings 1.5 V peak to peak into its line, in opposite directions, around 2 V of",
+     "reverse bias (PA and PB set the open-circuit voltage, twice that). The electrodes end",
+     "in RTA and RTB. WG_B is a quarter wave longer than WG_A, which biases the",
+     "interferometer at quadrature. Try PN_A and PN_B length_m, z0_ohm, n_rf and rs_ohm_mm."
+    ]
+   }
+  ],
+  "instances": {
+   "PA": {
+    "type": "prbs",
+    "x": 380,
+    "y": 30,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs",
+     "order": 7,
+     "v0": 0.5,
+     "v1": 3.5,
+     "tr": 4e-12
+    }
+   },
+   "GA": {
+    "type": "ground",
+    "x": 380,
+    "y": 120,
+    "rot": 0,
+    "settings": {}
+   },
+   "RSA": {
+    "type": "resistor",
+    "x": 460,
+    "y": 20,
+    "rot": 0,
+    "settings": {
+     "R": 50.0
+    }
+   },
+   "PN_A": {
+    "type": "pn_phase_shifter_tw",
+    "x": 560,
+    "y": 110,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.0015,
+     "vpil_vcm": 1.5,
+     "vref": 2.0,
+     "vbi": 0.85,
+     "loss_dB_cm": 14.0,
+     "dloss_dB_cm": 1.0,
+     "cj0_ff_um": 0.3,
+     "rs_ohm_mm": 5.0,
+     "rleak": 1000000000.0,
+     "z0_ohm": 60.0,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2.0,
+     "polarity": 1.0,
+     "n_sections": 0,
+     "neff": 2.4,
+     "n_group": 4.0,
+     "center_wavelength_nm": 1310.0,
+     "wavelength_nm": 1310.0,
+     "transit": "quasi-static"
+    }
+   },
+   "RTA": {
+    "type": "resistor",
+    "x": 700,
+    "y": 60,
+    "rot": 0,
+    "settings": {
+     "R": 50.0
+    }
+   },
+   "GRA": {
+    "type": "ground",
+    "x": 610,
+    "y": 180,
+    "rot": 0,
+    "settings": {}
+   },
+   "PB": {
+    "type": "prbs",
+    "x": 380,
+    "y": 270,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs",
+     "order": 7,
+     "v0": 3.5,
+     "v1": 0.5,
+     "tr": 4e-12
+    }
+   },
+   "GB": {
+    "type": "ground",
+    "x": 380,
+    "y": 360,
+    "rot": 0,
+    "settings": {}
+   },
+   "RSB": {
+    "type": "resistor",
+    "x": 460,
+    "y": 260,
+    "rot": 0,
+    "settings": {
+     "R": 50.0
+    }
+   },
+   "PN_B": {
+    "type": "pn_phase_shifter_tw",
+    "x": 560,
+    "y": 350,
+    "rot": 0,
+    "settings": {
+     "length_m": 0.0015,
+     "vpil_vcm": 1.5,
+     "vref": 2.0,
+     "vbi": 0.85,
+     "loss_dB_cm": 14.0,
+     "dloss_dB_cm": 1.0,
+     "cj0_ff_um": 0.3,
+     "rs_ohm_mm": 5.0,
+     "rleak": 1000000000.0,
+     "z0_ohm": 60.0,
+     "n_rf": 2.4,
+     "rf_loss_dB_cm": 2.0,
+     "polarity": 1.0,
+     "n_sections": 0,
+     "neff": 2.4,
+     "n_group": 4.0,
+     "center_wavelength_nm": 1310.0,
+     "wavelength_nm": 1310.0,
+     "transit": "quasi-static"
+    }
+   },
+   "RTB": {
+    "type": "resistor",
+    "x": 700,
+    "y": 300,
+    "rot": 0,
+    "settings": {
+     "R": 50.0
+    }
+   },
+   "GRB": {
+    "type": "ground",
+    "x": 610,
+    "y": 420,
+    "rot": 0,
+    "settings": {}
+   },
+   "VT": {
+    "type": "vdc",
+    "x": 800,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "V": 2.0
+    }
+   },
+   "GVT": {
+    "type": "ground",
+    "x": 800,
+    "y": 240,
+    "rot": 0,
+    "settings": {}
+   },
+   "LAS": {
+    "type": "cw_laser",
+    "x": 40,
+    "y": 200,
+    "rot": 0,
+    "settings": {
+     "power": 0.016,
+     "wavelength_nm": 1310.0
+    }
+   },
+   "GL": {
+    "type": "ground",
+    "x": 60,
+    "y": 260,
+    "rot": 0,
+    "settings": {}
+   },
+   "DC1": {
+    "type": "dir_coupler",
+    "x": 200,
+    "y": 200,
+    "rot": 0,
+    "settings": {
+     "coupling": 0.5
+    }
+   },
+   "OT1": {
+    "type": "opt_term",
+    "x": 130,
+    "y": 270,
+    "rot": 0,
+    "settings": {}
+   },
+   "WG_A": {
+    "type": "waveguide",
+    "x": 740,
+    "y": 130,
+    "rot": 0,
+    "settings": {
+     "length_m": 2e-05,
+     "loss_dB_cm": 2.0,
+     "neff": 2.4,
+     "n_group": 4.0,
+     "center_wavelength_nm": 1310.0,
+     "wavelength_nm": 1310.0
+    }
+   },
+   "WG_B": {
+    "type": "waveguide",
+    "x": 740,
+    "y": 370,
+    "rot": 0,
+    "settings": {
+     "length_m": 2.0136458333e-05,
+     "loss_dB_cm": 2.0,
+     "neff": 2.4,
+     "n_group": 4.0,
+     "center_wavelength_nm": 1310.0,
+     "wavelength_nm": 1310.0
+    }
+   },
+   "DC2": {
+    "type": "dir_coupler",
+    "x": 880,
+    "y": 220,
+    "rot": 0,
+    "settings": {
+     "coupling": 0.5
+    }
+   },
+   "OT2": {
+    "type": "opt_term",
+    "x": 990,
+    "y": 170,
+    "rot": 0,
+    "settings": {}
+   },
+   "ATT": {
+    "type": "opt_atten",
+    "x": 990,
+    "y": 248,
+    "rot": 0,
+    "settings": {
+     "atten_db": 3.0
+    }
+   },
+   "TP": {
+    "type": "opt_term",
+    "x": 1110,
+    "y": 248,
+    "rot": 0,
+    "settings": {}
+   }
+  },
+  "wires": [
+   {
+    "from": "PA,p2",
+    "to": "GA,p1"
+   },
+   {
+    "from": "PA,p1",
+    "to": "RSA,p1"
+   },
+   {
+    "from": "RSA,p2",
+    "to": "PN_A,e_in"
+   },
+   {
+    "from": "PN_A,e_out",
+    "to": "RTA,p1"
+   },
+   {
+    "from": "RTA,p2",
+    "to": "VT,p1"
+   },
+   {
+    "from": "PN_A,ref",
+    "to": "GRA,p1"
+   },
+   {
+    "from": "PB,p2",
+    "to": "GB,p1"
+   },
+   {
+    "from": "PB,p1",
+    "to": "RSB,p1"
+   },
+   {
+    "from": "RSB,p2",
+    "to": "PN_B,e_in"
+   },
+   {
+    "from": "PN_B,e_out",
+    "to": "RTB,p1"
+   },
+   {
+    "from": "RTB,p2",
+    "to": "VT,p1"
+   },
+   {
+    "from": "PN_B,ref",
+    "to": "GRB,p1"
+   },
+   {
+    "from": "VT,p2",
+    "to": "GVT,p1"
+   },
+   {
+    "from": "LAS,p2",
+    "to": "GL,p1"
+   },
+   {
+    "from": "LAS,p1",
+    "to": "DC1,p1"
+   },
+   {
+    "from": "DC1,p2",
+    "to": "OT1,p1"
+   },
+   {
+    "from": "DC1,p3",
+    "to": "PN_A,p1"
+   },
+   {
+    "from": "DC1,p4",
+    "to": "PN_B,p1"
+   },
+   {
+    "from": "PN_A,p2",
+    "to": "WG_A,p1"
+   },
+   {
+    "from": "PN_B,p2",
+    "to": "WG_B,p1"
+   },
+   {
+    "from": "WG_A,p2",
+    "to": "DC2,p1"
+   },
+   {
+    "from": "WG_B,p2",
+    "to": "DC2,p2"
+   },
+   {
+    "from": "DC2,p3",
+    "to": "OT2,p1"
+   },
+   {
+    "from": "DC2,p4",
+    "to": "ATT,p1"
+   },
+   {
+    "from": "ATT,p2",
+    "to": "TP,p1"
+   }
+  ],
+  "probes": [
+   {
+    "name": "ptx",
+    "at": "ATT,p2",
+    "color": "#e6862c"
+   },
+   {
+    "name": "vline",
+    "at": "PN_A,e_in",
+    "color": "#6ecbf5"
+   }
+  ]
+ }
+}

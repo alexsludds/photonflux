@@ -297,7 +297,9 @@ class WasmLibrary:
         for a in args:
             if isinstance(a, np.ndarray) and not a.flags.c_contiguous:
                 raise TypeError("the engine takes contiguous arrays")
-        return self.host.call(name, *args)
+        # (a NumPy scalar would arrive as an array of one)
+        return self.host.call(name, *(a.item() if isinstance(a, np.generic) else a
+                                      for a in args))
 
 
 # what the core exports beside the functions of Library.signatures

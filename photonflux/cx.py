@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -913,6 +914,7 @@ def _lower_cached(
         str(binary.stat().st_mtime_ns) if binary.exists() else "",
     )
     cache = CACHE_DIR / f"{class_name.lower()}_{key}.py"
+    _PORTABLE[cache] = lowered_name(va_text, class_name, static_params, differentiable_params)
     if cache in _LOADED:
         return _LOADED[cache]
     if not cache.exists():
@@ -946,6 +948,13 @@ def lowered_name(va_text: str, class_name: str, static_params: dict[str, float],
     return f"{class_name.lower()}_{key}.py"
 
 
+def write_lowered(folder: Path) -> None:
+    """Save the models compiled so far for a copy of photonflux without the compiler."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for cache, name in _PORTABLE.items():
+        shutil.copy(cache, folder / name)
+
+
 def _load(cache: Path, class_name: str) -> Any:
     """The component class in a file of emitted source."""
     from . import nojax
@@ -973,6 +982,7 @@ def _load(cache: Path, class_name: str) -> Any:
 # every lowering input, so a repeat cx.va() returns the same class instead of
 # re-exec'ing the emitted source (~50 ms per model, and a new class each time).
 _LOADED: dict[Path, Any] = {}
+_PORTABLE: dict[Path, str] = {}         # their file names for write_lowered
 
 
 # ---------------------------------------------------------------------------

@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 __all__ = ["active", "install"]
@@ -51,7 +51,7 @@ def install(components: Path) -> None:
     if "jax" in sys.modules and not active():
         raise RuntimeError("JAX is already in use")
     _module("jax", _photonflux=True, jit=arrays.jit, Array=arrays.Traced,
-            clear_caches=lambda: None)
+            clear_caches=lambda: None, config=SimpleNamespace(update=lambda *setting: None))
     sys.modules["jax.numpy"] = sys.modules["jax"].numpy = arrays
     _module("jax.nn", sigmoid=arrays.sigmoid)
     _module("jax.tree_util", tree_map=arrays.tree_map)

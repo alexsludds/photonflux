@@ -23,7 +23,7 @@ import simulate
 import wavesrc
 from catalog import CATALOG
 from photonflux import ami_export
-from photonflux.engine import Unsupported, from_circulax
+from photonflux.engine import EngineError, Unsupported, from_circulax
 from photonflux.native import Unavailable
 from simulate import NetlistError
 
@@ -175,9 +175,10 @@ def _time_step(engine, start: np.ndarray, dt: float, ui: float, output: dict
     return 2 * ui / NSPUI / m, change
 
 
-def _check(done, circuit, meta, source, spec: dict, dt: float, mid: float, swing: float,
-           output: dict, gain: float, ui: float, settle: int, log: list) -> dict | None:
-    """Two comparisons of the compiled model: with the app's transient of the
+def _check(done, circuit, pattern, start: np.ndarray, spec: dict, dt: float,
+           mid: float, swing: float, output: dict, gain: float, ui: float, settle: int
+           ) -> dict | None:
+    """Two comparisons of the compiled model: with the app's own transient of the
     schematic at half the time step, on the source's own pattern; and with its
     own linear model (AMI_Init's), on random data of the full swing."""
     from photonflux.ibisami import AmiModel, host_platform
@@ -187,9 +188,13 @@ def _check(done, circuit, meta, source, spec: dict, dt: float, mid: float, swing
     if lib is None:
         return None
     ts, n = ui / NSPUI, CHECK_UI * NSPUI
+    source = pattern.sources[pattern.source(spec["input"])]
     drive = (source.k0 + source.k1 * np.interp(np.arange(1, n + 1) * ts, source.t, source.v)
              - mid) / swing
     with AmiModel(lib, done.ami, kind="tx" if spec["kind"] == "tx" else "rx") as model:
+        levels = 4 if model.params["Modulation"] == "PAM4" else 2
+        data = np.repeat(np.random.default_rng(1).integers(0, levels, CHECK_UI), NSPUI
+                         ) / (levels - 1) - 0.5
         impulse = np.zeros(min(max(32, 2 * settle), 512) * NSPUI)
         impulse[0] = 1.0 / ts
         began = time.perf_counter()
@@ -197,20 +202,22 @@ def _check(done, circuit, meta, source, spec: dict, dt: float, mid: float, swing
         init = time.perf_counter() - began
         got = model.getwave(drive).wave
         wave = time.perf_counter() - began - init
-        levels = 4 if model.params["Modulation"] == "PAM4" else 2
-        data = np.repeat(np.random.default_rng(1).integers(0, levels, CHECK_UI), NSPUI
-                         ) / (levels - 1) - 0.5
-        model.init(impulse, ts, ui)
-        bent = model.getwave(data).wave
-    # (both have been at the first value for ever)
+        x = np.concatenate([drive, data])
+        if init < 5.0:                # start again: slow circuits remember the pattern
+            model.init(impulse, ts, ui)
+            x = data
+        random = model.getwave(data).wave
+    # (the circuit has been at the first value for ever)
     pulse = np.ravel(first.impulse)[:len(impulse)] * ts
-    linear = fftconvolve(data - data[0], pulse)[:n] + data[0] * pulse.sum()
-    # (a receiver in the schematic is not part of the model)
-    res = simulate._run_transient(circuit, {**meta, "ami_rx": {}}, {
-        "solver": "bdf2", "dtmax": ts / math.ceil(ts / dt * (1 - 1e-9)) / 2,
-        "t_stop": n * ts, "points": n + 1, "max_points": n + 1}, log)
-    traces = {tr["name"]: np.asarray(tr["values"])[1:] for tr in res["traces"]}
-    want = gain * sum(w * traces[p] for p, w in output.items())
+    linear = fftconvolve(x - x[0], pulse)[len(x) - n:len(x)] + x[0] * pulse.sum()
+    times, y0 = np.arange(n + 1) * ts, np.zeros(pattern.total)
+    y0[pattern.kept] = start
+    run = simulate._fast_bdf2(
+        circuit, t1=n * ts, dt=ts / math.ceil(ts / dt * (1 - 1e-9)) / 2, y0=y0, ts=times,
+        ports=list(output), params=None, on_time=None)
+    # (circuits that solver does not take)
+    run = run or pattern.transient(t1=n * ts, dt=dt / 2, ts=times, ports=list(output), y0=start)
+    want = gain * sum(w * np.asarray(run.port(p)).real for p, w in output.items())[1:]
 
     def off(a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
         """rms of a - b, in volts and relative (their means are mid levels)"""
@@ -218,10 +225,28 @@ def _check(done, circuit, meta, source, spec: dict, dt: float, mid: float, swing
         return float(np.std(a - b)), float(np.std(a - b) / max(np.std(b), 1e-300))
 
     rms, relative = off(got, want)
-    return {"ui": CHECK_UI, "rms_v": rms, "relative": relative, "linear": off(linear, bent)[1],
+    return {"ui": CHECK_UI, "rms_v": rms, "relative": relative,
+            "linear": off(linear, random)[1],
             "us_per_ui": wave / CHECK_UI * 1e6, "init_s": init,
             "levels": {k: v for k, v in (first.params_out or {}).items()
                        if isinstance(v, float)}}
+
+
+def _start(circuit, meta, engine, like=None, log=None) -> np.ndarray:
+    """The engine's operating point; from that of a circuit with the same nets,
+    ``like`` (engine, its operating point), where that is close enough."""
+    if like is not None:
+        other, y = like
+        guess = np.zeros(engine.n)
+        for net, parts in engine.ports.items():
+            for k, j in zip(parts, other.ports.get(net, (None, None))):
+                if k is not None and j is not None and k >= 0 and j >= 0:
+                    guess[k] = y[j]
+        try:
+            return engine.dc(guess, tol=1e-9)
+        except EngineError:
+            pass
+    return np.asarray(simulate._dc_solve(circuit, meta, log))[engine.kept]
 
 
 def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
@@ -274,10 +299,9 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
     for s in engine.sources:
         if s.name != spec["input"] and s.row >= 0 and s.t is not None and len(s.t) > 2:
             s.period = float(s.t[-1])
-    dt, change = _time_step(
-        pattern, np.asarray(simulate._dc_solve(real, real_meta, None))[pattern.kept],
-        simulate.bdf2_step(analysis, real_meta), ui, output)
-    start = np.asarray(simulate._dc_solve(circuit, meta, log))[engine.kept]
+    start = _start(circuit, meta, engine, log=log)
+    first = _start(real, real_meta, pattern, (engine, start))
+    dt, change = _time_step(pattern, first, simulate.bdf2_step(analysis, real_meta), ui, output)
     gain, settle, still = _step_response(engine, spec["input"], swing, start, dt, ui, output)
     if settle >= MAX_SETTLE:
         log.append(f"the output still moves {MAX_SETTLE} UI after a step: the model is "
@@ -304,8 +328,8 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
               "missing": done.missing, "dt": dt, "dt_error": change, "mid": mid, "swing": swing,
               "inverted": gain < 0, "ignore_bits": settle, "rx_noise": noise,
               "unknowns": engine.n, "check": None}
-    report["check"] = _check(done, real, real_meta, pattern.sources[pattern.source(spec["input"])],
-                             spec, dt, mid, swing, output, gain, ui, settle, log)
+    report["check"] = _check(done, real, pattern, first, spec, dt, mid, swing,
+                             output, gain, ui, settle)
     (done.folder / "README.txt").write_text(_readme(done, spec, report, knobs, title))
     return done, report
 

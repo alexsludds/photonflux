@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import datetime
 import re
-import shutil
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -225,12 +224,13 @@ def _build(folder: Path, platform: str, out: Path) -> None:
     options += [] if platform.startswith("windows") else ["-fPIC"]
     options += ["-s"] if platform.startswith("linux") else []
     options += [] if here else ["-target", target, *([tune] if tune else [])]
-    with tempfile.TemporaryDirectory() as tmp:
+    # (moved into place: a library that is in use must not change under its user)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         made = Path(tmp, out.name)
         run_compiler([*cc, *options, "-shared", "-I", str(folder),
                       *(str(folder / f) for f in ("model.c", "ami.c", "core.c")),
                       "-o", str(made), *([] if platform.startswith("windows") else ["-lm"])])
-        shutil.copy2(made, out)
+        made.replace(out)
 
 
 def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,

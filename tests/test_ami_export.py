@@ -130,6 +130,16 @@ def test_sources_compile_on_their_own(mzm_link, tmp_path):
                     "-o", str(tmp_path / "m.so"), "-lm"], check=True)
 
 
+def test_exporting_again_leaves_a_library_in_use_alone(mzm_link, tmp_path):
+    """macOS kills a process whose loaded library is overwritten."""
+    done, _ = mzm_link
+    lib = tmp_path / "model-x.so"
+    lib.write_bytes(b"in use")
+    held = lib.open("rb")
+    ami_export._build(done.folder / "src", HERE, lib)
+    assert held.read() == b"in use" and lib.stat().st_size > 1000
+
+
 def test_inverting_link_is_turned_back(tmp_path):
     """Example 17's fiber link inverts; the model's output rises with its input."""
     sch, analysis = _doc("17")

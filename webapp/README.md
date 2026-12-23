@@ -416,6 +416,11 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   `AMI_GetWave` on the waveform (its own CDR, counted BER, adaptation
   trace). `Parameters` overrides the `.ami` defaults (`name=value`). See
   [docs/ibis-ami.md](../docs/ibis-ami.md).
+* **Export as IBIS-AMI model…** (main menu): the schematic as a model for other
+  signal-integrity tools. Choose the source the tool replaces, the output probe
+  (or a pair) and up to 64 parameters to offer. The dialog reports how far the
+  compiled model is from the app's own transient. See
+  [Exporting a circuit as a model](../docs/ibis-ami.md#exporting-a-circuit-as-a-model).
 
 * **PRBS / pattern source**: PRBS7/9/11/15/23/31 (same LFSR taps as the
   companion time-domain serdes codebase), NRZ or Gray-coded PAM4, raised-
@@ -886,6 +891,8 @@ Server core
 Signals, waveforms & link post-processing
   wavesrc.py         PRBS/PWL waveform builders + noise banks
   linkpost.py        BER/Q/bathtub link report, RX LS-EQ, pulse/COM, eye metric
+  amilink.py         the IBIS-AMI Tx source and Rx report
+  amiexport.py       a schematic as an IBIS-AMI model (/api/ami_export)
   exprs.py           derived-trace expression engine (whitelisted AST)
   optimize.py        Nelder-Mead parameter optimizer + FD sensitivities
   bayesopt.py        BoTorch Bayesian optimizer (flow Optimize, method bayes)

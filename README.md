@@ -198,7 +198,14 @@ photonflux's own BSD-3 `pf_tx` / `pf_rx` (FFE; CTLE, AGC, FFE, DFE,
 bang-bang / Mueller-Muller CDR, NRZ / PAM4, cold-start LMS adaptation), the
 public ibisami and SiSoft
 reference models, and any vendor kit dropped into `examples/ibis_ami/vendor/`.
-Linux-only (even 32-bit) vendor binaries run in a Docker container. The
+Linux-only (even 32-bit) vendor binaries run in a Docker container.
+
+It also works the other way round: `python -m photonflux ami export link.json`
+(or **Export as IBIS-AMI model…** in the app) writes a schematic, optics
+included, as an IBIS-AMI receiver, transmitter or redriver for other
+signal-integrity tools. The model simulates the circuit's own nonlinear
+equations in dependency-free C, with libraries for Linux, Windows and macOS,
+and is [checked against the app's transient](docs/ibis-ami.md#exporting-a-circuit-as-a-model). The
 [examples README](examples/ibis_ami/README.md) catalogs the freely available
 models and the six example studies; [docs/ibis-ami.md](docs/ibis-ami.md) has
 the design notes.
@@ -284,6 +291,9 @@ photonflux/       Python package — the circulax bridge (the only simulator)
   ibisami.py      IBIS-AMI models: PyAMI parsing, in-process / container execution
   ami_build.py    builds the IBIS-AMI models for this machine
   serdes.py       link engine: statistical eye, BER, bathtubs, GetWave flow
+  engine/         the circuit solver as portable C, with device code generated
+                  from the JAX models
+  ami_export.py   writes a circuit out as an IBIS-AMI model
   cli.py          `python -m photonflux doctor` / `flow <testbench.json>` / `ami ...`
 webapp/           browser schematic editor + stdlib simulation server
   server.py       serves the static UI and POST /api/run (single origin)

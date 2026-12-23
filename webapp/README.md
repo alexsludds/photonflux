@@ -300,7 +300,8 @@ equalizer, and shows on its own what group delay variation does and how the taps
 transient, because the stress that matters appears only while the output moves.
 
 **Transistors on a wave** builds a distributed amplifier: artificial lines, velocity match, the best number
-of cells, cascode cells and noise, against a single transistor of the same width and power.
+of cells, cascode cells and noise, against a single transistor of the same width and power. Its last chapter
+drives the 300 fF of a ring modulator at 40 Gb/s and shows when lines beat a single stage with peaking coils, and what they cost.
 
 **A driver inside the modulator** joins that amplifier with the traveling-wave modulator on one chip: a gate line between the
 arms, NFETs tapped along both electrodes, and a head resistor, tapered widths and a tapered electrode that equalize what the light sees. A doping slider then trades

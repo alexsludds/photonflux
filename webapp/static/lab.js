@@ -362,9 +362,9 @@ Object.assign(labCases, {
     init: open => initDrvLab(open),
   },
   da: {
-    ...labFets(() => daBuild, d => `Distributed amplifier, ${d.n} cells`),
+    ...labFets(() => daBuild, d => d.drive ? `Ring driver, ${d.n ? d.n + " cells" : "one transistor"}` : `Distributed amplifier, ${d.n} cells`),
     title: "Transistors on a wave",
-    help: "Hide transistor capacitance in two transmission lines and triple the bandwidth of SKY130, then find what it costs.",
+    help: "Hide transistor capacitance in two transmission lines and triple the bandwidth of SKY130, then drive a ring modulator and find what it costs.",
     icon: "M4 12 H14 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H48 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H96 M4 54 H14 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H48 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H96 M42 12 V26 H34 M34 22 V38 M30 22 V38 M30 30 H26 V54 M34 34 H42 V42 M78 12 V26 H70 M70 22 V38 M66 22 V38 M66 30 H62 V54 M70 34 H78 V42",
     init: open => initDaLab(open),
   },

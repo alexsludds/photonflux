@@ -224,7 +224,7 @@ def main() -> None:
     print(f"transient: {p.size} points in {time.time() - t0:.0f} s")
 
     kw = dict(s_noise_mW=args.s_noise, ser=args.ser, strict=False)
-    raw = tdec.measure_pam4(p, dt, spec.baud, ffe_taps=0, **kw)
+    raw = tdec.measure_pam4(p, dt, spec.baud, ffe_taps=0, symbols=sym, **kw)
     def progress(i, n, v, best):
         print(f"  TDECQ search {i:3d}/{n}: {describe_score(v):>22s}   "
               f"best: {describe_score(best)}", flush=True)
@@ -250,7 +250,7 @@ def main() -> None:
     if eq.get("dfe_b"):
         print("  DFE b         " + "  ".join(f"{b:+.3f}" for b in eq["dfe_b"]))
     for v in eq.get("eq_violations") or []:
-        print(f"  outside 802.3dj reference equalizer: {v}")
+        print(f"  outside {std} reference equalizer: {v}")
 
     OUT.mkdir(exist_ok=True)
     try:

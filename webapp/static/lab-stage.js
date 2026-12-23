@@ -12,7 +12,8 @@ const labText = s => s.replace(/\s+/g, " ").trim();
 // Fold a record into a two-UI eye with its sampling instant in the middle.
 // Overlaps add up, so the paths most symbols take glow brightest.
 // `eyes` marks openings at that instant: [{ top, bottom, open, cut, label }].
-function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13) {
+// `back` is a picture to stretch over the canvas first.
+function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13, back) {
   const ratio = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
   if (!W || !H) return;
   if (canvas.width !== Math.round(W * ratio)) canvas.width = Math.round(W * ratio);
@@ -20,6 +21,7 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13) {
   const g = canvas.getContext("2d");
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   g.clearRect(0, 0, W, H);
+  if (back) g.drawImage(back, 0, 0, W, H);
   const y = a => H - (a - lo) / (hi - lo) * H;
   g.globalCompositeOperation = "lighter";
   g.strokeStyle = `rgba(${rgb},${glow})`;
@@ -52,10 +54,11 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13) {
 
 // lab = {
 //   id, title, about              dialog id, heading, "What this includes" text
-//   knobs: { name: { label, values, show(v) } }
+//   knobs: { name: { label, values, show(v) } }      values [false, true] make a switch, which needs no show
 //   chapters: [{ name, start: {knob: value}, knobs: [names], text, ask,
 //                answers: [[label, reply(state), right]], goal(state) -> [met, message],
-//                spec(state) -> [[ok, what, got]] }]
+//                spec(state) -> [[ok, what, got]], math(state) -> HTML with TeX in $ or $$,
+//                edit: true to offer the editor here as in the last chapter }]
 //   stage, extra                  HTML of the plots, and of a block above the buttons
 //   run(values) -> result         measured design; the same object for the same values
 //   draw(state, q)                redraw everything after a change or a resize
@@ -63,7 +66,7 @@ function labDrawEye(canvas, v, phase, [lo, hi], rgb, eyes = [], glow = .13) {
 // }
 // state = { now, values, chapter, last, met, answered, base, tried, found, revealed }
 function labStage(lab) {
-  const { chapters, knobs } = lab, last = chapters.length - 1;
+  const { chapters, knobs } = lab, last = chapters.length - 1, isSwitch = k => k.values[0] === false;
   const box = document.createElement("dialog");
   box.id = lab.id;
   box.className = "lab-stage";
@@ -74,17 +77,19 @@ function labStage(lab) {
     <div class="rl-body">
       <section class="rl-side">
         <h3></h3><p class="rl-text"></p><p class="rl-ask"></p><div class="rl-answers"></div>
-        ${Object.entries(knobs).map(([name, k]) => `<label class="rl-knob" data-knob="${name}"><span>${k.label}<output></output></span>
-          <input type="range" min="0" max="${k.values.length - 1}"></label>`).join("")}
+        ${Object.entries(knobs).map(([name, k]) => `<label class="rl-knob" data-knob="${name}">${isSwitch(k)
+          ? `<span>${k.label}<input type="checkbox" role="switch"></span>`
+          : `<span>${k.label}<output></output></span><input type="range" min="0" max="${k.values.length - 1}">`}</label>`).join("")}
         <ul class="rl-spec"></ul><p class="rl-say" role="status"></p>${lab.extra || ""}
         <div class="rl-go"><button class="rl-next">Next</button><button class="rl-edit">Open this design in the editor</button></div>
+        <div class="rl-math"></div>
         <details><summary>What this includes</summary><p>${lab.about}</p></details>
       </section>
       <section class="rl-stage">${lab.stage}</section>
     </div>`;
   document.body.append(box);
   const q = s => box.querySelector(s), knob = name => q(`[data-knob="${name}"]`);
-  let s = null, done = new Set(), reply = null, frame = 0;
+  let s = null, done = new Set(), reply = null, frame = 0, moved = {};
 
   function go(values) {
     s.values = { ...s.values, ...values };
@@ -105,15 +110,23 @@ function labStage(lab) {
       if (i === s.chapter) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
     }
     for (const [name, k] of Object.entries(knobs)) {
+      const input = knob(name).querySelector("input");
+      if (isSwitch(k)) { input.checked = s.values[name]; continue; }
       knob(name).querySelector("output").textContent = k.show(s.values[name]);
-      knob(name).querySelector("input").value = k.values.indexOf(s.values[name]);
+      input.value = k.values.indexOf(s.values[name]);
     }
     q(".rl-spec").innerHTML = (c.spec?.(s) || []).map(([ok, what, got]) =>
       `<li class="${ok ? "ok" : ""}"><span>${ok ? "✓" : "✗"} ${what}</span><b>${got}</b></li>`).join("");
+    q(".rl-math").hidden = !c.math;
+    if (c.math) {
+      q(".rl-math").innerHTML = c.math(s);
+      renderMathInElement(q(".rl-math"), { throwOnError: false,
+        delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }] });
+    }
     q(".rl-say").textContent = labText(message || reply?.(s) || "");
     q(".rl-say").classList.toggle("met", met);
     q(".rl-next").hidden = s.last || !done.has(s.chapter);
-    q(".rl-edit").hidden = !s.last;
+    q(".rl-edit").hidden = !(s.last || c.edit);
     lab.draw(s, q);
   }
   function enter(i) {
@@ -147,9 +160,10 @@ function labStage(lab) {
   });
   for (const [name, k] of Object.entries(knobs)) {
     knob(name).querySelector("input").oninput = e => {
-      const value = k.values[e.target.value];
+      const value = isSwitch(k) ? e.target.checked : k.values[e.target.value];
+      moved[name] = value;
       cancelAnimationFrame(frame);       // a fast drag only solves its latest position
-      frame = requestAnimationFrame(() => go({ [name]: value }));
+      frame = requestAnimationFrame(() => { const values = moved; moved = {}; go(values); });
     };
   }
   q(".rl-next").onclick = () => enter(s.chapter + 1);

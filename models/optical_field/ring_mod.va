@@ -39,13 +39,17 @@
 //     alpha  = loss_db_m * ln(10)/10          power attenuation [1/m]
 //     1/tau_i = alpha * v_g / 2               intrinsic (junction loss)
 //     1/tau_e = kappa2 / (2*T_rt)             coupling (bus, power coupling kappa2)
+//
+// A drop (monitor) bus takes light out of the ring as loss does, so it adds
+// kappa2_drop / (2*T_rt) to 1/tau_i. Its port is not modelled.
+//
 //     kappa^2 = 2/tau_e
 //
 // Steady state through-port transmission is the Lorentzian
 //
 //     |H|^2 = ((1 - tau*kappa^2)^2 + (tau*delta)^2) / (1 + (tau*delta)^2)
 //
-// critically coupled (perfect null) when kappa2 = alpha*L; over/under-coupled
+// critically coupled (perfect null) when kappa2 = alpha*L + kappa2_drop; over/under-coupled
 // dips bottom out at ((1 - tau*kappa^2))^2. Being an ODE, the model also
 // captures the photon-lifetime-limited modulation bandwidth f_opt/Q_loaded.
 //
@@ -71,6 +75,7 @@ module ring_mod(in_re, in_im, out_re, out_im, vp, vn, gnd);
     parameter real n_eff         = 2.4    from (0:inf);  // effective index (mode order)
     parameter real loss_db_m     = 7000.0 from (0:inf);  // junction propagation loss [dB/m]
     parameter real kappa2        = 0.10   from (0:1);    // bus power coupling |kappa|^2
+    parameter real kappa2_drop   = 0.0    from [0:1);    // drop-bus power coupling (0 = no drop bus)
     parameter real dl_dv_pm      = 45.0;                 // resonance shift [pm/V]
     parameter real cj_ff_um      = 0.5    from [0:inf);  // junction cap [fF/um]
     parameter real rleak         = 1e8    from (0:inf);  // junction leakage [ohm]
@@ -81,7 +86,7 @@ module ring_mod(in_re, in_im, out_re, out_im, vp, vn, gnd);
     localparam real v_g       = `P_C0 / n_g;
     localparam real t_rt      = circ / v_g;
     localparam real alpha_m   = loss_db_m * `M_LN10 / 10.0;          // power attenuation [1/m]
-    localparam real inv_tau_i = alpha_m * v_g / 2.0;                 // amplitude decay, loss
+    localparam real inv_tau_i = alpha_m * v_g / 2.0 + kappa2_drop / (2.0 * t_rt);  // amplitude decay, loss + drop
     localparam real inv_tau_e = kappa2 / (2.0 * t_rt);               // amplitude decay, coupling
     localparam real cj        = cj_ff_um * 1e-15 * radius_um * 2.0 * `M_PI;  // [F]
 

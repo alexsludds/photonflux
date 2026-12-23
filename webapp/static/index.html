@@ -99,8 +99,8 @@
   <aside id="sidepanel">
     <div id="rail" class="seg" role="tablist" aria-label="Left panel">
       <button type="button" role="tab" class="rail-btn on" data-panel="parts" title="Parts (I)">Parts</button>
-      <button type="button" role="tab" class="rail-btn" data-panel="library" title="Example circuits and guided experiments (E)">Library</button>
-      <button type="button" role="tab" class="rail-btn" data-panel="learn" title="Interactive lessons (L)">Learn</button>
+      <button type="button" role="tab" class="rail-btn" data-panel="library" title="Example circuits (E)">Library</button>
+      <button type="button" role="tab" class="rail-btn" data-panel="learn" title="Guided experiments and lessons (L)">Learn</button>
     </div>
     <div id="palette" class="sp-pane" data-pane="parts">
     <div class="search-field">
@@ -254,7 +254,7 @@
                     <option value="256x1024">fast</option>
                     <option value="512x2048">fine</option>
                   </select></label>
-                <label class="chk tq-pam" title="Keep the equalizer inside the lane rate's reference-equalizer limits: at 200G/lane the IEEE P802.3dj D3.2 Table 180-16 limits (main tap 0.9 - b(1) to 2.5, per-tap ratios, pre/post difference incl. the DFE tap, DFE 0-0.33); at 100G/lane 802.3cd sets none beyond taps summing to 1, so this has no effect there. The TDECQ-optimal search stays inside them; MMSE/LMS taps are projected into them; manual taps report any violation. Unchecked at 200G/lane, the search can 'win' with low-pass taps (C_eq &lt; 1) that close the eye."><input type="checkbox" id="tq-limits" checked> Keep taps inside the standard's limits</label>
+                <label class="chk tq-pam" title="Keep the equalizer inside the lane rate's reference-equalizer limits: at 200G/lane the IEEE P802.3dj D3.2 Table 180-16 limits (main tap 0.9 - b(1) to 2.5, per-tap ratios, pre/post difference incl. the DFE tap, DFE 0-0.33); at 100G/lane 802.3cd limits: main tap at least 0.8 and the largest, at most 2 pre-cursors, taps summing to 1. The TDECQ-optimal search stays inside them; MMSE/LMS taps are projected into them; manual taps report any violation. Unchecked, the search can 'win' with low-pass taps (C_eq &lt; 1) that close the eye."><input type="checkbox" id="tq-limits" checked> Keep taps inside the standard's limits</label>
                 <label class="chk tq-pam" title="Adapt against the PRBS source's known pattern (a TDECQ scope knows its test pattern). Off = decision-directed."><input type="checkbox" id="tq-pattern" checked> Train on the known pattern</label>
                 </div>
               </details>
@@ -521,6 +521,8 @@
 <script src="/ring-lab.js"></script>
 <script src="/eq-lab.js"></script>
 <script src="/lock-lab.js"></script>
+<script src="/mrm-lab.js"></script>
+<script src="/mlsd-lab.js"></script>
 <script src="/lab.js"></script>
 <script src="/instrument.js"></script>
 <script src="/robust.js"></script>

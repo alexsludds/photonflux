@@ -129,8 +129,8 @@ examples and the parts of the open circuit. `E` opens the Library, `L` opens Lea
 ## Learn, Library and writing lessons
 
 The left panel has three tabs. **Parts** is the component palette. **Library**
-holds the guided experiments, then every reference testbench in `examples/`, in
-collapsible groups with a search. **Learn** holds the interactive lessons,
+holds every reference testbench in `examples/`, in collapsible groups with a
+search. **Learn** holds the guided experiments, then the interactive lessons,
 grouped into chapters.
 
 A **lesson** is a slide deck tied to a live testbench. Opening one loads its
@@ -163,7 +163,7 @@ open lesson rewords its slides in place.
 
 ## Experiments
 
-Open the **Library** tab in the left panel. The guided experiments are at the top.
+Open the **Learn** tab in the left panel. The guided experiments are at the top.
 
 **Can SKY130 drive a ring at 53 GBd?** opens a full-screen challenge in four steps. Start from a
 closed optical eye, find what closes it, size the SKY130 driver, place the laser,
@@ -173,6 +173,23 @@ PDK. **Open this design in the editor** solves the chosen circuit live. That
 needs the SKY130 PDK, and a transistor size the machine has not seen before can
 take minutes to compile. After changing example 45 or its device models,
 refresh the saved runs with `python scripts/capture_ring_lab.py`.
+
+**Designing a ring transmitter** has nine steps on example 46's 53 GBd PAM4 ring, with a slower
+driver of 27 GHz. The first shows the testbench: the signal's path, and where each score is read.
+Then find the laser position that is best for RLM, for TDECQ (the PAM4 form of TDEC) and for bit
+error rate, and see that they differ. The detuning sweep marks the best point of each, and of
+extinction ratio, OMA and OMA − TDECQ, among detunings with 3.5 dB of extinction ratio. Then choose
+bus coupling, ring radius, drop coupling and laser power. Next, rescue a transmitter whose driver sits on a
+ringing bond wire, which closes its eye: choose the pre- and post-cursor taps of its FFE (the lab finds the
+values), balance TDECQ against OMA, see that tuning for TDECQ alone gives away too much OMA, and leave the rest
+of the intersymbol interference to the receive FFE. Then switch on level correction, which holds
+RLM at 1, and finish with one design that meets every target. Buttons there load the best design
+for RLM, TDECQ, OMA − TDECQ or bit error rate alone. `mrm-lab.js` solves the ring's field equation
+for a 256-symbol pattern in milliseconds; finding four transmit taps takes up to two seconds. `tests/test_mrm_lab.py` holds the light to the
+circuit solver and OMA and TDECQ to stateye. The receiver, bend loss and heating are assumptions,
+listed in `MR_MORE`. **Open this design in the editor** solves the transmitter live and shows its
+eye. It sets parameters that any schematic can use: `kappa2_drop` on the ring modulator, and
+`level1_shift` and `level2_shift` on the pattern source.
 
 **Reopening a PAM4 electrical eye with equalization** has six steps. See why a lossy trace
 closes the eyes, then reopen them with a transmit FFE, a CTLE, a receive FFE
@@ -186,6 +203,15 @@ decisions.
 **Open this design in the editor** adds the matching ADC, FFE and DFE blocks,
 solves the circuit live and shows the Link report. After changing example 13
 or its models, run `python scripts/capture_eq_lab.py`.
+
+**Understanding MLSD** is its sequel, in six steps, on a modern link: 100 GBd PAM4 over a trace that
+loses 35 dB at 50 GHz. Speed it up until the FFE's noise breaks it, leave a post-cursor for a DFE, watch one wrong decision cause the
+next, then recover the link with maximum-likelihood sequence detection (MLSD) and see what its
+memory costs. The formulas are derived step by step, with the current design's numbers.
+The lab decides 400,000 random symbols per setting and counts the errors. It uses the saved responses in
+`mlsd-lab.json`, which also give the response at other symbol rates. After changing example 13 or its
+models, run `python scripts/capture_mlsd_lab.py`.
+The editor has no MLSD block, so **Open this design in the editor** shows the FFE and DFE receiver.
 
 **Keeping a ring on its laser** has six steps. Watch heat pull example 58's self-heating
 ring off its laser, find the resonance with a heater sweep, then build the controller
@@ -247,7 +273,9 @@ With the server running and Playwright Chromium installed, run from the repo roo
 node --test tests/*.test.cjs
 python scripts/check_experiments.py --server http://localhost:8642
 python scripts/check_ring_lab.py --server http://localhost:8642
+python scripts/check_mrm_lab.py --server http://localhost:8642
 python scripts/check_eq_lab.py --server http://localhost:8642
+python scripts/check_mlsd_lab.py --server http://localhost:8642
 python scripts/check_lock_lab.py --server http://localhost:8642
 python scripts/check_learn.py --server http://localhost:8642
 ```
@@ -383,7 +411,7 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
 
 * **PRBS / pattern source**: PRBS7/9/11/15/23/31 (same LFSR taps as the
   companion time-domain serdes codebase), NRZ or Gray-coded PAM4, raised-
-  cosine edges, 3-tap TX FFE (`ffe_pre`/`ffe_post`: side taps relative
+  cosine edges, 5-tap TX FFE (`ffe_pre2`/`ffe_pre`/`ffe_post`/`ffe_post2`: side taps relative
   to the main cursor, linear and signed), RLM predistortion
   for a quadrature-biased MZM (set `rlm_vpi`), edge jitter (RJ Gaussian
   rms, SJ sinusoidal peak at `sj_freq`, DJ dual-Dirac peak-to-peak, DCD),
@@ -411,8 +439,9 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   Nelder-Mead on TDECQ itself -- the Clause 121 definition, slow, with live
   "evaluation i/n" progress -- or manual taps), the P802.3dj D3.2 Table
   180-16 reference-equalizer limits (w(0) >= 0.9 - b(1), the pre/post
-  difference including the DFE tap, 0 <= b <= 0.33; on by default at
-  200G/lane -- 802.3cd sets none at 100G/lane -- the search stays inside
+  difference including the DFE tap, 0 <= b <= 0.33; on by default; at
+  100G/lane they are 802.3cd's, whose main tap must be the largest and at
+  least 0.8 -- the search stays inside
   them, MMSE/LMS taps are projected into them), training
   on the PRBS source's pattern or decision-directed,
   target SER/BER, scope noise S, and the histogram grid. FFE taps,

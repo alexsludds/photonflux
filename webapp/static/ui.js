@@ -325,8 +325,8 @@ function openCommand() {
 }
 
 // ---------------------------------------------------------------------------
-// library: guided experiments, then every example with its schematic drawn
-// from the document and links to the lessons built on it
+// library: every example with its schematic drawn from the document, and links
+// to the lessons built on it
 // ---------------------------------------------------------------------------
 const thumbCache = new Map();
 
@@ -379,8 +379,7 @@ async function fillThumb(el) {
 
 // The Library tab of the left panel. Groups fold like the parts list; a search
 // shows every match, and Enter opens the first.
-const LAB_GROUP = "Guided experiments";
-let openGroups = new Set([LAB_GROUP, "Links & receivers"]);
+let openGroups = new Set(["Links & receivers"]);
 try { openGroups = new Set(JSON.parse(localStorage.getItem("photonflux_groups")) || openGroups); } catch {}
 let thumbWatch = null;
 
@@ -389,8 +388,6 @@ function renderLibrary() {
   const hit = (text) => q.split(/\s+/).every((w) => text.toLowerCase().includes(w));
   const groups = new Map();
   const add = (g, html) => (groups.get(g) || groups.set(g, []).get(g)).push(html);
-  for (const [id, l] of Object.entries(labCases))
-    if (hit(`${LAB_GROUP} ${l.title} ${l.help}`)) add(LAB_GROUP, labCard(id));
   for (const e of EXAMPLES) {
     if (!hit(`${e.title} ${e.description} ${e.group} ${e.id}`)) continue;
     // the description often repeats the title: only show what it adds
@@ -431,14 +428,13 @@ function initLibrary() {
     if (e.key !== "Enter") return;
     e.preventDefault();
     box.blur();        // so the canvas shortcuts work on what opens
-    $("library-items").querySelector(".lib-card, .lab-card")?.click();
+    $("library-items").querySelector(".lib-card")?.click();
   });
   $("library-items").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    const { group, lesson, lab, id } = b.dataset;
+    const { group, lesson, id } = b.dataset;
     if (lesson) pfLearn.startLesson(lesson);
-    else if (lab) openLab(lab);
     else if (id) loadExample(id);
     else if (!$("library-search").value.trim()) {
       if (!openGroups.delete(group)) openGroups.add(group);

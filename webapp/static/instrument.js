@@ -25,7 +25,8 @@ function instrumentNets(sch, result) {
 function instrumentRing(p) {
   const c = 299792458, vg = c / p.n_g;
   const coupling = p.kappa2 * vg / (4 * Math.PI * p.radius_um * 1e-6);
-  const decay = coupling + vg * p.loss_db_m * Math.LN10 / 20;
+  const drop = (p.kappa2_drop || 0) * vg / (4 * Math.PI * p.radius_um * 1e-6);
+  const decay = coupling + drop + vg * p.loss_db_m * Math.LN10 / 20;
   const width = decay / Math.PI * p.lambda_res_nm ** 2 * 1e-6 / c; // FWHM in pm
   const floor = (1 - 2 * coupling / decay) ** 2;
   function transmission(pm) {

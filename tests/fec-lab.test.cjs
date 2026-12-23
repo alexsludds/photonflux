@@ -43,6 +43,12 @@ test("burst sums match counted errors, with a real DFE and precoder", () => {
   near(plain.lost, get("fcLost")(544, 15, 1 - (1 - plain.first) ** 5), .001, "random errors");
 });
 
+test("bursts lose far more words than random errors at the same rate", () => {
+  const at = o => run({ ...chapters[6].start, tap: 1, ...o }).burst, { lost, ber } = at({}), random = get("fcRs")("kp4", ber);
+  assert.ok(random < 1e-10 && lost > 1e3 * random, `${lost} against ${random}`);
+  assert.ok(at({ depth: 2 }).lost > 1e-12 && at({ precode: true }).lost > 1e-12 && at({ depth: 2, precode: true }).lost < 1e-12);
+});
+
 test("the limits are the known ones", () => {
   near(get("fcKp"), 2.4e-4, .03, "RS(544,514)");
   near(get("fcGain")(2e-2, 111 / 128), 11.1, .01, "published gain of oFEC [dB]");

@@ -136,7 +136,7 @@ function fcBurst({ snr, tap, depth, precode }, n = 544, t = 15) {
       return hop(gap, [a[0] + b[0], a[1] + b[1]]);
     });
   }
-  return { lost: at[t + 1][0] + at[t + 1][1], ber: precode ? (1 - wrong) * first : wrong / 2, run: 1 / (1 - again), first, again, wrong, perWord: at };
+  return { lost: at[t + 1][0] + at[t + 1][1], ber: precode ? (1 - wrong) * first : wrong / 2, run: 1 / (1 - again), first, again, perWord: at };
 }
 // The same link in random symbols, for the picture and the tests: which PAM4 decisions are wrong, before
 // and after the precoder is undone.
@@ -164,8 +164,8 @@ function fcLine(line) {
   return s ? "stuck" : "clean";          // two errors, or four that cancel, which look clean
 }
 const FC_SHAPES = { one: [[20, 30]], pair: [[20, 30], [20, 44]], corner: [[20, 30], [20, 44], [41, 30]], square: [[20, 30], [20, 44], [41, 30], [41, 44]] };
-function fcScatter(count, seed = 1) {
-  const rand = labRandom(seed), grid = new Uint8Array(FC_SIDE * FC_SIDE);
+function fcScatter(count) {
+  const rand = labRandom(1), grid = new Uint8Array(FC_SIDE * FC_SIDE);
   for (let k = 0; k < count;) { const i = rand() * grid.length | 0; if (!grid[i]) { grid[i] = 1; k++; } }
   return grid;
 }
@@ -219,10 +219,10 @@ function fcChase(wrong, trust, soft) {
   if (extra >= 0) out[extra] ^= 1;
   return out;
 }
-// Count what the inner decoder leaves behind: bit errors, and wrong RS symbols among its 12.
+// Count the wrong bits before the inner decoder, and the wrong RS symbols it leaves behind.
 const fcInner = labMemo(({ snr, soft, words }) => {
   const { noise, sent } = fcSoftWords({ words }), sigma = fcSigma(snr), n = FC_IN.n, wrong = new Uint8Array(n), trust = new Float64Array(n);
-  let raw = 0, bits = 0, symbols = 0, failed = 0, sample = null;
+  let raw = 0, symbols = 0, sample = null;
   for (let w = 0; w < words; w++) {
     let hits = 0;
     for (let i = 0; i < n; i += 2) {
@@ -233,13 +233,10 @@ const fcInner = labMemo(({ snr, soft, words }) => {
     raw += hits;
     if (!hits) continue;                 // an error-free word passes its checks, and Chase keeps it at no cost
     const out = fcChase(wrong, trust, soft);
-    let left = 0;
-    for (let q = 0; q < FC_IN.k; q += FC_M) { let bad = 0; for (let i = q; i < q + FC_M; i++) bad += out[i]; left += bad; if (bad) symbols++; }
-    bits += left;
-    if (left) failed++;
+    for (let q = 0; q < FC_IN.k; q += FC_M) { let bad = 0; for (let i = q; i < q + FC_M; i++) bad += out[i]; if (bad) symbols++; }
     if (hits > 1 && (!sample || hits === 2 && sample.hits !== 2)) sample = { hits, wrong: wrong.slice(), trust: trust.slice(), out };
   }
-  return { raw: raw / words / n, ber: bits / words / FC_IN.k, symbol: symbols / words / FC_IN.k * FC_M, failed: failed / words, sample };
+  return { raw: raw / words / n, symbol: symbols / words / FC_IN.k * FC_M, sample };
 });
 
 // ---------------- limits of any code ----------------
@@ -594,10 +591,10 @@ const FC_CHAPTERS = [
       const pass = b.lost <= FC_LIMIT, ok = o.tap === 1 && pass && o.depth <= 2, with_ = v => fcRate(fcRun({ ...o, ...v }).burst.lost);
       return [ok, ok ? `${fcRate(b.lost)}. Interleaving splits the burst between two words, and the precoder removes its middle. Neither is enough alone: ${with_({ precode: false })} without the precoder and ${with_({ depth: 1 })} without interleaving.`
         : o.tap < 1 ? tried.size > 1 ? `${fcRate(b.lost)} at a tap of ${o.tap}.` : "" : pass ? `${fcRate(b.lost)}, but it waits ${(o.depth * FC_BLOCK).toFixed(0)} ns.`
-        : `${fcRate(b.lost)}. ` + (o.depth === 1 && !o.precode ? `The bit error rate is ${fcRate(b.ber)}, under the usual limit of 2.4×10⁻⁴, and the link fails anyway. That limit assumes random errors.` : "Not enough yet.")];
+        : `${fcRate(b.lost)}. ` + (o.depth === 1 && !o.precode ? `As many wrong bits at random, ${fcRate(b.ber)}, would lose only ${fcRate(fcRs("kp4", b.ber))}. In bursts they do far more harm, so a bit error rate alone does not tell whether a link works.` : "Not enough yet.")];
     },
     stats: ({ now: { o, burst: b } }) => [["Before correction", fcRate(b.ber), "bit error rate"], ["Mean run", b.run.toFixed(1), "wrong PAM4 symbols"], ["Words lost", fcRate(b.lost), fcGood(b.lost)], ["Wait", `${(o.depth * FC_BLOCK).toFixed(0)} ns`, "to collect the words"]],
-    figs: [{ name: "One long burst, simulated at 15 dB", legend: [["bad", "wrong"], ["ref", "right"]],
+    figs: [{ name: "The longest run of errors, simulated at 15 dB", legend: [["bad", "wrong"], ["ref", "right"]],
       draw(svg, { now: { o } }) {
         const { slip, out } = fcLongest({ tap: o.tap }), rows = [[...slip], ...o.precode ? [[...out]] : []], end = rows.at(-1), y = i => rows.length - i, words = ["a", "b", "c", "d"], eight = labRange(0, 7, 8);
         labPlot(svg, { x: { from: -1, to: 40, ticks: labRange(0, 35, 8), name: "PAM4 symbols, five to an RS symbol" }, y: { from: -.6, to: rows.length + .6, ticks: [...rows.map((_, i) => [y(i), i ? "decoded" : "decided"]), [0, "word"]], name: "" },
@@ -614,22 +611,23 @@ const FC_CHAPTERS = [
   {
     name: "Rows and columns", start: { ...FC_START }, knobs: ["shape", "passes"], beside: true,
     text: "A product code puts bits in a square and protects every row and every column with a small code, here Hamming (64,57). Each line can fix one error. Rows and columns take turns, and each cleans up for the other.",
-    math({ now: { o } }) {
-      const p = fcSum(fcPasses({ shape: o.shape })[0]) / FC_SIDE ** 2, squares = (64 * 63 / 2) ** 2;
+    math() {
+      const p = 40 / FC_SIDE ** 2, squares = (64 * 63 / 2) ** 2;
       return String.raw`<p>Every line has distance 4, so the square has</p>
         $$d=4\times4=16$$
         <p>which promises only 7 corrections in 4,096 bits. Taking turns often fixes many more.</p>
         <p>It stalls when every line that is still wrong has at least two errors. The smallest such pattern sits where two rows cross two columns. There are</p>
         $$\binom{64}{2}^{2}\approx${labTex(squares)}$$
-        <p>places for it. As many errors as here, but spread at random, make $p=${fcTex(p)}$. The expected number of full places is then</p>
+        <p>places for it. If each bit is wrong with chance $p$, the expected number of full ones is</p>
         $$\binom{64}{2}^{2}p^4\approx${fcTex(squares * p ** 4)}$$
+        <p>at $p=${fcTex(p)}$, or 40 wrong bits in 4,096.</p>
         <p>This falls with the fourth power of $p$, much more slowly than the RS cliff. In a plot against SNR it looks like a shelf, the <b>error floor</b>.</p>`;
     },
     ask: "Clean up the 40 random errors. Then find the smallest pattern that survives all 10 passes.",
     goal({ now: { o, left }, tried }) {
       const all = [...tried], clean = all.some(r => r.o.shape === 40 && !r.left), stall = all.some(r => r.o.shape === "square" && r.o.passes === 10);
       return [clean && stall, clean && stall ? "Forty errors were fixed and four were not. Both rows see two errors and cannot place them, and so do both columns. Such a stall pattern makes a product code word uncorrectable. Stronger lines help: if each fixes 3, the smallest stall takes 4 × 4 = 16 errors."
-        : clean ? o.shape === 40 ? "Clean. Now the small patterns, with 10 passes." : !left ? "Gone." : o.passes < 10 ? "Not fixed yet. Give it all 10 passes." : "It survives, but there is a smaller one." : tried.size > 1 ? `${left} left after ${o.passes} ${o.passes === 1 ? "pass" : "passes"}.` + (o.shape === 40 ? "" : " Clean up the 40 random errors too.") : ""];
+        : clean ? o.shape === 40 && left ? `${left} left.` : o.shape === 40 ? "Clean. Now the small patterns, with 10 passes." : !left ? "Gone." : o.passes < 10 ? "Not fixed yet. Give it all 10 passes." : "It survives, but there is a smaller one." : tried.size > 1 ? `${left} left after ${o.passes} ${o.passes === 1 ? "pass" : "passes"}.` + (o.shape === 40 ? "" : " Clean up the 40 random errors too.") : ""];
     },
     stats({ now: { o, left } }) {
       const at = fcPasses({ shape: o.shape }), change = o.passes ? left - fcSum(at[o.passes - 1]) : 0;
@@ -683,12 +681,12 @@ const FC_CHAPTERS = [
     text: "Four links, five codes. Each link has its own SNR, patience and room for a faster line. oFEC is a product code, with stronger lines than the one before and soft decisions.",
     math({ now: { o, match: m } }) {
       const j = FC_JOBS[o.job], toll = (j.snr - m.have).toFixed(2);
-      return String.raw`<p><b>${j.name}</b>. Running ${fcPct(m.over)} faster${j.loss ? ` over ${j.loss} dB of loss` : ""} costs ${toll} dB. The code needs ${m.need.toFixed(2)} dB${j.tap ? " with the bursts of this DFE" : ""}. That leaves</p>
+      return String.raw`<p><b>${j.name}</b>. Running ${fcPct(m.over)} faster${j.loss ? ` over ${j.loss} dB of loss` : ""} costs ${toll} dB. The code needs ${m.need.toFixed(2)} dB${!j.tap ? "" : FC_CODES[o.pick].needs ? " for random errors, and more with the bursts of this DFE" : " with the bursts of this DFE"}. That leaves</p>
         $$${j.snr}-${toll}-${m.need.toFixed(2)}=${m.spare.toFixed(2)}\ \text{dB}$$
         <p>A decoder cannot start before its block is there. That takes ${fcWait(m.wait)}, and this link allows ${fcWait(j.wait)}.</p>
         <p>No code beats Shannon's limit. If the decoder sees only bits, wrong at a rate $p$, it is</p>
         $$\begin{aligned}R\le1&+p\log_2p\\&+(1-p)\log_2(1-p)\end{aligned}$$
-        <p>A decoder that sees the samples has at least 1 dB more to gain.</p>`;
+        <p>A decoder that sees the samples has about 1 dB more to gain, or a little over.</p>`;
     },
     ask: "Find a code for each of the four links.",
     spec: ({ tried }) => Object.entries(FC_JOBS).map(([job, j]) => { const r = [...tried].find(r => r.o.job === job && r.match.ok.every(Boolean)); return [!!r, j.name, r ? FC_CODES[r.o.pick].tag : ""]; }),
@@ -697,7 +695,7 @@ const FC_CHAPTERS = [
       if (this.spec(s).every(x => x[0])) return [true, "All four. A plain RS code where time is short, interleaved where errors come in bursts, with a soft inner code where light is scarce. Where the fiber alone takes hundreds of microseconds, a large soft product code. The editor opens the link on screen, before correction."];
       return [false, snr && wait && over ? "This one works. Next link." : [!snr && `It is ${(-m.spare).toFixed(1)} dB short.`, !wait && `It waits ${fcWait(m.wait)}, and ${fcWait(j.wait)} is allowed.`, !over && `Its overhead is ${fcPct(m.over)}, and ${fcPct(j.over, 0)} is allowed.`].filter(Boolean).join(" ")];
     },
-    stats: ({ now: { o, match: m } }) => [["To spare", `${labSign(m.spare, 1)} dB`, m.ok[0] ? "enough" : "too many words get lost"], ["Wait", fcWait(m.wait), `${fcWait(FC_JOBS[o.job].wait)} allowed`], ["Overhead", fcPct(m.over), `${fcPct(FC_JOBS[o.job].over, 0)} allowed`], ["Line rate", `${(FC_PAY * (1 + m.over)).toFixed(0)} Gb/s`, `for ${FC_PAY} Gb/s of data`]],
+    stats: ({ now: { o, match: m } }) => [["To spare", `${labSign(m.spare, 1)} dB`, !m.ok[0] ? "too many words get lost" : FC_JOBS[o.job].tap && FC_CODES[o.pick].needs ? "if errors were random" : "enough"], ["Wait", fcWait(m.wait), `${fcWait(FC_JOBS[o.job].wait)} allowed`], ["Overhead", fcPct(m.over), `${fcPct(FC_JOBS[o.job].over, 0)} allowed`], ["Line rate", `${(FC_PAY * (1 + m.over)).toFixed(0)} Gb/s`, `for ${FC_PAY} Gb/s of data`]],
     figs: [{ name: "SNR this link would need", legend: [["ok", "works"], ["bad", "more than it has"], ["b", "too slow, or too much overhead"]],
       draw(svg, { now: { o } }) {
         const all = Object.keys(FC_CODES).map(code => fcMatch(o.job, code)), { snr } = FC_JOBS[o.job], at = FC_KNOBS.pick.values.indexOf(o.pick), kind = m => !m.ok[0] ? "bad" : m.ok[1] && m.ok[2] ? "ok" : "b";

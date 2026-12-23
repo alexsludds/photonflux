@@ -199,7 +199,7 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 .lk-figs .lk-wide { stroke-width:3.5; } .lk-figs .lk-thin { stroke-width:1; opacity:.55; }
 .lk-figs .lk-mark { stroke-width:1.2; stroke-dasharray:3 4; } .lk-figs .lk-stem { stroke-width:3; }
 .lk-band { fill:var(--k); opacity:.13; }
-.lk-dot { fill:var(--k); stroke:var(--canvas); stroke-width:1; } .lk-dot.lk-open { fill:var(--canvas); stroke:var(--k); stroke-width:2; }
+.lk-dot { fill:var(--k); stroke:var(--canvas); stroke-width:1; }
 .lab-stage .lk-key::before { background:var(--k); }
 
 @media (max-width: 900px) {

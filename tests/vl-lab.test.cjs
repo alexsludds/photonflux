@@ -59,3 +59,9 @@ test("a design reaches the circuit", () => {
   const waves = 2 * i.R2WA.settings.length_m * i.R2WA.settings.neff / 1310e-9;
   assert.ok(Math.abs(waves - Math.round(waves)) < 1e-9, `${waves} waves around ring 2`);
 });
+
+test("a mode that sits on the search grid is found, and a laser below threshold says so", () => {
+  for (const kappa of get("VL_KNOBS").kappa.values) assert.ok(Math.abs(get("vlPlay")({ ...get("VL_START"), kappa }).main.f) < .01, `${kappa}`);
+  const now = get("vlPlay")({ ...get("VL_START"), r2: 104, kappa: .02, current: 26 });
+  assert.match(get("VL_CHAPTERS")[9].goal({ now })[1], /Below threshold/);
+});

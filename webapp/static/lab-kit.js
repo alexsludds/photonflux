@@ -24,14 +24,19 @@ const labDb = x => 10 * Math.log10(x);
 const labRange = (lo, hi, n) => Array.from({ length: n }, (_, i) => lo + (hi - lo) * i / (n - 1));
 const labLogRange = (lo, hi, n) => labRange(Math.log(lo), Math.log(hi), n).map(Math.exp);
 // Results by their settings, so that the same design is always the same object.
-const labMemo = fn => {
+// `keep` drops all but the last few, for large results.
+const labMemo = (fn, keep = Infinity) => {
   const seen = new Map();
   return o => {
-    const key = JSON.stringify(Object.entries(o).sort());
-    if (!seen.has(key)) seen.set(key, fn(o));
-    return seen.get(key);
+    const key = JSON.stringify(Object.entries(o).sort()), out = seen.has(key) ? seen.get(key) : fn(o);
+    seen.delete(key);
+    seen.set(key, out);
+    if (seen.size > keep) seen.delete(seen.keys().next().value);
+    return out;
   };
 };
+// Give `r` a field that is worked out when it is first read.
+const labLazy = (r, name, make) => { let v; Object.defineProperty(r, name, { get: () => v ??= make() }); };
 // The x where f crosses zero between a and b, by bisection.
 function labRoot(f, a, b, turns = 50) {
   const up = f(b) > 0;
@@ -117,7 +122,7 @@ const labErr = b => {                    // an error rate for people: 2.4×10⁻
   return `${m}×10${labSup(+e)}`;
 };
 const labSign = (x, digits = 0) => (x < 0 && +x.toFixed(digits) ? "−" : "") + Math.abs(x).toFixed(digits);
-const LAB_FEC = 2.4e-4;                  // bit error rate that KP4 error correction cleans up
+const labTens = (...powers) => powers.map(e => [10 ** e, e ? "10" + labSup(e) : "1"]);    // ticks for a logarithmic axis
 
 // ---------------- plots ----------------
 // Round tick values that cover lo..hi.
@@ -131,8 +136,8 @@ function labTicks(lo, hi, count = 5) {
 let labClips = 0;
 // Draw one plot into an <svg>. Colours are the names in lab-stage.css: a, b, c, d, ok, bad, ref, ink.
 //   x, y     { from, to, log, ticks: [value or [value, text]], name, show(value) }
-//   lines    [{ at: [[x, y]], k, dash, wide, fill }]      breaks where y is not finite
-//   stems    [{ at, k, base }]    dots [{ x, y, k, r, open, text }]
+//   lines    [{ at: [[x, y]], k, dash, wide, thin }]      breaks where y is not finite
+//   stems    [{ at, k, base }]    dots [{ x, y, k, r, text }]
 //   marks    [{ x or y, k, text }]                        a dashed line across the plot
 //   bands    [{ x: [a, b] or y: [a, b], k }]              shading
 //   notes    [{ x, y, text, k, anchor }]
@@ -168,10 +173,10 @@ function labPlot(svg, { x, y, lines = [], stems = [], dots = [], marks = [], ban
     ${marks.map(m => `<path class="lk-mark lk-${m.k || "ref"}" d="${m.x !== undefined ? `M${n1(X(m.x))} ${box.t}V${box.b}` : `M${box.l} ${n1(Y(m.y))}H${box.r}`}"/>`).join("")}
     ${lines.map(l => `<path class="lk-line lk-${l.k}${l.dash ? " lk-dash" : ""}${l.wide ? " lk-wide" : ""}${l.thin ? " lk-thin" : ""}" d="${path(l.at)}"/>`).join("")}
     ${stems.map(s => s.at.map(([u, v]) => `<path class="lk-stem lk-${s.k}" d="M${n1(X(u))} ${n1(Y(s.base ?? 0))}V${n1(Y(v))}"/>`).join("")).join("")}
-    ${dots.map(d => `<circle class="lk-dot lk-${d.k}${d.open ? " lk-open" : ""}" cx="${n1(X(d.x))}" cy="${n1(clamp(Y(d.y), box.t + 4, box.b - 4))}" r="${d.r || 4}"/>`).join("")}</g>
+    ${dots.map(d => `<circle class="lk-dot lk-${d.k}" cx="${n1(X(d.x))}" cy="${n1(clamp(Y(d.y), box.t + 4, box.b - 4))}" r="${d.r || 4}"/>`).join("")}</g>
     <path class="rl-axis" d="M${box.l} ${box.t}V${box.b}H${box.r}"/>
     ${marks.filter(m => m.text).map(m => { const u = m.x !== undefined ? X(m.x) : box.r - 4, flip = u > (box.l + box.r) / 2;
-      return `<text class="lk-t-${m.k || "ref"}" x="${n1(m.x !== undefined ? u + (flip ? -5 : 5) : u)}" y="${n1(m.x !== undefined ? box.t + 11 + 13 * (m.row || 0) : Y(m.y) - 5)}" text-anchor="${flip ? "end" : "start"}">${m.text}</text>`; }).join("")}
+      return `<text class="lk-t-${m.k || "ref"}" x="${n1(m.x !== undefined ? u + (flip ? -5 : 5) : u)}" y="${n1(m.x !== undefined ? box.t + 11 : Y(m.y) - 5)}" text-anchor="${flip ? "end" : "start"}">${m.text}</text>`; }).join("")}
     ${dots.filter(d => d.text).map(d => { const u = X(d.x), flip = u > (box.l + box.r) / 2;
       return `<text class="lk-t-${d.k}" x="${n1(u + (flip ? -9 : 9))}" y="${n1(clamp(Y(d.y) - 7, box.t + 10, box.b - 6))}" text-anchor="${flip ? "end" : "start"}">${d.text}</text>`; }).join("")}
     ${notes.map(t => `<text class="lk-t-${t.k || "ref"}" x="${n1(X(t.x))}" y="${n1(Y(t.y))}" text-anchor="${t.anchor || "middle"}">${t.text}</text>`).join("")}`;

@@ -39,11 +39,13 @@ function twResponse(o, f, at) {
   const beta = w * TW_PN.n_group / TW_C, mean = x => { const u = [x[0] * L, x[1] * L]; return C.abs(u) < 1e-6 ? [1, 0] : C.div(C.sub(C.exp(u), [1, 0]), u); };
   const forward = mean([-g[0], beta - g[1]]), backward = C.mul(trip, mean([g[0], beta + g[1]]));
   const h = C.mul(C.mul(start, drop), C.add(forward, backward));
-  const out = { h, zin, zc, gamma: g, back };
+  const out = { h };
   if (at) out.seen = at.map(u => { const z = u * L; return C.mul(C.mul(start, drop),
     C.add(C.exp([-g[0] * z, (beta - g[1]) * z]), C.mul(trip, C.exp([g[0] * z, (beta + g[1]) * z])))); });
   return out;
 }
+// Junction voltage over line voltage [dB] at `ghz`.
+const twJunction = (o, ghz) => 20 * Math.log10(labCx.abs(twLine(o, ghz * 1e9).drop));
 // The same junction as one lump at the end of a short wire.
 function twLumped(o, f) {
   const { w, cj } = twLine(o, f), L = o.len * 1e-3;
@@ -161,11 +163,10 @@ const twRun = labMemo(o => {
   const r = { o, ...e, top, vpi: twVpi(o), oma, omaDbm: labDb(oma * 1e3), er: labDb((1 + swing) / (1 - swing)),
     // each arm's driver sees its source resistor in series with the line
     mw: 2 * 5 / 9 * o.volts ** 2 / (o.rsrc + o.rterm) * 1e3 };
-  let eye = null;                        // slower, so only for the chapters that show it
-  Object.defineProperty(r, "eye", { get: () => eye ||= (() => {
+  labLazy(r, "eye", () => {              // slower, so only for the chapters that show it
     const light = twLight(o), y = mrFilter(light), s = twScore(y, oma, o.taps, twAhead(o.taps));
     return { light, y, ...s, net: r.omaDbm - s.tdecq };
-  })() });
+  });
   return r;
 });
 
@@ -212,7 +213,7 @@ const twFigSweep = (knob, xname, from, to, wide) => ({
   name: `By ${TW_KNOBS[knob].label.toLowerCase()}`, legend: TW_MERITS.map(([k, t]) => [k, t]), wide,
   draw(svg, s) {
     const values = TW_KNOBS[knob].values.filter(v => knob !== "len" || v >= .5), lo = values[0], hi = values.at(-1), pad = (hi - lo) * .05;
-    labPlot(svg, { wide, x: { from: lo - pad, to: hi + pad, name: xname }, y: { from, to, name: "dB, dBm" },
+    labPlot(svg, { x: { from: lo - pad, to: hi + pad, name: xname }, y: { from, to, name: "dB, dBm" },
       lines: s.met ? TW_MERITS.map(([k, , get]) => ({ at: values.map(v => [v, get(twRun({ ...s.now.o, [knob]: v }))]), k, thin: true })) : [],
       dots: TW_MERITS.flatMap(([k, , get]) => [...s.tried].filter(r => Number.isFinite(get(r))).map(r => ({ x: r.o[knob], y: get(r), k, r: r === s.now ? 6 : 4 }))) });
   },
@@ -321,20 +322,22 @@ const TW_CHAPTERS = [
         <p>(${r.loss.toFixed(0)} dB/cm exactly, with the conductor). It grows as $f^2$. The light averages what is left:</p>
         $$\lvert H\rvert=\frac1L\int_0^Le^{-\alpha z}dz=\frac{1-e^{-\alpha L}}{\alpha L}$$
         <p>Set that to $1/\sqrt2$ and solve for $\alpha L$, in nepers. Notice that $\alpha$ and $L$ only appear together. With $\alpha\propto f^2$ the bandwidth then goes as</p>
-        $$f_{3\text{dB}}\propto\frac{1}{C_j'\sqrt{r_s\,L}}$$`;
+        $$f_{3\text{dB}}\propto\frac{1}{C_j'\sqrt{r_s\,L}}$$
+        <p>until the electrode is so short that the junction's own RC takes over. That has no length in it:</p>
+        $$\left|\frac{V_j}{V}\right|=\frac1{\sqrt{1+(\omega r_sC_j')^2}}=${twJunction(o, r.bw).toFixed(1)}\ \text{dB at}\ ${r.bw.toFixed(0)}\ \text{GHz}$$`;
     },
     ask: "Get past 50 GHz. How much of the drive has the electrode lost by its far end, at the −3 dB frequency?",
     answers: [
       ["3 dB", ({ now: r }) => `Too little. The light averages over the whole length, and most of it sees more voltage than the end does. Read the loss plot at ${twGhz(r.bw)}.`],
-      ["6.4 dB", ({ now: r }) => `Yes, whatever the length and the resistance: ${r.lossAt(r.bw * 1e9).toFixed(1)} dB here. αL = 0.738 neper solves the equation, and that is 6.4 dB. It is how a modulator's
-        bandwidth is read from an electrical measurement alone, and it holds only once speed and impedance are matched.`, true],
-      ["It depends on the length", () => "Try other lengths. The frequency moves, and the loss there does not."],
+      ["6.4 dB", ({ now: r }) => `Yes, where loss alone sets the bandwidth: αL = 0.738 neper solves the equation. That is how a modulator's bandwidth is read from an electrical measurement. ${r.bw < 110
+        ? `This one has lost ${r.lossAt(r.bw * 1e9).toFixed(1)} dB there, because the junction's own RC already took ${labSign(-twJunction(r.o, r.bw), 1)} dB of the 3. A longer one comes closer to 6.4.` : "This one is faster than the plot is wide."}`, true],
+      ["It depends on the length", () => "The frequency does. The loss there hardly moves from 1.5 mm up. Only on a short electrode does the junction's own RC get there first."],
     ],
     goal: s => [s.answered && s.now.bw >= 50, s.answered && s.now.bw < 50 ? `6.4 dB, yes. Now reach 50 GHz. It is at ${twGhz(s.now.bw)}.` : ""],
     figs: [twFigEo(), {
       name: "Loss of the electrode, end to end", legend: [["c", "now"], ["ink", "at the −3 dB frequency"]],
       draw(svg, { now: r, answered }) {
-        labPlot(svg, { x: TW_BY_F, y: { from: 0, to: 20, name: "Loss (dB)" }, marks: [...answered ? [{ y: 6.41, k: "ok", text: "6.4 dB" }] : [], ...r.bw < 110 ? [{ x: r.bw, k: "ink" }] : []],
+        labPlot(svg, { x: TW_BY_F, y: { from: 0, to: 20, name: "Loss (dB)" }, marks: [...answered ? [{ y: 6.41, k: "ok", text: "6.4 dB, loss alone" }] : [], ...r.bw < 110 ? [{ x: r.bw, k: "ink" }] : []],
           lines: [{ at: TW_FREQ.map(f => [f / 1e9, r.lossAt(f)]), k: "c", wide: true }], dots: r.bw < 110 ? [{ x: r.bw, y: r.lossAt(r.bw * 1e9), k: "ink", r: 5 }] : [] });
       },
     }, {

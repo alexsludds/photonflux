@@ -183,15 +183,10 @@ const ftPasses = r => r.eq.ber <= FT_GOAL && r.taps <= FT_BUDGET;
 const ftPct = x => (100 * x).toFixed(1) + "%";
 
 const FT_BY_LAG = { from: -5, to: 60, name: "Delay after the main cursor (symbols)" };
-const FT_BY_BER = { from: 1e-10, to: 1, log: true, ticks: [1e-10, 1e-8, 1e-6, 1e-4, 1e-2, 1].map(x => [x, x === 1 ? "1" : "10" + labSup(Math.round(Math.log10(x)))]), name: "Bit error rate" };
+const FT_BY_BER = { from: 1e-10, to: 1, log: true, ticks: labTens(-10, -8, -6, -4, -2, 0), name: "Bit error rate" };
 const ftCurve = r => { const out = []; for (let i = r.at - 5 * FT_OS; i <= r.at + 62 * FT_OS && i < r.p.length; i += 2) out.push([(i - r.at) / FT_OS, r.p[i] / r.main]); return out; };
 const ftDots = r => labRange(-4, 60, 65).map(Math.round).map(k => [k, (r.c.h[r.c.at0 + k] || 0) / r.main]);
 
-const ftFigPulse = { name: "Response to one symbol", legend: [["a", "waveform"], ["ink", "sampled once a symbol"]],
-  draw(svg, { now: r }) {
-    labPlot(svg, { x: FT_BY_LAG, y: { from: -.25, to: 1.1, name: "Relative to the main cursor" }, marks: [{ y: 0 }],
-      lines: [{ at: ftCurve(r), k: "a" }], dots: ftDots(r).map(([x, y]) => ({ x, y, k: "ink", r: 2.5 })) });
-  } };
 const ftFigEcho = (more = () => ({})) => ({ name: "The tail, enlarged", legend: [["a", "waveform"], ["ink", "sampled"]],
   draw(svg, s) {
     const r = s.now, { lines = [], marks = [] } = more(s);
@@ -335,8 +330,8 @@ const FT_CHAPTERS = [
       <p>Second bounce left: $${ftPct(r.near(r.eq, 2 * Math.round(r.land) - 1)).replace("%", "\\%")}$.</p>`,
     ask: "Fine-tune the gap until the group removes the second bounce: less than 2% left.",
     goal({ now: r, tried }) {
-      const left = r.near(r.eq, 2 * Math.round(r.land) - 1), ok = left < .02 && r.o.gap > 28;
-      return [ok, ok ? `${ftPct(left)} left, at ${r.o.gap} mm, where the echo lands at ${r.land.toFixed(2)} symbols. Half a millimetre is a third of a symbol. A board will not hold that, so real receivers budget wider groups, or another one at 2N.` : tried.size > 1 ? `${ftPct(left)} left, with the echo at ${r.land.toFixed(2)} symbols.` : ""];
+      const N = Math.round(r.land), left = r.near(r.eq, 2 * N - 1), first = r.near(r.eq, N), ok = left < .02 && first < .05;
+      return [ok, ok ? `${ftPct(left)} left, at ${r.o.gap} mm, where the echo lands at ${r.land.toFixed(2)} symbols. Half a millimetre is a third of a symbol. A board will not hold that, so real receivers budget wider groups, or another one at 2N.` : first >= .05 ? `The first echo now lands ${r.land.toFixed(1)} symbols late, out of the group's reach, and ${ftPct(first)} of it is left. Stay near 29 mm.` : tried.size > 1 ? `${ftPct(left)} left, with the echo at ${r.land.toFixed(2)} symbols.` : ""];
     },
     figs: [ftFigEcho(), ftFigRest(.1), { name: "Second bounce left over", wide: true, legend: [["ref", "fixed taps only"], ["b", "with the group"], ["ink", "now"]],
       draw(svg, s) {
@@ -440,7 +435,7 @@ function ftTouchstone(o) {
   }
   return rows.join("\n");
 }
-const ftDesign = ({ o, q }) => ({ pad: o.pad, gap: o.gap, gap2: o.gap2, volts: FT.volts, noise_rms: FT.noise, peaking: FT.peak, pole: FT.pole, ui: FT_UI,
+const ftDesign = ({ o, q }) => ({ gap: o.gap, volts: FT.volts, noise_rms: FT.noise, peaking: FT.peak, pole: FT.pole, ui: FT_UI,
   taps: 1 + Math.max(...ftDelays(q)) + FT.pre });
 
 function initFtLab(openInEditor) {

@@ -73,7 +73,7 @@ const coLight = labMemo(({ baud, km, tx, lo, snr, edc, offset }) => {
   labFft(re, im, true);
   const at = Float64Array.from({ length: CO_N }, (_, k) => k), pick = v => at.map(k => v[2 * k]);
   return { re: pick(re), im: pick(im), phase: at.map(k => a[2 * k] - b[2 * k]) };
-});
+}, 4);
 
 const coSlice = x => { const v = x * Math.sqrt(CO_POWER); return (v < -2 ? -3 : v < 0 ? -1 : v < 2 ? 1 : 3) / Math.sqrt(CO_POWER); };
 // Squared distance to the constellation of every symbol at every test angle in a quarter turn.
@@ -87,7 +87,7 @@ const coCosts = labMemo(o => {
     }
   }
   return out;
-});
+}, 2);
 // Blind phase search over `win` symbols, then the quarter turns: kept continuous, or set by pilots.
 function coFind(costs, light, win, pilots) {
   const T = CO_TURNS, half = win >> 1, sum = new Float64Array(T), out = new Float64Array(CO_N), quarter = Math.PI / 2;
@@ -116,11 +116,11 @@ function coFind(costs, light, win, pilots) {
 }
 
 const coRun = labMemo(o => {
-  const { win, pilots, fix, search, ...link } = o, r = { o, link, spread: coSpread(o.km, o.baud) }, lazy = (name, make) => { let v; Object.defineProperty(r, name, { get: () => v ??= make() }); };
-  lazy("light", () => coLight(link));
+  const { win, pilots, fix, search, ...link } = o, r = { o, link, spread: coSpread(o.km, o.baud) };
+  labLazy(r, "light", () => coLight(link));
   // The phase that the receiver takes off each symbol.
-  lazy("found", () => search ? coFind(coCosts(link), r.light, win, pilots) : Float64Array.from({ length: CO_N }, (_, k) => 2 * Math.PI * fix * k / o.baud));
-  lazy("clean", () => {
+  labLazy(r, "found", () => search ? coFind(coCosts(link), r.light, win, pilots) : Float64Array.from({ length: CO_N }, (_, k) => 2 * Math.PI * fix * k / o.baud));
+  labLazy(r, "clean", () => {
     const edge = Math.ceil(r.spread / 2) + (search ? win : 0), n = CO_N - 2 * edge, x = new Float64Array(n), y = new Float64Array(n), { re, im } = r.light;
     let noise = 0, wrong = 0, count = 0;
     for (let j = 0; j < n; j++) {
@@ -143,7 +143,7 @@ const coRun = labMemo(o => {
     return { x, y, edge, snr: labDb(n / noise), ber: wrong / count, slips, wander, off };
   });
   return r;
-});
+}, 80);
 const coTheory = snr => { const s = 10 ** (snr / 10); return .75 * eqTail(Math.sqrt(s / 5)) + .5 * eqTail(3 * Math.sqrt(s / 5)) - .25 * eqTail(5 * Math.sqrt(s / 5)); };
 
 // Spectrum of the fourth power [dB], against frequency over four [MHz].
@@ -397,14 +397,14 @@ const CO_CHAPTERS = [
     name: "Noise from the filter", start: { ...CO_START, km: 2000, tx: 1e4, lo: 1e7, snr: 20, pilots: true }, knobs: ["lo", "km"],
     text: "The receiver's filter collects each symbol from hundreds of samples, because its slices of spectrum arrived at different times. Each sample met the local oscillator at a different phase. The slices no longer add up cleanly.",
     math({ now: r }) {
-      const cap = coCap(r.o);
+      const both = -labDb(coEepn(r.o.km, r.o.baud, r.o.lo) + 10 ** (-r.o.snr / 10)), { snr, slips } = r.clean;
       return String.raw`<p>The edge slices meet the oscillator this far apart:</p>
         $$\tau=\frac{D L\lambda^2R_s}{c}=${(r.spread / r.o.baud * 1e9).toFixed(1)}\ \text{ns}$$
         <p>and it walks by $2\pi\Delta\nu_\text{LO}\tau$ in that time. Averaged over all slices, a quarter of it becomes noise:</p>
         $$\sigma^2=\frac{\pi\lambda^2 D L\,\Delta\nu_\text{LO}R_s}{2c}=${labTex(coEepn(r.o.km, r.o.baud, r.o.lo))}$$
-        ${r.o.km ? String.raw`$$\text{SNR}\le\frac1{\sigma^2}=${cap.toFixed(1)}\ \text{dB}$$` : ""}
-        <p>This is equalization-enhanced phase noise. More light does not help, because the noise scales with the signal.</p>
-        <p>The phase search earns back about 2 dB of it. Part of this noise turns neighboring symbols together, so it can be followed like any other turn.</p>`;
+        <p>This is equalization-enhanced phase noise. More light does not help, because it scales with the signal. With the link's own noise:</p>
+        $$\begin{aligned}\text{SNR}&=\frac1{\sigma^2+\sigma_\text{link}^2}=${both.toFixed(1)}\ \text{dB}\\\text{measured}&=${snr.toFixed(1)}\ \text{dB}\end{aligned}$$
+        ${slips ? `<p>The phase search lost the quarter turn ${slips} times here, and every slip costs extra.</p>` : snr > both + .2 ? "<p>The phase search earns a little back. Part of this noise turns neighboring symbols together, so it can be followed like any other turn.</p>" : ""}`;
     },
     ask: "At 2,000 km, take the widest local oscillator that costs less than 2 dB.",
     goal({ now: r, tried }) {

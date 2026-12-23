@@ -73,14 +73,15 @@ const cdLoop = labMemo(({ trace, dfe, before, kp, ki, late, ppm, sj, sjf, start,
     if (b >= blocks / 2) { errors += T.look("ber", Math.max(-.6, Math.min(.6, tau))); seen++; }
   }
   const tail = out.subarray(blocks >> 1), mean = labMean(tail);
-  return { tau: out, mean, rms: labRms(tail.map(x => x - mean)), ber: errors / seen, freq: integ * 1e6, last: out[blocks - 1] };
+  return { tau: out, mean, rms: labRms(tail.map(x => x - mean)), ber: errors / seen, freq: integ * 1e6, far: tail.reduce((m, x) => Math.max(m, Math.abs(x)), 0) };
 });
 // Small-signal loop at frequency f: gain around it, clock over data jitter, and what is left between them.
 function cdLinear(o, f) {
   const K = cdTiming(o).gain, cx = labCx, w = 2 * Math.PI * f * CD_UI, back = cx.sub([1, 0], cx.exp([0, -w]));
   const path = cx.add([o.kp, 0], cx.div([o.ki, 0], back)), L = cx.mul(cx.mul(cx.div(path, back), [K, 0]), cx.exp([0, -w * (o.late + CD.block / 2)]));
-  const one = cx.add([1, 0], L);
-  return { L, H: cx.abs(cx.div(L, one)), E: 1 / cx.abs(one) };
+  const one = cx.add([1, 0], L), [x, y] = cx.div(path, back), turn = Math.atan2(y, x);
+  // phase in degrees, with the turns that the delay adds
+  return { L, H: cx.abs(cx.div(L, one)), E: 1 / cx.abs(one), phase: ((turn > 0 ? turn - 2 * Math.PI : turn) - w * (o.late + CD.block / 2)) * 180 / Math.PI };
 }
 const CD_FREQ = labLogRange(2e4, 1e8, 240);
 const cdFigures = labMemo(o => {
@@ -88,17 +89,15 @@ const cdFigures = labMemo(o => {
   let i = mag.findIndex(m => m < 1), margin = null, cross = null;
   if (i > 0) {
     cross = Math.exp(Math.log(CD_FREQ[i - 1]) + (Math.log(CD_FREQ[i]) - Math.log(CD_FREQ[i - 1])) * Math.log(mag[i - 1]) / Math.log(mag[i - 1] / mag[i]));
-    const { L } = cdLinear(o, cross);
-    margin = 180 + Math.atan2(L[1], L[0]) * 180 / Math.PI;
-    if (margin > 180) margin -= 360;
+    margin = 180 + cdLinear(o, cross).phase;
   }
-  const peak = Math.max(...at.map(x => x.H)), last = at.findLastIndex(x => x.H > Math.SQRT1_2);
-  return { at, mag, cross, margin, peak: 20 * Math.log10(peak), bw: CD_FREQ[Math.max(0, last)], stable: margin !== null && margin > 0 };
+  const peak = Math.max(...at.map(x => x.H));
+  return { at, mag, cross, margin, peak: 20 * Math.log10(peak), stable: margin !== null && margin > 0 };
 });
 
 // Jitter that a 53 GBd PAM4 input has to survive: the sinusoidal mask of the 802.3 electrical interfaces.
 const CD_MASK = [[4e4, 5], [1.333e6, .15], [4e6, .05], [1.2e7, .05], [4e7, .05]], CD_LIMIT = 1e-5;
-const cdMask = f => Math.max(.05, 2e5 / f);
+const cdMask = f => Math.max(.05, 2e5 / f), CD_SPEED = 2 * Math.PI * 2e5 * CD_UI;      // and the fastest it moves [UI per symbol]
 // How far the sampling instant may stray from `at` before the error rate passes the limit.
 const cdRoom = labMemo(({ trace, dfe, before }) => {
   const { rows, lock } = cdTiming({ trace, dfe, before }), good = rows.filter(r => r.ber <= CD_LIMIT);
@@ -117,11 +116,11 @@ const cdWave = labMemo(({ trace, dfe }) => {   // one pattern for the eye, 32 sa
 const cdRun = labMemo(o => {
   const T = cdTiming(o), room = cdRoom(o), r = { o, T, room, K: T.gain };
   if (o.hold) return { ...r, tau: o.start, ber: T.look("ber", o.start), pd: T.look("pd", o.start) };
-  const lin = cdFigures(o), long = o.sj && o.sjf ? 1.6 / o.sjf / CD_UI : 0;
-  const sim = cdLoop({ ...o, n: Math.max(1 << 18, Math.ceil(long / 4096) * 4096), ppm: o.ppm });
+  const lin = cdFigures(o), sj = o.shake ? cdMask(o.sjf) : 0, long = sj ? 1.6 / o.sjf / CD_UI : 0;
+  const sim = cdLoop({ ...o, sj, n: Math.max(1 << 18, Math.ceil(long / 4096) * 4096) });
   // the jitter at each frequency that uses up the room, against the mask
   const least = room.room && lin.stable ? Math.min(...lin.at.map((x, i) => room.room / x.E / cdMask(CD_FREQ[i]))) : 0;
-  return { ...r, sim, lin, tau: sim.mean, ber: sim.ber, pd: T.look("pd", Math.max(-.6, Math.min(.6, sim.mean))), slip: Math.abs(sim.last) > .7, tolerance: least,
+  return { ...r, sim, lin, tau: sim.mean, ber: sim.ber, pd: T.look("pd", Math.max(-.6, Math.min(.6, sim.mean))), slip: sim.far > .7, tolerance: least,
     settle: cdSettle(sim.tau, T.lock) };
 });
 // Symbols until the clock stays within .03 UI of its lock point.
@@ -142,7 +141,7 @@ const CD_KNOBS = {
   late: { label: "Loop latency", values: [0, 256, 512, 1024, 2048, 4096], show: v => `${v.toLocaleString("en-US")} symbols` },
   sjf: { label: "Jitter frequency", values: CD_MASK.map(m => m[0]), show: v => v < 1e6 ? `${v / 1e3} kHz` : `${+(v / 1e6).toFixed(2)} MHz` },
 };
-const CD_START = { trace: 40, dfe: false, before: false, start: .1, hold: false, kp: 1e-3, ki: 0, late: 0, ppm: 0, sj: 0, sjf: 1.333e6, bang: false };
+const CD_START = { trace: 40, dfe: false, before: false, start: .1, hold: false, kp: 1e-3, ki: 0, late: 0, ppm: 0, shake: false, sjf: 1.333e6, bang: false };
 const CD_LOCKED = { ...CD_START, dfe: true, before: true };
 const CD_SPEC = { tolerance: 1.5, margin: 50, peak: .7 };
 const cdPasses = r => r.tolerance >= CD_SPEC.tolerance && r.lin.margin >= CD_SPEC.margin && r.lin.peak <= CD_SPEC.peak && r.settle < 131072;
@@ -193,15 +192,15 @@ const cdFigJitter = { name: "How the clock follows jitter", legend: [["a", "cloc
   } };
 const cdFigOpen = { name: "Phase around the loop", legend: [["d", "phase"], ["ref", "without latency"]],
   draw(svg, { now: r }) {
-    const wrap = o => { let last = null; return CD_FREQ.map(f => { const { L } = cdLinear(o, f); let a = Math.atan2(L[1], L[0]) * 180 / Math.PI; if (last === null && a > 0) a -= 360; while (last !== null && a > last + 180) a -= 360; last = a; return [f, a]; }); };
+    const phase = o => CD_FREQ.map(f => [f, cdLinear(o, f).phase]);
     labPlot(svg, { x: CD_BY_F, y: { from: -270, to: -45, ticks: [-270, -225, -180, -135, -90], name: "Phase (degrees)" }, marks: [{ y: -180, k: "bad", text: "unstable below" }, ...r.lin.cross ? [{ x: r.lin.cross, text: "gain is 1" }] : []],
-      lines: [{ at: wrap({ ...r.o, late: 0 }), k: "ref", dash: true }, { at: wrap(r.o), k: "d", wide: true }], dots: r.lin.cross ? [{ x: r.lin.cross, y: -180 + r.lin.margin, k: "ink", r: 6, text: `margin ${r.lin.margin.toFixed(0)}°` }] : [] });
+      lines: [{ at: phase({ ...r.o, late: 0 }), k: "ref", dash: true }, { at: phase(r.o), k: "d", wide: true }], dots: r.lin.cross ? [{ x: r.lin.cross, y: -180 + r.lin.margin, k: "ink", r: 6, text: `margin ${r.lin.margin.toFixed(0)}°` }] : [] });
   } };
 const cdFigMask = { name: "Jitter tolerance", legend: [["a", "tolerated, from the linear loop"], ["bad", "required"], ["ink", "tested now"]],
   draw(svg, { now: r }) {
     labPlot(svg, { x: CD_BY_F, y: { from: .02, to: 50, log: true, ticks: [.05, .1, 1, 10], name: "Sinusoidal jitter (UI peak)" },
       lines: [{ at: CD_FREQ.filter(f => f >= 4e4 && f <= 4e7).map(f => [f, cdMask(f)]), k: "bad", wide: true }, { at: r.lin.stable ? r.lin.at.map((x, i) => [CD_FREQ[i], r.room.room / x.E]) : [], k: "a", wide: true }],
-      dots: [...CD_MASK.map(([f, a]) => ({ x: f, y: a, k: "bad" })), ...r.o.sj ? [{ x: r.o.sjf, y: r.o.sj, k: "ink", r: 6 }] : []] });
+      dots: [...CD_MASK.map(([f, a]) => ({ x: f, y: a, k: "bad" })), ...r.o.shake ? [{ x: r.o.sjf, y: cdMask(r.o.sjf), k: "ink", r: 6 }] : []] });
   } };
 
 const CD_CHAPTERS = [
@@ -312,7 +311,7 @@ const CD_CHAPTERS = [
     figs: [cdFigOpen, cdFigJitter, { ...cdFigTime([-.6, .6]), wide: true }],
   },
   {
-    name: "Shake it", start: { ...CD_LOCKED, kp: 1e-4, ki: 0, late: 1024, sj: 5, sjf: 4e4 }, knobs: ["sjf", "kp", "ki"],
+    name: "Shake it", start: { ...CD_LOCKED, kp: 1e-4, ki: 0, late: 1024, shake: true, sjf: 4e4 }, knobs: ["sjf", "kp", "ki"],
     text: "Receivers are tested with sinusoidal jitter: slow and huge, then fast and small. The loop follows the slow part. The eye has to absorb the rest.",
     math({ now: r }) {
       const e = cdLinear(r.o, r.o.sjf).E;
@@ -329,11 +328,11 @@ const CD_CHAPTERS = [
     figs: [cdFigMask, cdFigTub(), { ...cdFigTime([-.6, .6]), wide: true }],
   },
   {
-    name: "Only the sign", start: { ...CD_LOCKED, kp: 3e-4, ki: 0, late: 1024, bang: true, sj: .15, sjf: 1.333e6 }, knobs: ["kp"],
+    name: "Only the sign", start: { ...CD_LOCKED, kp: 3e-4, ki: 0, late: 1024, bang: true, shake: true, sjf: 1.333e6 }, knobs: ["kp"],
     text: `Many loops keep only the detector's sign. That is one bit of hardware instead of a multiplier, and the loop is no longer linear: it always steps by Kp, however small the
       error.`,
     math({ now: r }) {
-      const need = .15 * 2 * Math.PI * 1.333e6 * CD_UI, hunt = r.o.kp * (r.o.late + 16);
+      const need = CD_SPEED, hunt = r.o.kp * (r.o.late + 16);
       return String.raw`<p>The clock cannot move faster than one step per symbol:</p>
         $$\left|\frac{d\tau}{dk}\right|\le K_p=${labTex(r.o.kp, 0)}$$
         <p>The mask demands up to</p>
@@ -345,20 +344,20 @@ const CD_CHAPTERS = [
     },
     ask: "Follow the jitter, and keep hunting without jitter below 0.03 UI rms.",
     goal({ now: r, tried }) {
-      const still = cdRun({ ...r.o, sj: 0 }), need = .15 * 2 * Math.PI * 1.333e6 * CD_UI, ok = r.o.kp >= need && still.sim.rms < .03 && r.ber < CD_LIMIT;
+      const still = cdRun({ ...r.o, shake: false }), need = CD_SPEED, ok = r.o.kp >= need && still.sim.rms < .03 && r.ber < CD_LIMIT;
       return [ok, ok ? `Hunting is ${still.sim.rms.toFixed(3)} UI rms, and the clock keeps up. The window between the two limits is narrow: latency closes it from above, the mask from below.` : tried.size < 2 ? `Hunting is ${still.sim.rms.toFixed(3)} UI rms.` : r.o.kp < need ? "The jitter is faster than one step per symbol." : `Hunting is still ${still.sim.rms.toFixed(3)} UI rms.`];
     },
-    figs: [{ ...cdFigTime([-.5, .3], ({ now: r }) => ({ marks: [{ y: r.room.hi, k: "ok", text: "10⁻⁵" }] })), name: "With jitter from the mask" }, { ...cdFigTime([-.5, .3]), name: "Without jitter", draw(svg, s) { cdFigTime([-.5, .3]).draw(svg, { ...s, now: cdRun({ ...s.now.o, sj: 0 }) }); } },
+    figs: [{ ...cdFigTime([-.5, .3], ({ now: r }) => ({ marks: [{ y: r.room.hi, k: "ok", text: "10⁻⁵" }] })), name: "With jitter from the mask" }, { ...cdFigTime([-.5, .3]), name: "Without jitter", draw(svg, s) { cdFigTime([-.5, .3]).draw(svg, { ...s, now: cdRun({ ...s.now.o, shake: false }) }); } },
       { name: "Two limits", wide: true, legend: [["a", "hunting, simulated"], ["ref", "KpD / √3"], ["bad", "too slow for the mask"], ["ink", "now"]],
         draw(svg, s) {
-          const r = s.now, v = CD_KNOBS.kp.values.filter(x => x <= 1e-3), need = .15 * 2 * Math.PI * 1.333e6 * CD_UI, of = kp => cdRun({ ...r.o, kp, sj: 0 }).sim.rms;
+          const r = s.now, v = CD_KNOBS.kp.values.filter(x => x <= 1e-3), need = CD_SPEED, of = kp => cdRun({ ...r.o, kp, shake: false }).sim.rms;
           labPlot(svg, { x: { from: 8e-6, to: 1.2e-3, log: true, ticks: [1e-5, 1e-4, 1e-3].map(x => [x, "10" + labSup(Math.round(Math.log10(x)))]), name: "Step size Kp (UI)" }, y: { from: 1e-3, to: 1, log: true, ticks: [.001, .01, .1, 1], name: "Clock jitter (UI rms)" },
             bands: [{ x: [8e-6, need], k: "bad" }], marks: [{ y: .03, k: "ok", text: "0.03 UI" }], lines: [{ at: v.map(k => [k, k * (r.o.late + 16) / Math.sqrt(3)]), k: "ref", dash: true }, { at: s.tried.size > 2 || s.met ? v.map(k => [k, of(k)]) : [], k: "a" }],
             dots: [...[...s.tried].map(x => ({ x: x.o.kp, y: of(x.o.kp), k: "a", r: 3 })), { x: r.o.kp, y: of(r.o.kp), k: "ink", r: 6 }] });
         } }],
   },
   {
-    name: "Your clock", start: { ...CD_START, start: .1, ppm: 100, kp: 5e-3, ki: 1e-6, late: 1024, sj: 5, sjf: 4e4, dfe: false, before: false }, knobs: ["kp", "ki", "dfe", "before", "sjf"],
+    name: "Your clock", start: { ...CD_START, start: .1, ppm: 100, kp: 5e-3, ki: 1e-6, late: 1024, shake: true, sjf: 4e4, dfe: false, before: false }, knobs: ["kp", "ki", "dfe", "before", "sjf"],
     text: "Everything at once: 100 ppm, 1,024 symbols of latency, and the jitter mask. The linear detector is back.",
     math: ({ now: r }) => String.raw`<p>The whole loop:</p>
       $$L=\frac{KK_p}{j\omega T}\left(1+\frac{K_i/K_p}{j\omega T}\right)e^{-j\omega DT}$$
@@ -372,11 +371,11 @@ const CD_CHAPTERS = [
       [r.tolerance >= CD_SPEC.tolerance, `Tolerance of ${CD_SPEC.tolerance}× the mask`, `${labFloor(r.tolerance, 2)}×`],
       [r.lin.margin >= CD_SPEC.margin, `Phase margin of ${CD_SPEC.margin}°`, r.lin.margin === null ? "none" : `${labSign(r.lin.margin, 0)}°`],
       [r.lin.peak <= CD_SPEC.peak, `Peaking of ${CD_SPEC.peak} dB or less`, Number.isFinite(r.lin.peak) ? `${r.lin.peak.toFixed(2)} dB` : "none"],
-      [cdRun({ ...r.o, sj: 0 }).settle < 131072, "Locks within 131,000 symbols", (x => Number.isFinite(x) ? x.toLocaleString("en-US") : "never")(cdRun({ ...r.o, sj: 0 }).settle)],
+      [cdRun({ ...r.o, shake: false }).settle < 131072, "Locks within 131,000 symbols", (x => Number.isFinite(x) ? x.toLocaleString("en-US") : "never")(cdRun({ ...r.o, shake: false }).settle)],
     ],
     goal({ now: r }) {
-      const still = cdRun({ ...r.o, sj: 0 });
-      if (cdPasses({ ...r, settle: still.settle })) return [true, `Done: a ${cdMhz(r.lin.cross)} loop with ${r.lin.margin.toFixed(0)}° of margin. In the editor the same gains go to the receiver model, which updates every symbol without latency.`];
+      const still = cdRun({ ...r.o, shake: false });
+      if (cdPasses({ ...r, settle: still.settle })) return [true, `Done: a ${cdMhz(r.lin.cross)} loop with ${r.lin.margin.toFixed(0)}° of margin. In the editor the same gains go to the receiver model, which updates every symbol, without latency, jitter or a frequency offset.`];
       return [false, !r.o.dfe || !r.o.before ? "The eye is too narrow, or the detector is blind. Look at the first two switches again." : r.lin.margin < CD_SPEC.margin ? "Latency is eating the margin. Lower the bandwidth." : r.lin.peak > CD_SPEC.peak ? "Too much integral gain for this bandwidth." : r.tolerance < CD_SPEC.tolerance ? "The loop is too slow for the mask." : "It takes too long to learn the 100 ppm."];
     },
     figs: [cdFigMask, cdFigOpen, { ...cdFigTime([-.6, .6]), wide: true }],
@@ -392,7 +391,7 @@ function cdStats({ now: r }) {
   ];
 }
 
-const cdDesign = ({ o }) => ({ kp: o.kp, ki: o.ki, dfe: o.dfe, before: o.before, ui: CD_UI, loss: -20 * Math.log10(ftFade(o.trace, FT_NYQ)), peak: FT.peak, pole: FT.pole, ppm: o.ppm });
+const cdDesign = ({ o }) => ({ kp: o.kp, ki: o.ki, dfe: o.dfe, before: o.before, ui: CD_UI, loss: -20 * Math.log10(ftFade(o.trace, FT_NYQ)), peak: FT.peak, pole: FT.pole });
 
 function initCdrLab(openInEditor) {
   let stage = null;

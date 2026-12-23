@@ -43,7 +43,7 @@ function mpSpread(rhos, levels, level, track, sigma) {
 // Error rate of each eye's two sides at noise `sigma` (outer swing 1), with midway thresholds.
 function mpBer(rhos, er, track, sigma) {
   const levels = mpLevels(er), tails = levels.map((_, i) => mpSpread(rhos, levels, i, track, sigma)(1 / 6));
-  return { eyes: [0, 1, 2].map(e => (tails[e] + tails[e + 1]) / 8), ber: (tails[0] + 2 * tails[1] + 2 * tails[2] + tails[3]) / 8, tails };
+  return { eyes: [0, 1, 2].map(e => (tails[e] + tails[e + 1]) / 8), ber: (tails[0] + 2 * tails[1] + 2 * tails[2] + tails[3]) / 8 };
 }
 // Extra outer swing [dB] that brings the link back to the limit. Infinite where the interference alone exceeds it.
 function mpPenalty(rhos, er, track) {
@@ -71,8 +71,8 @@ const mpWalk = labMemo(({ rho, width, metres }) => {
     labFft(re, im);
     for (let k = 0; k < M / 2; k++) power[k] += 2 * (re[k] ** 2 + im[k] ** 2) / (M * MP_RATE * parts);
   }
-  return { beat, power, lag, bins: Array.from(power, (_, k) => k * MP_RATE / M) };
-});
+  return { beat, power, bins: Array.from(power, (_, k) => k * MP_RATE / M) };
+}, 4);
 // Share of the slow interference that a tracker of bandwidth `follow` leaves behind.
 const mpLeft = (width, follow) => 1 - 2 / Math.PI * Math.atan(follow / width);
 
@@ -80,11 +80,10 @@ const mpLimitSigma = 1 / 6 / MP_ARG;
 const mpRun = labMemo(o => {
   const refl = o.mixed ? MP_PLANT.map((r, i) => i === o.clean - 1 ? -45 : r) : Array(o.n).fill(o.refl), pairs = mpPairs(refl), rhos = pairs.map(p => p.rho);
   const levels = mpLevels(o.er), track = o.follow ? Math.sqrt(mpLeft(o.width, o.follow)) : null, worst = rhos.reduce((s, r) => s + 2 * r, 0) * levels[3];
-  const r = { o, refl, pairs, rhos, levels, track, worst, rms: Math.sqrt(rhos.reduce((s, x) => s + 2 * x * x, 0) * levels[3] * labMean(levels)), rho: rhos[0], delay: mpDelay(o.metres), clean: mpBer([], o.er, null, mpLimitSigma) };
-  const lazy = (name, make) => { let v; Object.defineProperty(r, name, { get: () => v ??= make() }); };
-  lazy("at", () => mpBer(rhos, o.er, track, mpLimitSigma * 10 ** (-MP_SPARE / 10)));
-  lazy("penalty", () => mpPenalty(rhos, o.er, track));
-  lazy("untracked", () => mpPenalty(rhos, o.er, null));
+  const r = { o, refl, pairs, rhos, levels, track, worst, rms: Math.sqrt(rhos.reduce((s, x) => s + 2 * x * x, 0) * levels[3] * labMean(levels)), rho: rhos[0], delay: mpDelay(o.metres) };
+  labLazy(r, "at", () => mpBer(rhos, o.er, track, mpLimitSigma * 10 ** (-MP_SPARE / 10)));
+  labLazy(r, "penalty", () => mpPenalty(rhos, o.er, track));
+  labLazy(r, "untracked", () => mpPenalty(rhos, o.er, null));
   return r;
 });
 
@@ -99,7 +98,7 @@ const mpWave = labMemo(({ refl, n, er }) => {
     for (let k = 0; k < N; k++) for (let i = 0; i < S; i++) { const p = shape(sent, k, i / S); out.push(p + rhos.reduce((s, r, j) => s + 2 * r * Math.sqrt(p * shape(ghosts[j], k, i / S)) * phase[j], 0)); }
   }
   return Float64Array.from(out);
-});
+}, 20);
 // Density of the interference on one level, by inverting the characteristic function.
 function mpDensity(rhos, levels, level, xs) {
   const roots = levels.map(Math.sqrt), own = roots[level], soft = .0015, n = 800, dw = 6 / soft / n, counts = new Map();
@@ -135,13 +134,13 @@ const mpFigEye = { name: "Eye, for twelve phases of the ghosts", canvas: true, d
 const mpFigWaterfall = (more = []) => ({ name: "Error rate against received swing", legend: [["ref", "no reflections"], ["a", "now"], ["ok", "limit of the error correction"], ...more],
   draw(svg, { now: r }) {
     const db = labRange(-2, 6, 17), of = (rhos, track) => db.map(x => [x, mpBer(rhos, r.o.er, track, mpLimitSigma * 10 ** (-x / 10)).ber]);
-    labPlot(svg, { x: { from: -2, to: 6, name: "Outer swing above the clean limit (dB)" }, y: { from: 1e-9, to: .1, log: true, ticks: [1e-8, 1e-6, 1e-4, 1e-2].map(x => [x, "10" + labSup(Math.round(Math.log10(x)))]), name: "Bit error rate" }, marks: [{ y: MP_FEC, k: "ok" }],
+    labPlot(svg, { x: { from: -2, to: 6, name: "Outer swing above the clean limit (dB)" }, y: { from: 1e-9, to: .1, log: true, ticks: labTens(-8, -6, -4, -2), name: "Bit error rate" }, marks: [{ y: MP_FEC, k: "ok" }],
       lines: [{ at: of([], null), k: "ref", dash: true }, ...more.length ? [{ at: of(r.rhos, null), k: "b" }] : [], { at: of(r.rhos, r.track), k: "a", wide: true }], dots: r.penalty < 6 ? [{ x: r.penalty, y: MP_FEC, k: "ink", r: 6, text: mpShow(r.penalty) }] : [] });
   } });
 const mpFigEyes = { name: "Error rate of each eye", legend: [["ref", "no reflections"], ["b", "now"]],
   draw(svg, { now: r }) {
     const clean = mpBer([], r.o.er, null, mpLimitSigma * 10 ** (-MP_SPARE / 10)), at = (v, by) => v.eyes.map((e, i) => [i + by, Math.max(1.2e-9, e)]);
-    labPlot(svg, { x: { from: -.5, to: 2.5, ticks: [[0, "lower eye"], [1, "middle eye"], [2, "upper eye"]], name: `${MP_SPARE} dB of light to spare` }, y: { from: 1e-9, to: .1, log: true, ticks: [1e-8, 1e-6, 1e-4, 1e-2].map(x => [x, "10" + labSup(Math.round(Math.log10(x)))]), name: "Bit error rate" },
+    labPlot(svg, { x: { from: -.5, to: 2.5, ticks: [[0, "lower eye"], [1, "middle eye"], [2, "upper eye"]], name: `${MP_SPARE} dB of light to spare` }, y: { from: 1e-9, to: .1, log: true, ticks: labTens(-8, -6, -4, -2), name: "Bit error rate" },
       stems: [{ at: at(clean, -.08), k: "ref", base: 1e-9 }, { at: at(r.at, .08), k: "b", base: 1e-9 }] });
   } };
 
@@ -191,7 +190,7 @@ const MP_CHAPTERS = [
     ask: "Start from the most power. Let the laser drift until the ghost takes away as much as it can.",
     goal({ now: r, tried }) {
       const c = Math.cos(2 * Math.PI * r.o.drift * 1e6 * r.delay), ok = c < -.98;
-      return [ok, ok ? `${r.o.drift} MHz did it, out of ${(MP_C / MP_LAMBDA / 1e12).toFixed(0)} million MHz. A laser that moves by 10 GHz per degree does that in ${(r.o.drift / 10).toFixed(2)} thousandths of a degree. Nobody controls this phase, so the interference has to be treated as random.` : tried.size > 1 ? `${labSign(2 * r.rho * c * 100, 2)}% now.` : ""];
+      return [ok, ok ? `${r.o.drift} MHz did it, out of ${(MP_C / MP_LAMBDA / 1e12).toFixed(0)} million MHz. A laser that moves by 10 GHz per degree does that in ${(r.o.drift / 10).toFixed(2)} thousandths of a degree. Nobody controls this phase, so the interference has to be treated as random.` : .5e-6 / r.delay > 20 ? `At ${r.o.metres} m half a turn takes ${(.5e-6 / r.delay).toFixed(0)} MHz, more than the slider has. Move the connectors apart.` : tried.size > 1 ? `${labSign(2 * r.rho * c * 100, 2)}% now.` : ""];
     },
     figs: [{ name: "Received power on one level", legend: [["a", "fields added"], ["ref", "if only powers added"], ["ink", "now"]],
       draw(svg, { now: r }) {
@@ -366,7 +365,7 @@ const MP_CHAPTERS = [
     ],
     goal({ now: r }) {
       if (mpPasses(r) && r.o.follow <= r.o.width) return [true, `Done: ${mpShow(r.penalty)}. With a fixed slicer it would be ${mpShow(r.untracked)}. The editor shows one pair of these connectors as a circuit, with the laser swept to draw the fringe behind all of this.`];
-      return [false, r.o.refl < MP_SPEC.refl ? "The connectors can be looser." : r.o.er > MP_SPEC.er ? "That extinction ratio costs too much drive." : r.o.follow > r.o.width ? "The slicer is too fast." : r.o.follow < r.o.width ? "The slicer could follow faster." : "A higher extinction ratio leaves less light to interfere."];
+      return [false, r.o.refl < MP_SPEC.refl ? "The connectors can be looser." : r.o.er > MP_SPEC.er ? "That extinction ratio costs too much drive." : r.o.follow > r.o.width ? "The slicer is too fast." : r.o.follow < r.o.width ? "The slicer could follow faster." : r.o.er < MP_SPEC.er ? "A higher extinction ratio leaves less light to interfere." : "The connectors are too loose for what is left."];
     },
     figs: [mpFigEye, mpFigEyes, { ...mpFigWaterfall([["b", "with a fixed slicer"]]), wide: true }],
   },

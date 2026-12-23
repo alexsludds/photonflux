@@ -226,7 +226,7 @@ that follows the sliders with the numbers filled in. They compute everything in 
 physics named below, and their tests hold the result to an independent calculation.
 
 **Co-designing a traveling-wave modulator** builds a 106 GBd PAM4 electrode: impedance, velocity match,
-skin-effect loss, termination and bias, up to TDECQ. `tw-lab.js` uses telegrapher's equations along the
+conductor loss, termination and bias, up to TDECQ. `tw-lab.js` uses telegrapher's equations along the
 line. `tests/test_tw_lab.py` compares the light with example 59 and TDECQ with stateye.
 
 **Cancelling reflections with floating taps** follows echoes twenty symbols late, places groups of movable

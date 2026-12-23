@@ -32,25 +32,42 @@ function vlLoop(o, f) {
   return { rings: a.power * b.power, loss: -Math.log(VL_CHIP.front * a.power * b.power) + (VL_JOIN + VL_CURVE * (f / 1e3) ** 2) * Math.LN10 / 10,
     lag: 2 * Math.PI * f * 1e9 * (VL_IN + VL_OUT) + a.lag + b.lag + o.phi * Math.PI / 180, delay: VL_IN + VL_OUT + a.delay + b.delay };
 }
-const VL_SPAN = 2600, VL_STEP = .25;     // searched on both sides [GHz]
-const vlGrid = labMemo(o => {
-  const n = 2 * VL_SPAN / VL_STEP + 1, lag = new Float64Array(n), loss = new Float64Array(n);
-  for (let k = 0; k < n; k++) { const at = vlLoop(o, k * VL_STEP - VL_SPAN); lag[k] = at.lag; loss[k] = at.loss; }
-  return { lag, loss, least: vlLoop({ ...o, h1: 0, h2: 0, both: 0 }, 0).loss };
+const VL_SPAN = 2600, VL_STEP = .25, VL_HOT = 100;     // searched on both sides, and the most that heat moves a ring [GHz]
+// One ring on a grid wide enough for any heat, so that a search only has to add two of them.
+const vlLines = labMemo(({ radius, kappa }) => {
+  const n = 2 * (VL_SPAN + VL_HOT) / VL_STEP + 1, lag = new Float64Array(n), loss = new Float64Array(n);
+  for (let k = 0; k < n; k++) { const at = vlRing(radius, kappa, k * VL_STEP - VL_SPAN - VL_HOT); lag[k] = at.lag; loss[k] = -Math.log(at.power); }
+  return { lag, loss };
 });
+// The loop on that grid, without the phase section. Heat counts in whole steps.
+const vlGrid = labMemo(({ r2, kappa, h1, h2, both }) => {
+  const n = 2 * VL_SPAN / VL_STEP + 1, lag = new Float64Array(n), loss = new Float64Array(n), a = vlLines({ radius: VL_R1, kappa }), b = vlLines({ radius: r2, kappa });
+  const [i, j] = [h1, h2].map(h => Math.round((VL_HOT + h + both) / VL_STEP)), rest = -Math.log(VL_CHIP.front), turn = 2 * Math.PI * 1e9 * (VL_IN + VL_OUT), np = Math.LN10 / 10;
+  for (let k = 0; k < n; k++) {
+    const f = k * VL_STEP - VL_SPAN;
+    lag[k] = turn * f + a.lag[k + i] + b.lag[k + j];
+    loss[k] = rest + a.loss[k + i] + b.loss[k + j] + (VL_JOIN + VL_CURVE * (f / 1e3) ** 2) * np;
+  }
+  return { lag, loss, least: vlLoop({ r2, kappa, h1: 0, h2: 0, both: 0, phi: 0 }, 0).loss };
+}, 4);
 // Frequencies at which the light returns in step. More gain comes with a lower index, so it
 // arrives alpha / 2 of phase per neper earlier. A mode that lases sets the gain to its own
 // loss (`gain` undefined); while another one does, that one's loss counts for all.
 function vlInStep(o, gain) {
-  const { lag, loss, least } = vlGrid(o), modes = [], turn = 2 * Math.PI, pull = l => o.alpha / 2 * ((gain ?? l) - least);
+  const { lag, loss, least } = vlGrid(o), modes = [], turn = 2 * Math.PI, more = o.phi * Math.PI / 180, pull = l => o.alpha / 2 * ((gain ?? l) - least);
   const phase = f => { const at = vlLoop(o, f); return at.lag - pull(at.loss); };
-  for (let k = 1, was = lag[0] - pull(loss[0]); k < lag.length; k++) {
-    const now = lag[k] - pull(loss[k]), to = k * VL_STEP - VL_SPAN;
-    for (let m = Math.ceil(was / turn); m * turn < now; m++) {           // rising only: where it falls, a mode cannot last
-      const f = labRoot(x => phase(x) - m * turn, to - VL_STEP, to, 24);
-      modes.push({ m, f, ...vlLoop(o, f) });
+  for (let k = 1, was = lag[0] + more - pull(loss[0]); k < lag.length; k++) {
+    // On a narrow line the phase can rise and fall within one step, so look closer where the loss is low.
+    const parts = Math.min(loss[k - 1], loss[k]) < least + 2 ? 16 : 1, by = VL_STEP / parts;
+    for (let i = 1; i <= parts; i++) {
+      const from = (k - 1) * VL_STEP - VL_SPAN + (i - 1) * by, now = i < parts ? phase(from + by) : lag[k] + more - pull(loss[k]);
+      for (let m = Math.ceil(was / turn); m * turn < now; m++) {         // rising only: where it falls, a mode cannot last
+        let f = from;                    // bisect upwards: a mode right on the grid may lie a rounding error outside
+        for (let step = by / 2; step > 1e-5; step /= 2) if (phase(f + step) < m * turn) f += step;
+        modes.push({ m, f, ...vlLoop(o, f) });
+      }
+      was = now;
     }
-    was = now;
   }
   return modes.sort((a, b) => a.loss - b.loss);
 }
@@ -87,7 +104,7 @@ const vlRun = labMemo(o => {
 // With `hold`, a controller sets the phase section so that a mode sits where the mirror is strongest.
 const vlPlay = labMemo(({ hold, ...o }) => {
   if (!hold) return vlRun(o);
-  const { loss, least } = vlGrid({ ...o, phi: 0 });
+  const { loss, least } = vlGrid(o);
   let k = loss.indexOf(Math.min(...loss)), f = k * VL_STEP - VL_SPAN;
   for (let step = VL_STEP / 2; step > 1e-3; step /= 2) for (const g of [f - step, f + step]) if (vlLoop(o, g).loss < vlLoop(o, f).loss) f = g;
   const at = vlLoop({ ...o, phi: 0 }, f), turns = (at.lag - o.alpha / 2 * (at.loss - least)) / 2 / Math.PI;
@@ -158,7 +175,7 @@ const VL_CHAPTERS = [
     ask: "Make the lines narrower than 3 GHz, but pass at least 75% of the light.",
     goal({ now: r, tried }) {
       const w = vlWidth(VL_R1, r.o.kappa), p = vlRing(VL_R1, r.o.kappa, 0).power, ok = w < 3 && p > .75;
-      return [ok, ok ? `${w.toFixed(1)} GHz and ${(100 * p).toFixed(0)}%. Light goes around ${(1 / (r.o.kappa + .0145)).toFixed(0)} times or so before it leaves. Every trip narrows the line and costs a little light.` : tried.size > 1 ? `${w.toFixed(1)} GHz and ${(100 * p).toFixed(0)}%.` : ""];
+      return [ok, ok ? `${w.toFixed(1)} GHz and ${(100 * p).toFixed(0)}%. Light goes around ${(vlFsr(VL_R1) / Math.PI / w).toFixed(0)} times or so before it leaves. Every trip narrows the line and costs a little light.` : tried.size > 1 ? `${w.toFixed(1)} GHz and ${(100 * p).toFixed(0)}%.` : ""];
     },
     figs: [{ name: "What ring 1 passes", legend: [["a", "power"]],
       draw(svg, { now: r }) {
@@ -368,6 +385,7 @@ const VL_CHAPTERS = [
     ask: "Meet all four.",
     spec: ({ now: r }) => vlSpec(r),
     goal({ now: r }) {
+      if (!r.power) return [false, `Below threshold. One trip loses so much that the chip needs ${r.threshold.toFixed(0)} mA before it lases.`];
       const miss = vlSpec(r).findIndex(x => !x[0]);
       return miss < 0 ? [true, `Done: ${vlHz(r.width)} and ${(r.power * 1e3).toFixed(0)} mW, tunable over ${(vlVernier(VL_R1, r.o.r2) / 1e3).toFixed(1)} THz. The editor has the two rings as a circuit of couplers and waveguides, with the laser swept across both combs.`]
         : [false, ["The rings are too different. They meet again too soon.", "Another mode is too close in loss.", "Store more light, or lean on the red side.", "More current, or less loss."][miss]];
@@ -399,7 +417,7 @@ function vlStats({ now: r }) {
   return [
     ["Laser", vlGhz(r.main.f), `from 1310 nm, ${vlNp(r.main.loss).toFixed(1)} dB per trip`],
     ["Output", `${(r.power * 1e3).toFixed(1)} mW`, `threshold ${r.threshold.toFixed(1)} mA`],
-    ["Side modes", r.smsr < 1 ? "two modes" : `${labSign(-r.smsr, 1)} dB`, `next at ${vlGhz(r.rival.f - r.main.f)}`],
+    ["Side modes", !r.power ? "–" : r.smsr < 1 ? "two modes" : `${labSign(-r.smsr, 1)} dB`, `next at ${vlGhz(r.rival.f - r.main.f)}`],
     ["Linewidth", vlHz(r.width), `${vlHz(r.alone)} for the chip alone`],
   ];
 }

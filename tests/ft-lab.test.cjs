@@ -32,3 +32,8 @@ test("a design opens as the lab's own channel with a full-length FFE", () => {
   assert.equal(sch.instances.RXFFE1.settings.n_taps, 3 + 1 + 33);
   near(sch.globals.baud, 53.125e9, 1);
 });
+
+test("the chapter on spacing needs both bounces gone", () => {
+  const at = get("FT_CHAPTERS")[5], met = get("FT_KNOBS").gap.values.filter(gap => at.goal({ now: run({ ...at.start, gap }), tried: new Set([1, 2]) })[0]);
+  assert.equal(met.join(), "29,29.2,29.4");
+});

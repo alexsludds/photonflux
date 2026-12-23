@@ -1,0 +1,393 @@
+{
+ "id": "phase-margin",
+ "title": "Feedback and phase margin",
+ "example": "62_opamp_phase_margin",
+ "slides": [
+  {
+   "title": "A feedback loop",
+   "figure": "<svg viewBox=\"0 0 320 120\" role=\"img\" aria-label=\"Feedback loop: the error drives the op amp, and its output is subtracted from the input\">\n<path class=\"fig-e\" d=\"M14 44L51 44M45.6 41.4L51 44L45.6 46.6\"/>\n<text class=\"fig-t\" x=\"24\" y=\"34\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">v<tspan dy=\"2\" font-size=\"8\">in</tspan></text>\n<circle class=\"fig-e\" cx=\"60\" cy=\"44\" r=\"9\"/><text class=\"fig-t\" x=\"44\" y=\"38\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">+</text><text class=\"fig-t\" x=\"69\" y=\"65\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">−</text>\n<path class=\"fig-e\" d=\"M69 44L110 44M104.6 41.4L110 44L104.6 46.6\"/>\n<text class=\"fig-s\" x=\"90\" y=\"34\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">error</text>\n<rect class=\"fig-e\" x=\"110\" y=\"28\" width=\"110\" height=\"32\" rx=\"4\"/><text class=\"fig-t\" x=\"165\" y=\"48\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">op amp: L(s)</text>\n<path class=\"fig-e\" d=\"M220 44L306 44M300.6 41.4L306 44L300.6 46.6\"/>\n<text class=\"fig-t\" x=\"292\" y=\"34\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">v<tspan dy=\"2\" font-size=\"8\">out</tspan></text>\n<path class=\"fig-e\" d=\"M256 44V96H60V53M57 59L60 53L63 59\"/>\n<text class=\"fig-s\" x=\"158\" y=\"111\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">feedback</text>\n</svg>",
+   "body": "An op amp has a large but inaccurate gain. Connecting its output back to its inverting input gives a **follower**: the op amp amplifies the difference between the two inputs, and that drives the difference toward zero.\n\nWe call the gain once around the loop the **loop gain**, $L(s)$. The output is $L$ times the error, and the error is $v_\\text{in} - v_\\text{out}$. Solving for the output:\n\n$$\\frac{v_\\text{out}}{v_\\text{in}} = \\frac{L}{1+L}$$\n\nWhere $L$ is large, this is very close to 1, and it hardly depends on the op amp. That is why we use feedback.\n\nRun the step response. The input steps from 0 to 1 V, and the output follows it to 1 V without overshoot.",
+   "focus": {
+    "A0": "amplifies the error",
+    "RF": "feedback path",
+    "CL": "the load"
+   },
+   "enter": {
+    "set": {
+     "CL.C": 1e-10,
+     "RISO.R": 0.01
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 2e-05,
+     "points": 2000,
+     "dtmax": 2e-08
+    }
+   },
+   "actions": [
+    {
+     "label": "▶ Run a 1 V step",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 2e-05,
+      "points": 2000,
+      "dtmax": 2e-08
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Check",
+    "q": "At some frequency $L = 99$. What is $v_\\text{out}/v_\\text{in}$?",
+    "options": [
+     "0.99",
+     "1",
+     "99"
+    ],
+    "answer": 0,
+    "explain": "$99/(1+99) = 0.99$. The error is 1%, and it shrinks as the loop gain grows."
+   }
+  },
+  {
+   "title": "How a loop starts to oscillate",
+   "body": "The feedback is negative because the output is *subtracted*. But every circuit in the loop also delays the signal, and a sine wave delayed by half a period is a sine wave with its sign flipped.\n\nSo at a frequency where the loop adds **180° of phase lag**, subtracting becomes adding. What happens next depends on the size of the loop gain at that frequency:\n\n- **Less than 1**: the signal comes back smaller each time around and dies out.\n- **Exactly 1**: it comes back unchanged. The circuit oscillates forever with no input.\n- **More than 1**: it grows until something limits it.\n\nThe middle case is $L = -1$, which makes the closed-loop gain infinite:\n\n$$\\frac{L}{1+L} \\to \\infty \\quad\\text{when}\\quad L = -1$$\n\nA stable loop has to keep away from $L=-1$. Phase margin tells us how far away it is.",
+   "aside": "The three rules above hold when the gain and phase fall steadily with frequency, as they do in these lessons. The Nyquist criterion covers the general case.",
+   "quiz": {
+    "kind": "Predict",
+    "q": "A loop has a gain of 0.5 at the frequency where its phase is −180°. Is it stable?",
+    "options": [
+     "Yes, the signal halves on each trip",
+     "No, the feedback is positive there"
+    ],
+    "answer": 0,
+    "explain": "The feedback is positive at that frequency, but each trip around the loop halves the signal, so it dies out."
+   }
+  },
+  {
+   "title": "Measuring the loop gain",
+   "body": "We want to know $L$ at every frequency. Cutting the loop open to measure it would upset the bias point. Instead we put a small source, `VT`, **in series** with the feedback path and leave the loop closed.\n\nThe source sends a signal $v_a$ into the op amp's input. The loop returns $v_b$ on the other side of the source. Their ratio is the loop gain:\n\n$$L = -\\frac{v_b}{v_a}$$\n\nThe minus sign takes out the subtraction at the op amp's input. A network analyzer measures real power supplies this way, with a transformer in place of `VT`.\n\nRun the sweep. Each time the frequency goes up ten times, the gain falls ten times (20 dB). A higher curve means the feedback has more control.",
+   "focus": {
+    "VT": "injects the test signal",
+    "A0": "signal goes in here",
+    "RO": "and comes back here"
+   },
+   "enter": {
+    "set": {
+     "CL.C": 1e-09,
+     "RISO.R": 0.01
+    },
+    "analysis": {
+     "mode": "ac",
+     "f_start": 10000.0,
+     "f_stop": 10000000.0,
+     "points": 301
+    }
+   },
+   "actions": [
+    {
+     "label": "▶ Measure the loop gain",
+     "analysis": {
+      "mode": "ac",
+      "f_start": 10000.0,
+      "f_stop": 10000000.0,
+      "points": 301
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "aside": "This works where the source sees a low impedance on one side and a high impedance on the other. Here those are the op amp output and its input.",
+   "quiz": {
+    "kind": "Check",
+    "q": "At what frequency does the loop gain cross 0 dB, a gain of 1? Run the sweep and read the Magnitude plot.",
+    "options": [
+     "About 90 kHz",
+     "About 880 kHz",
+     "About 9 MHz"
+    ],
+    "answer": 1,
+    "explain": "It crosses at 876 kHz. The exact value is also in the Log tab."
+   }
+  },
+  {
+   "title": "Phase margin",
+   "figure": "<svg viewBox=\"0 0 320 238\" role=\"img\" aria-label=\"Bode plot of the loop gain with the phase margin marked at the 0 dB crossing\">\n<text class=\"fig-t\" x=\"6\" y=\"10\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">Loop gain (dB)</text>\n<path class=\"fig-d\" d=\"M44 24.0H308\"/><text class=\"fig-s\" x=\"40\" y=\"27\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">40</text>\n<path class=\"fig-d\" d=\"M44 46.3H308\"/><text class=\"fig-s\" x=\"40\" y=\"49\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">20</text>\n<path class=\"fig-d\" d=\"M44 68.6H308\"/><text class=\"fig-s\" x=\"40\" y=\"72\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">0</text>\n<path class=\"fig-d\" d=\"M44 90.9H308\"/><text class=\"fig-s\" x=\"40\" y=\"94\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">-20</text>\n<text class=\"fig-t\" x=\"6\" y=\"122\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">Phase (degrees)</text>\n<path class=\"fig-d\" d=\"M44 134.0H308\"/><text class=\"fig-s\" x=\"40\" y=\"137\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">−90</text>\n<path class=\"fig-d\" d=\"M44 168.2H308\"/><text class=\"fig-s\" x=\"40\" y=\"171\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">−135</text>\n<path class=\"fig-d\" d=\"M44 202.4H308\"/><text class=\"fig-s\" x=\"40\" y=\"205\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">−180</text>\n<path class=\"fig-a\" d=\"M214.9 68.6V202.4\" stroke-dasharray=\"2 3\"/>\n<path d=\"M44.0 24.0L46.2 24.6L48.4 25.1L50.6 25.7L52.8 26.2L55.0 26.8L57.2 27.3L59.4 27.9L61.6 28.5L63.8 29.0L66.0 29.6L68.2 30.1L70.4 30.7L72.6 31.2L74.8 31.8L77.0 32.4L79.2 32.9L81.4 33.5L83.6 34.0L85.8 34.6L88.0 35.1L90.2 35.7L92.4 36.3L94.6 36.8L96.8 37.4L99.0 37.9L101.2 38.5L103.4 39.0L105.6 39.6L107.8 40.2L110.0 40.7L112.2 41.3L114.4 41.8L116.6 42.4L118.8 43.0L121.0 43.5L123.2 44.1L125.4 44.6L127.6 45.2L129.8 45.7L132.0 46.3L134.2 46.9L136.4 47.4L138.6 48.0L140.8 48.5L143.0 49.1L145.2 49.7L147.4 50.2L149.6 50.8L151.8 51.4L154.0 51.9L156.2 52.5L158.4 53.0L160.6 53.6L162.8 54.2L165.0 54.7L167.2 55.3L169.4 55.9L171.6 56.5L173.8 57.0L176.0 57.6L178.2 58.2L180.4 58.8L182.6 59.4L184.8 60.0L187.0 60.5L189.2 61.1L191.4 61.7L193.6 62.3L195.8 63.0L198.0 63.6L200.2 64.2L202.4 64.8L204.6 65.5L206.8 66.1L209.0 66.8L211.2 67.4L213.4 68.1L215.6 68.8L217.8 69.5L220.0 70.2L222.2 70.9L224.4 71.6L226.6 72.4L228.8 73.2L231.0 73.9L233.2 74.7L235.4 75.5L237.6 76.4L239.8 77.2L242.0 78.1L244.2 78.9L246.4 79.8L248.6 80.7L250.8 81.7L253.0 82.6L255.2 83.5L257.4 84.5L259.6 85.5L261.8 86.5L264.0 87.5L266.2 88.5L268.4 89.5L270.6 90.5L272.8 91.5L275.0 92.6L277.2 93.6L279.4 94.7L281.6 95.7L283.8 96.8L286.0 97.9L288.2 99.0L290.4 100.0L292.6 101.1\" fill=\"none\" stroke=\"var(--electrical)\" stroke-width=\"1.8\"/>\n<path d=\"M44.0 134.2L46.2 134.2L48.4 134.3L50.6 134.3L52.8 134.3L55.0 134.3L57.2 134.4L59.4 134.4L61.6 134.4L63.8 134.4L66.0 134.5L68.2 134.5L70.4 134.5L72.6 134.6L74.8 134.6L77.0 134.6L79.2 134.7L81.4 134.7L83.6 134.8L85.8 134.8L88.0 134.9L90.2 134.9L92.4 135.0L94.6 135.0L96.8 135.1L99.0 135.1L101.2 135.2L103.4 135.3L105.6 135.4L107.8 135.4L110.0 135.5L112.2 135.6L114.4 135.7L116.6 135.8L118.8 135.9L121.0 136.0L123.2 136.2L125.4 136.3L127.6 136.4L129.8 136.6L132.0 136.7L134.2 136.9L136.4 137.1L138.6 137.2L140.8 137.4L143.0 137.6L145.2 137.9L147.4 138.1L149.6 138.3L151.8 138.6L154.0 138.8L156.2 139.1L158.4 139.4L160.6 139.7L162.8 140.1L165.0 140.4L167.2 140.8L169.4 141.2L171.6 141.6L173.8 142.1L176.0 142.5L178.2 143.0L180.4 143.6L182.6 144.1L184.8 144.7L187.0 145.3L189.2 145.9L191.4 146.6L193.6 147.3L195.8 148.0L198.0 148.8L200.2 149.6L202.4 150.4L204.6 151.3L206.8 152.2L209.0 153.2L211.2 154.2L213.4 155.2L215.6 156.2L217.8 157.3L220.0 158.4L222.2 159.6L224.4 160.7L226.6 161.9L228.8 163.1L231.0 164.4L233.2 165.6L235.4 166.9L237.6 168.1L239.8 169.4L242.0 170.6L244.2 171.8L246.4 173.1L248.6 174.3L250.8 175.5L253.0 176.7L255.2 177.8L257.4 178.9L259.6 180.0L261.8 181.1L264.0 182.1L266.2 183.1L268.4 184.0L270.6 184.9L272.8 185.8L275.0 186.7L277.2 187.5L279.4 188.3L281.6 189.0L283.8 189.7L286.0 190.4L288.2 191.0L290.4 191.6L292.6 192.2L294.8 192.8L297.0 193.3L299.2 193.8L301.4 194.2L303.6 194.7L305.8 195.1L308.0 195.5\" fill=\"none\" stroke=\"var(--electrical)\" stroke-width=\"1.8\"/>\n<circle cx=\"214.9\" cy=\"68.6\" r=\"3.5\" fill=\"var(--select)\"/>\n<path d=\"M214.9 155.9V202.4\" stroke=\"var(--select)\" stroke-width=\"3\"/>\n<text class=\"fig-t\" x=\"223\" y=\"63\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">crossover, 876 kHz</text>\n<text class=\"fig-k\" x=\"207\" y=\"183\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">phase margin 61°</text>\n<text class=\"fig-s\" x=\"44\" y=\"222\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">10k</text>\n<text class=\"fig-s\" x=\"132\" y=\"222\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">100k</text>\n<text class=\"fig-s\" x=\"220\" y=\"222\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">1M</text>\n<text class=\"fig-s\" x=\"308\" y=\"222\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">10M</text>\n<text class=\"fig-s\" x=\"176\" y=\"235\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">Frequency (Hz)</text>\n</svg>",
+   "body": "The frequency where $|L| = 1$ is the **crossover frequency**, $f_c$. If the phase there were −180°, we would have $L=-1$ and the circuit would oscillate.\n\nThe **phase margin** is how much more lag the loop could take at crossover before that happens:\n\n$$\\text{PM} = 180^\\circ + \\angle L(f_c)$$\n\nTo find it:\n\n1. Find where the magnitude crosses 0 dB.\n2. Read the phase at that same frequency.\n3. Add 180°.\n\nWith a 1 nF load the phase at crossover is −119°, so the margin is $180 - 119 = 61^\\circ$. The simulator does this for you and puts the result in the plot legend.\n\nMost designs aim for **60°**. Below 45° the output rings noticeably, and at 0° it oscillates.",
+   "enter": {
+    "set": {
+     "CL.C": 1e-09,
+     "RISO.R": 0.01
+    },
+    "analysis": {
+     "mode": "ac",
+     "f_start": 10000.0,
+     "f_stop": 10000000.0,
+     "points": 301
+    }
+   },
+   "actions": [
+    {
+     "label": "▶ Measure it again",
+     "analysis": {
+      "mode": "ac",
+      "f_start": 10000.0,
+      "f_stop": 10000000.0,
+      "points": 301
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Check",
+    "q": "A loop crosses 0 dB with a phase of −157°. What is its phase margin?",
+    "options": [
+     "157°",
+     "23°",
+     "−23°"
+    ],
+    "answer": 1,
+    "explain": "$180 - 157 = 23^\\circ$. The loop is stable, but not by much."
+   }
+  },
+  {
+   "title": "What a capacitive load does",
+   "body": "Where does the phase lag come from? This loop has two sources:\n\n- The op amp itself acts as an integrator above 10 Hz. That adds 90° of lag, at every frequency we care about.\n- `RO`, the op amp's output resistance, forms a low-pass filter with `CL`. Its pole is at\n\n$$f_p = \\frac{1}{2\\pi R_O C_L}$$\n\nA pole adds 45° of lag at $f_p$, and up to 90° well above it. The phase margin is what remains:\n\n$$\\text{PM} = 90^\\circ - \\arctan\\frac{f_c}{f_p}$$\n\nMore load capacitance brings the pole down in frequency, and the margin shrinks. Move the slider and compare the formula with the measured margin in the plot legend.",
+   "focus": {
+    "RO": "100 Ω inside the op amp",
+    "CL": "together they add a pole"
+   },
+   "enter": {
+    "set": {
+     "CL.C": 1e-09,
+     "RISO.R": 0.01
+    },
+    "analysis": {
+     "mode": "ac",
+     "f_start": 10000.0,
+     "f_stop": 10000000.0,
+     "points": 301
+    }
+   },
+   "plot": {
+    "x": [
+     0.1,
+     20
+    ],
+    "vars": {
+     "w": "A0.A/(RP.R*CP.C)",
+     "r": "(RO.R+RISO.R)*1e-9"
+    },
+    "expr": "90 - 180/PI*atan(sqrt((sqrt(1+4*pow(w*r*x,2))-1)/2))",
+    "marker": "CL.C*1e9",
+    "ylim": [
+     0,
+     90
+    ],
+    "hline": 45,
+    "xlabel": "Load capacitance (nF)",
+    "ylabel": "Phase margin (degrees)",
+    "caption": "Calculated from the circuit. The dashed line is 45°."
+   },
+   "knobs": [
+    {
+     "label": "load capacitance",
+     "param": "CL.C",
+     "min": 0.1,
+     "max": 20,
+     "step": 0.1,
+     "scale": 1e-09,
+     "unit": "nF",
+     "digits": 1
+    }
+   ],
+   "quiz": {
+    "kind": "Predict",
+    "q": "With 10 nF the pole is at 159 kHz, below the crossover. What happens to the phase margin?",
+    "options": [
+     "It drops to about 23°",
+     "It stays at 61°",
+     "It becomes negative, and the circuit oscillates"
+    ],
+    "answer": 0,
+    "explain": "Two poles can never add more than 180° in total, so this loop always stays stable. But 23° is a poor margin. Set the slider to 10 nF to check."
+   }
+  },
+  {
+   "title": "Phase margin and ringing",
+   "figure": "<svg viewBox=\"0 0 320 178\" role=\"img\" aria-label=\"Step responses of the follower for three phase margins\">\n<text class=\"fig-t\" x=\"6\" y=\"10\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">Output for a 1 V step (V)</text>\n<path class=\"fig-d\" d=\"M40 142.0H308\"/><text class=\"fig-s\" x=\"35\" y=\"145\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">0</text>\n<path class=\"fig-d\" d=\"M40 103.2H308\"/><text class=\"fig-s\" x=\"35\" y=\"106\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">0.5</text>\n<path class=\"fig-d\" d=\"M40 64.5H308\"/><text class=\"fig-s\" x=\"35\" y=\"68\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">1</text>\n<path class=\"fig-d\" d=\"M40 25.8H308\"/><text class=\"fig-s\" x=\"35\" y=\"29\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">1.5</text>\n<path d=\"M40.5 131.8L42.2 110.4L43.8 95.0L45.4 84.8L47.0 78.0L48.6 73.5L50.2 70.5L51.8 68.5L53.4 67.2L55.0 66.3L56.6 65.7L58.2 65.3L59.9 65.0L61.5 64.8L63.1 64.7L64.7 64.7L66.3 64.6L67.9 64.6L69.5 64.5L71.1 64.5L72.7 64.5L74.3 64.5L75.9 64.5L77.6 64.5L79.2 64.5L80.8 64.5L82.4 64.5L84.0 64.5L85.6 64.5L87.2 64.5L88.8 64.5L90.4 64.5L92.0 64.5L93.6 64.5L95.2 64.5L96.9 64.5L98.5 64.5L100.1 64.5L101.7 64.5L103.3 64.5L104.9 64.5L106.5 64.5L108.1 64.5L109.7 64.5L111.3 64.5L112.9 64.5L114.6 64.5L116.2 64.5L117.8 64.5L119.4 64.5L121.0 64.5L122.6 64.5L124.2 64.5L125.8 64.5L127.4 64.5L129.0 64.5L130.6 64.5L132.3 64.5L133.9 64.5L135.5 64.5L137.1 64.5L138.7 64.5L140.3 64.5L141.9 64.5L143.5 64.5L145.1 64.5L146.7 64.5L148.3 64.5L149.9 64.5L151.6 64.5L153.2 64.5L154.8 64.5L156.4 64.5L158.0 64.5L159.6 64.5L161.2 64.5L162.8 64.5L164.4 64.5L166.0 64.5L167.6 64.5L169.3 64.5L170.9 64.5L172.5 64.5L174.1 64.5L175.7 64.5L177.3 64.5L178.9 64.5L180.5 64.5L182.1 64.5L183.7 64.5L185.3 64.5L187.0 64.5L188.6 64.5L190.2 64.5L191.8 64.5L193.4 64.5L195.0 64.5L196.6 64.5L198.2 64.5L199.8 64.5L201.4 64.5L203.0 64.5L204.6 64.5L206.3 64.5L207.9 64.5L209.5 64.5L211.1 64.5L212.7 64.5L214.3 64.5L215.9 64.5L217.5 64.5L219.1 64.5L220.7 64.5L222.3 64.5L224.0 64.5L225.6 64.5L227.2 64.5L228.8 64.5L230.4 64.5L232.0 64.5L233.6 64.5L235.2 64.5L236.8 64.5L238.4 64.5L240.0 64.5L241.7 64.5L243.3 64.5L244.9 64.5L246.5 64.5L248.1 64.5L249.7 64.5L251.3 64.5L252.9 64.5L254.5 64.5L256.1 64.5L257.7 64.5L259.3 64.5L261.0 64.5L262.6 64.5L264.2 64.5L265.8 64.5L267.4 64.5L269.0 64.5L270.6 64.5L272.2 64.5L273.8 64.5L275.4 64.5L277.0 64.5L278.7 64.5L280.3 64.5L281.9 64.5L283.5 64.5L285.1 64.5L286.7 64.5L288.3 64.5L289.9 64.5L291.5 64.5L293.1 64.5L294.7 64.5L296.3 64.5L298.0 64.5L299.6 64.5L301.2 64.5L302.8 64.5L304.4 64.5L306.0 64.5L307.6 64.5\" fill=\"none\" stroke=\"var(--ink-3)\" stroke-width=\"1.8\"/>\n<path d=\"M40.5 139.3L42.2 127.4L43.8 110.5L45.4 93.4L47.0 79.2L48.6 68.9L50.2 62.4L51.8 59.2L53.4 58.3L55.0 58.9L56.6 60.1L58.2 61.5L59.9 62.8L61.5 63.8L63.1 64.5L64.7 64.8L66.3 65.0L67.9 65.0L69.5 64.9L71.1 64.8L72.7 64.7L74.3 64.6L75.9 64.5L77.6 64.5L79.2 64.5L80.8 64.5L82.4 64.5L84.0 64.5L85.6 64.5L87.2 64.5L88.8 64.5L90.4 64.5L92.0 64.5L93.6 64.5L95.2 64.5L96.9 64.5L98.5 64.5L100.1 64.5L101.7 64.5L103.3 64.5L104.9 64.5L106.5 64.5L108.1 64.5L109.7 64.5L111.3 64.5L112.9 64.5L114.6 64.5L116.2 64.5L117.8 64.5L119.4 64.5L121.0 64.5L122.6 64.5L124.2 64.5L125.8 64.5L127.4 64.5L129.0 64.5L130.6 64.5L132.3 64.5L133.9 64.5L135.5 64.5L137.1 64.5L138.7 64.5L140.3 64.5L141.9 64.5L143.5 64.5L145.1 64.5L146.7 64.5L148.3 64.5L149.9 64.5L151.6 64.5L153.2 64.5L154.8 64.5L156.4 64.5L158.0 64.5L159.6 64.5L161.2 64.5L162.8 64.5L164.4 64.5L166.0 64.5L167.6 64.5L169.3 64.5L170.9 64.5L172.5 64.5L174.1 64.5L175.7 64.5L177.3 64.5L178.9 64.5L180.5 64.5L182.1 64.5L183.7 64.5L185.3 64.5L187.0 64.5L188.6 64.5L190.2 64.5L191.8 64.5L193.4 64.5L195.0 64.5L196.6 64.5L198.2 64.5L199.8 64.5L201.4 64.5L203.0 64.5L204.6 64.5L206.3 64.5L207.9 64.5L209.5 64.5L211.1 64.5L212.7 64.5L214.3 64.5L215.9 64.5L217.5 64.5L219.1 64.5L220.7 64.5L222.3 64.5L224.0 64.5L225.6 64.5L227.2 64.5L228.8 64.5L230.4 64.5L232.0 64.5L233.6 64.5L235.2 64.5L236.8 64.5L238.4 64.5L240.0 64.5L241.7 64.5L243.3 64.5L244.9 64.5L246.5 64.5L248.1 64.5L249.7 64.5L251.3 64.5L252.9 64.5L254.5 64.5L256.1 64.5L257.7 64.5L259.3 64.5L261.0 64.5L262.6 64.5L264.2 64.5L265.8 64.5L267.4 64.5L269.0 64.5L270.6 64.5L272.2 64.5L273.8 64.5L275.4 64.5L277.0 64.5L278.7 64.5L280.3 64.5L281.9 64.5L283.5 64.5L285.1 64.5L286.7 64.5L288.3 64.5L289.9 64.5L291.5 64.5L293.1 64.5L294.7 64.5L296.3 64.5L298.0 64.5L299.6 64.5L301.2 64.5L302.8 64.5L304.4 64.5L306.0 64.5L307.6 64.5\" fill=\"none\" stroke=\"var(--electrical)\" stroke-width=\"1.8\"/>\n<path d=\"M40.5 141.7L42.2 140.0L43.8 136.7L45.4 132.1L47.0 126.2L48.6 119.4L50.2 111.7L51.8 103.5L53.4 94.8L55.0 86.1L56.6 77.3L58.2 68.8L59.9 60.7L61.5 53.1L63.1 46.2L64.7 40.2L66.3 35.0L67.9 30.7L69.5 27.5L71.1 25.2L72.7 24.0L74.3 23.7L75.9 24.3L77.6 25.7L79.2 28.0L80.8 30.9L82.4 34.3L84.0 38.2L85.6 42.5L87.2 47.0L88.8 51.6L90.4 56.3L92.0 60.8L93.6 65.2L95.2 69.3L96.9 73.0L98.5 76.4L100.1 79.2L101.7 81.7L103.3 83.5L104.9 84.9L106.5 85.7L108.1 86.1L109.7 85.9L111.3 85.3L112.9 84.2L114.6 82.8L116.2 81.1L117.8 79.1L119.4 76.9L121.0 74.5L122.6 72.1L124.2 69.6L125.8 67.2L127.4 64.9L129.0 62.7L130.6 60.6L132.3 58.8L133.9 57.2L135.5 55.8L137.1 54.7L138.7 53.9L140.3 53.4L141.9 53.2L143.5 53.2L145.1 53.4L146.7 53.9L148.3 54.6L149.9 55.5L151.6 56.5L153.2 57.6L154.8 58.8L156.4 60.1L158.0 61.4L159.6 62.7L161.2 63.9L162.8 65.1L164.4 66.2L166.0 67.2L167.6 68.1L169.3 68.9L170.9 69.5L172.5 70.0L174.1 70.3L175.7 70.5L177.3 70.5L178.9 70.4L180.5 70.2L182.1 69.9L183.7 69.4L185.3 68.9L187.0 68.3L188.6 67.7L190.2 67.1L191.8 66.4L193.4 65.7L195.0 65.0L196.6 64.4L198.2 63.8L199.8 63.2L201.4 62.7L203.0 62.3L204.6 62.0L206.3 61.7L207.9 61.5L209.5 61.4L211.1 61.3L212.7 61.4L214.3 61.5L215.9 61.6L217.5 61.8L219.1 62.1L220.7 62.4L222.3 62.7L224.0 63.0L225.6 63.4L227.2 63.8L228.8 64.1L230.4 64.5L232.0 64.8L233.6 65.1L235.2 65.3L236.8 65.6L238.4 65.8L240.0 65.9L241.7 66.1L243.3 66.1L244.9 66.2L246.5 66.2L248.1 66.1L249.7 66.1L251.3 66.0L252.9 65.8L254.5 65.7L256.1 65.5L257.7 65.3L259.3 65.1L261.0 65.0L262.6 64.8L264.2 64.6L265.8 64.4L267.4 64.2L269.0 64.1L270.6 64.0L272.2 63.9L273.8 63.8L275.4 63.7L277.0 63.6L278.7 63.6L280.3 63.6L281.9 63.6L283.5 63.7L285.1 63.7L286.7 63.8L288.3 63.9L289.9 63.9L291.5 64.0L293.1 64.1L294.7 64.2L296.3 64.3L298.0 64.4L299.6 64.5L301.2 64.6L302.8 64.7L304.4 64.8L306.0 64.8L307.6 64.9\" fill=\"none\" stroke=\"var(--select)\" stroke-width=\"1.8\"/>\n<text class=\"fig-k\" x=\"87\" y=\"40\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">PM 23° (10 nF)</text>\n<text class=\"fig-t\" x=\"126\" y=\"94\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">PM 61° (1 nF) overshoots by 8%</text>\n<text class=\"fig-s\" x=\"126\" y=\"119\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">PM 86° (0.1 nF) has no overshoot</text>\n<text class=\"fig-s\" x=\"40\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">0</text>\n<text class=\"fig-s\" x=\"94\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">2</text>\n<text class=\"fig-s\" x=\"147\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">4</text>\n<text class=\"fig-s\" x=\"201\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">6</text>\n<text class=\"fig-s\" x=\"254\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">8</text>\n<text class=\"fig-s\" x=\"308\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">10</text>\n<text class=\"fig-s\" x=\"174\" y=\"170\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">Time after the step (µs)</text>\n</svg>",
+   "body": "We care about phase margin because it predicts the **step response**. This loop has two poles, so its closed-loop response is the standard second-order one, with a damping ratio $\\zeta$. For margins below about 60°,\n\n$$\\zeta \\approx \\frac{\\text{PM}}{100^\\circ}$$\n\nand the overshoot follows from the damping:\n\n$$\\text{overshoot} = e^{-\\pi\\zeta/\\sqrt{1-\\zeta^2}}$$\n\nA margin of 23° gives $\\zeta \\approx 0.2$ and an overshoot of 53%. The output rings at roughly the crossover frequency.\n\nThe plot below shows the exact relation for two poles. It is a good first estimate for other loops too. It also works in reverse: if you see ringing on an oscilloscope, you can estimate the phase margin.",
+   "enter": {
+    "set": {
+     "CL.C": 1e-08,
+     "RISO.R": 0.01
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 2e-05,
+     "points": 2000,
+     "dtmax": 2e-08
+    }
+   },
+   "plot": {
+    "x": [
+     5,
+     90
+    ],
+    "vars": {
+     "w": "A0.A/(RP.R*CP.C)",
+     "k": "w*(RO.R+RISO.R)*CL.C",
+     "pm": "90-180/PI*atan(sqrt((sqrt(1+4*k*k)-1)/2))"
+    },
+    "expr": "((u) => ((z) => z >= 1 ? 0 : 100*exp(-PI*z/sqrt(1-z*z)))(1/(2*sqrt(u*sqrt(1+u*u)))))(1/tan(x*PI/180))",
+    "marker": "pm",
+    "ylim": [
+     0,
+     100
+    ],
+    "xlabel": "Phase margin (degrees)",
+    "ylabel": "Overshoot (%)",
+    "caption": "Exact for two poles. The dot is the circuit as it is set now."
+   },
+   "knobs": [
+    {
+     "label": "load capacitance",
+     "param": "CL.C",
+     "min": 0.1,
+     "max": 20,
+     "step": 0.1,
+     "scale": 1e-09,
+     "unit": "nF",
+     "digits": 1
+    }
+   ],
+   "actions": [
+    {
+     "label": "▶ Run a step",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 2e-05,
+      "points": 2000,
+      "dtmax": 2e-08
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ]
+  },
+  {
+   "title": "Challenge: rescue the phase margin",
+   "body": "The load is now 10 nF and we cannot change it. The usual fix is one small resistor, `RISO`, between the op amp and the capacitor.\n\nAt high frequency the capacitor is a short circuit. Without `RISO` it pulls the feedback point to ground. With `RISO` in the way, a fraction $R_\\text{ISO}/(R_O + R_\\text{ISO})$ of the signal still reaches the feedback path. The loop gain gets a **zero**:\n\n$$f_z = \\frac{1}{2\\pi R_\\text{ISO} C_L}$$\n\nA zero is the opposite of a pole. It adds up to 90° of phase **lead**, which gives back what the pole took away.",
+   "focus": {
+    "RISO": "choose this resistor",
+    "CL": "10 nF, fixed"
+   },
+   "enter": {
+    "set": {
+     "CL.C": 1e-08,
+     "RISO.R": 0.01
+    },
+    "analysis": {
+     "mode": "ac",
+     "f_start": 10000.0,
+     "f_stop": 10000000.0,
+     "points": 301
+    },
+    "run": true
+   },
+   "knobs": [
+    {
+     "label": "isolation resistor",
+     "param": "RISO.R",
+     "min": 1,
+     "max": 100,
+     "step": 1,
+     "unit": "Ω",
+     "digits": 0
+    }
+   ],
+   "check": {
+    "text": "Get the phase margin to **60° or more**.",
+    "stat": "scalar",
+    "probe": "pm_L",
+    "op": ">=",
+    "value": 60,
+    "unit": "°",
+    "hint": "The zero only helps if it is not far above the crossover, which is near 400 kHz. For $C_L = 10$ nF, $f_z = 400$ kHz needs $R_\\text{ISO} = 40\\ \\Omega$.",
+    "success": "The zero cancels most of the lag from the pole. Now look at the step response on the next slide."
+   }
+  },
+  {
+   "title": "What the fix costs",
+   "body": "More phase margin is not free. `RISO` sits between the feedback point and the load, so the op amp no longer controls the load voltage directly. The load is charged through `RISO`, with a time constant $R_\\text{ISO}C_L$.\n\nCompare three values:\n\n- **0 Ω**: 23° of margin and 53% overshoot.\n- **50 Ω**: 67° of margin and 6% overshoot.\n- **200 Ω**: 88° of margin and no overshoot, but the output takes much longer to arrive.\n\nThis trade comes up in every feedback loop. Too little margin rings. Too much usually means the loop is slower than it needs to be. Around 60° is a good place to stop.",
+   "enter": {
+    "set": {
+     "CL.C": 1e-08,
+     "RISO.R": 50
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 2e-05,
+     "points": 2000,
+     "dtmax": 2e-08
+    }
+   },
+   "actions": [
+    {
+     "label": "▶ Compare 0, 50 and 200 Ω",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 2e-05,
+      "points": 2000,
+      "dtmax": 2e-08,
+      "run_config": {
+       "sweep": [
+        {
+         "instance": "RISO",
+         "param": "R",
+         "values": [
+          0.01,
+          50,
+          200
+         ]
+        }
+       ],
+       "overlay": {
+        "color_mode": "distinct"
+       }
+      }
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Think",
+    "q": "The load also draws a steady 10 mA. What does a 50 Ω isolation resistor do to the output?",
+    "options": [
+     "Nothing, feedback corrects it",
+     "It drops the output by 0.5 V"
+    ],
+    "answer": 1,
+    "explain": "The resistor is outside the point where the feedback is taken, so the loop cannot see the $10\\ \\text{mA}\\times 50\\ \\Omega = 0.5$ V drop. This fix suits loads that draw little steady current."
+   }
+  },
+  {
+   "title": "What you've got",
+   "body": "- Feedback makes the output follow the input wherever the loop gain $L$ is large.\n- A loop oscillates when $L=-1$: a gain of 1 with 180° of lag.\n- **Phase margin** is $180^\\circ + \\angle L$ at the frequency where $|L| = 1$.\n- Each pole below crossover takes phase away. A zero gives it back.\n- Low margin means ringing. Around 60° gives a fast response with little overshoot.\n\n### Where next\n\nHere the op amp was fixed, and we added a part to repair the phase. In the next lesson we design the controller ourselves. A **PID controller** has one term that raises the gain, one that removes the steady error and one that adds phase margin.",
+   "actions": [
+    {
+     "label": "Reset the testbench",
+     "reset": true
+    }
+   ]
+  }
+ ]
+}

@@ -101,6 +101,13 @@ examples and the parts of the open circuit. `E` opens the Library, `L` opens Lea
   probe on a signal node for transimpedance in dBΩ. A voltage source gives
   gain in dB, normalized to the first point for electro-optic response.
   Electrical two-port fixtures report |S21| and |h21|.
+  * *Loop gain*: put a 0 V DC source in series with a feedback path, with
+    `in_<x>` on the terminal that drives onward and `out_<x>` on the terminal
+    the loop comes back to. The source is driven with 1 V AC and the loop stays
+    closed. The analysis plots `-V(out)/V(in)` and reports the crossover, phase
+    margin and gain margin (`fc_<x>`, `pm_<x>`, `gm_<x>`). Place the source where
+    a low impedance drives a high one, such as an op-amp output driving a
+    feedback resistor (example 62).
   * *Fixture-free f_T*: place the `in_<x>`/`out_<x>` probes on the terminals
     of the DC **sources** that bias the device (gate source and drain source,
     connected directly — no bias resistor or choke needed). The analysis then
@@ -143,7 +150,8 @@ circuit into a tab, and each slide can:
   current values, with a dot that follows a knob;
 * ask a multiple-choice **question** (predict-then-run works well);
 * grade a **challenge** against the next run (a statistic of a probe: max,
-  min, peak-to-peak, max/min in dB, crossing point, ...).
+  min, peak-to-peak, max/min in dB, crossing point, ...) or a named result
+  such as the phase margin.
 
 **Present** mode hides the editor chrome and shows big slides beside the live
 circuit, for teaching; arrow keys / PageUp / PageDown page through.

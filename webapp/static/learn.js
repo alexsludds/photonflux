@@ -590,14 +590,22 @@ function checkHtml(c, saved) {
   </div>`;
 }
 const STAT_LABEL = { max: "max", min: "min", mean: "mean", pk2pk: "peak-to-peak",
-  ext_db: "max/min ratio", xcross: "crossing", xmin: "x at min", xmax: "x at max", final: "final" };
+  ext_db: "max/min ratio", xcross: "crossing", xmin: "x at min", xmax: "x at max", final: "final",
+  scalar: "result" };
+// a run's named results, such as pm_L, the phase margin of loop gain L
+const SCALAR_LABEL = { pm: "phase margin", gm: "gain margin", fc: "crossover" };
 function describeCheck(c) {
-  const what = c.stat === "xcross" ? `${c.probe} crosses ${c.level}` : `${STAT_LABEL[c.stat] || c.stat}(${c.probe})`;
+  const what = c.stat === "scalar" ? SCALAR_LABEL[c.probe.split("_")[0]] || c.probe
+    : c.stat === "xcross" ? `${c.probe} crosses ${c.level}` : `${STAT_LABEL[c.stat] || c.stat}(${c.probe})`;
   const tgt = c.op === "within" ? `${c.value} ± ${c.tol}` : `${c.op} ${c.value}`;
   return `${what} ${tgt}${c.unit ? " " + c.unit : ""}`;
 }
 
 function measure(res, c) {
+  if (c.stat === "scalar") {
+    const s = (res.scalars || []).find((q) => q.name === c.probe);
+    return s ? { v: s.value * (c.scale || 1) } : { err: `no result named ${c.probe} in this run` };
+  }
   const tr = (res.traces || []).find((t) => t.name === c.probe) ||
              (res.traces || []).find((t) => t.name.startsWith(c.probe));
   if (!tr) return { err: `no trace named ${c.probe} in this run` };

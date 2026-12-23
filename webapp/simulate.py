@@ -1659,29 +1659,48 @@ def _probe_type(meta, probe_name):
 def _transfer_pairs(meta) -> tuple[list, list]:
     """Probe pairs split into (transfers, others). A transfer has in_<x> on a
     DC source (vdc or idc) and out_<x> on a circuit node: the response is
-    V(out) per volt or per ampere of drive, with no test fixture."""
+    V(out) per volt or per ampere of drive, with no test fixture. So is a
+    pair across one vdc in a feedback loop, which measures loop gain."""
     transfer, other = [], []
     for pr in _ac_pairs(list(meta["probe_domains"])):
         t_in, t_out = _probe_type(meta, pr[1]), _probe_type(meta, pr[2])
         (transfer if t_in in ("idc", "vdc") and t_out != "vdc"
-         else other).append(pr)
+         or _is_loop(meta, *pr[1:]) else other).append(pr)
     return transfer, other
+
+
+def _is_loop(meta, p_in, p_out) -> bool:
+    """in_<x> and out_<x> on the two terminals of the same vdc."""
+    a, b = (meta["probe_at"][p].split(",") for p in (p_in, p_out))
+    return a[0] == b[0] and a[1] != b[1] and _probe_type(meta, p_in) == "vdc"
 
 
 def _ac_transfer(circuit, sysm, meta, pairs, freqs) -> list:
     """[(suffix, out_probe, drive type, complex H(f)), ...] for pairs driven
-    by 1 V AC on a vdc source or 1 A AC into the node of an idc source."""
+    by 1 V AC on a vdc source or 1 A AC into the node of an idc source.
+
+    A loop pair (drive type "loop") injects 1 V AC in series with a closed
+    feedback loop. The signal leaves the source at in_<x> and comes back at
+    out_<x>, so the loop gain is T = -V(out)/V(in). It is exact where the
+    source sees a low impedance behind it or a high impedance ahead of it.
+    """
     import numpy as np
 
     B = np.zeros((sysm["n"], len(pairs)), complex)
-    outs = []
+    outs, kinds, loop_in = [], [], {}
     for j, (suffix, p_in, p_out) in enumerate(pairs):
         node = circuit._resolve_port_node(p_out)
         if node == 0:
             raise NetlistError(f"AC pair {suffix!r}: {p_out} sits on the "
                                "ground net — move it to a signal node")
         outs.append(node)
-        kind = _probe_type(meta, p_in)
+        kind = "loop" if _is_loop(meta, p_in, p_out) else _probe_type(meta, p_in)
+        kinds.append(kind)
+        if kind == "loop":
+            if circuit._resolve_port_node(p_in) == 0:
+                raise NetlistError(f"AC pair {suffix!r}: a loop-gain source must "
+                                   "sit in series with the loop, not on ground")
+            loop_in[j] = circuit._resolve_port_node(p_in)
         if kind == "idc":
             if meta["probe_domains"][p_out] == "optical":
                 raise NetlistError(
@@ -1697,8 +1716,33 @@ def _ac_transfer(circuit, sysm, meta, pairs, freqs) -> list:
     for k, f in enumerate(freqs):
         X = np.linalg.solve(_ac_Y(sysm, f), B)
         H[:, k] = X[outs, np.arange(len(pairs))]
-    return [(sfx, p_out, _probe_type(meta, p_in), H[j])
-            for j, (sfx, p_in, p_out) in enumerate(pairs)]
+        for j, node in loop_in.items():
+            H[j, k] /= -X[node, j]
+    return [(sfx, p_out, kinds[j], H[j])
+            for j, (sfx, _p_in, p_out) in enumerate(pairs)]
+
+
+def _loop_margins(freqs, mag_db, phase) -> dict:
+    """Crossover [Hz], phase margin [deg] and gain margin [dB] of a loop gain;
+    a margin the sweep does not reach is left out. With several crossings the
+    smallest margin counts."""
+    import numpy as np
+
+    lf = np.log10(freqs)
+
+    def crossings(y, other):
+        k = np.flatnonzero((y[:-1] > 0) != (y[1:] > 0))
+        w = y[k] / (y[k] - y[k + 1])
+        return [(float(10 ** (lf[i] + a * (lf[i + 1] - lf[i]))),
+                 float(other[i] + a * (other[i + 1] - other[i])))
+                for i, a in zip(k, w, strict=True)]
+
+    out = {}
+    if unity := crossings(mag_db, phase + 180.0):
+        out["fc"], out["pm"] = min(unity, key=lambda c: abs(c[1]))
+    if flips := crossings(phase + 180.0, -mag_db):
+        out["gm"] = min((g for _f, g in flips), key=abs)
+    return out
 
 
 def _ac_direct(circuit, sysm, meta, pairs, freqs):
@@ -1837,18 +1881,22 @@ def _bw_3db(freqs, mag_db):
     return None
 
 
-def _transfer_traces(results, freqs, optical, log) -> list[dict]:
+def _transfer_traces(results, freqs, optical, log, scalars=None) -> list[dict]:
     """Magnitude and phase traces of the _ac_transfer responses.
 
     A vdc drive gives the voltage gain [dB], an idc drive the transimpedance
     [dBOhm]. In an optical circuit the vdc drive is a modulator electrode:
     that response is the EO |H(f)|, normalised to its passband (0 dB at the
-    lowest sweep frequency) as a network analyser shows it."""
+    lowest sweep frequency) as a network analyser shows it. A loop gain also
+    logs its margins and appends them to ``scalars``."""
     import numpy as np
 
     traces = []
     for suffix, p_out, kind, H in results:
         mag_db = 20.0 * np.log10(np.maximum(np.abs(H), 1e-18))
+        if kind == "loop":
+            traces += _loop_traces(suffix, p_out, H, mag_db, freqs, log, scalars)
+            continue
         eo = optical and kind == "vdc"
         bw = _bw_3db(freqs, mag_db)
         if eo:
@@ -1876,12 +1924,51 @@ def _transfer_traces(results, freqs, optical, log) -> list[dict]:
     return traces
 
 
+def _loop_traces(suffix, p_out, H, mag_db, freqs, log, scalars) -> list[dict]:
+    """Bode traces of one loop gain, with its margins in the legend and log."""
+    import numpy as np
+
+    # unwrap from (-270, 90] deg, so 180 + phase reads as the phase margin
+    phase = np.degrees(np.unwrap(np.angle(H)))
+    phase -= 360.0 * np.ceil((phase[0] - 90.0) / 360.0)
+    m = _loop_margins(freqs, mag_db, phase)
+    tag = ""
+    if "pm" in m:
+        tag = f"  (PM {m['pm']:.1f}°)"
+        log.append(f"loop gain({suffix}): crossover = {_eng(m['fc'])}Hz, "
+                   f"phase margin = {m['pm']:.1f} deg")
+    else:
+        log.append(f"loop gain({suffix}): no 0 dB crossing in this sweep")
+    log.append(f"gain margin({suffix}) = {m['gm']:.1f} dB" if "gm" in m else
+               f"gain margin({suffix}): the phase does not cross -180 deg in "
+               "this sweep")
+    if scalars is not None:
+        scalars += [{"name": f"{k}_{suffix}", "value": m[k], "unit": u}
+                    for k, u in (("fc", "Hz"), ("pm", "deg"), ("gm", "dB"))
+                    if k in m]
+    return [{"name": f"loop gain {suffix}{tag}", "domain": "electrical",
+             "unit": "dB", "loop": True, "values": mag_db.tolist(),
+             "probe": p_out, "step_frac": 1.0},
+            {"name": f"phase_{suffix}", "domain": "derived", "unit": "deg",
+             "loop": True, "values": phase.tolist(), "probe": p_out,
+             "step_frac": 1.0}]
+
+
+def _eng(v: float) -> str:
+    """1.234e6 -> '1.234 M'."""
+    for scale, prefix in ((1e9, "G"), (1e6, "M"), (1e3, "k")):
+        if abs(v) >= scale:
+            return f"{v / scale:.4g} {prefix}"
+    return f"{v:.4g} "
+
+
 def _run_ac(circuit, meta, analysis, log) -> dict:
     """AC sweep; probe pairs named ``in_<x>`` / ``out_<x>``.
 
     ``in_<x>`` on a DC source and ``out_<x>`` on a circuit node measure the
     transfer V(out) per volt (vdc: gain, or a modulator's EO response in an
-    optical circuit) or per ampere (idc: transimpedance). Electrical circuits
+    optical circuit) or per ampere (idc: transimpedance). Both probes across
+    one vdc in a feedback loop measure its loop gain. Electrical circuits
     also measure two-ports: both probes on ``vdc`` terminals give the
     fixture-free |h21| (its 0 dB crossing is f_T); both on plain nodes give
     the z0 S-parameter fixture (|S21| + |h21|).
@@ -1902,11 +1989,11 @@ def _run_ac(circuit, meta, analysis, log) -> dict:
     sysm = _linearize(circuit, meta, quadratures=optical)
     if sysm["n_dead"]:
         log.append(f"AC: pinned {sysm['n_dead']} collapsed internal nodes")
-    traces = []
+    traces, scalars = [], []
     if transfer:
         traces += _transfer_traces(
             _ac_transfer(circuit, sysm, meta, transfer, freqs), freqs,
-            optical, log)
+            optical, log, scalars)
     results = (_measure_ac(circuit, sysm, meta, two_port, freqs, z0, log)
                if two_port else [])
     log.append(f"AC sweep ({len(freqs)} freqs) in {time.perf_counter() - t0:.2f}s")
@@ -1927,7 +2014,8 @@ def _run_ac(circuit, meta, analysis, log) -> dict:
                            "unit": "dB", "values": s21_db.tolist(),
                            "probe": p_out, "step_frac": 0.35})
     return {"kind": "ac", "x": freqs.tolist(), "xlabel": "frequency [Hz]",
-            "xlog": True, "traces": traces}
+            "xlog": True, "traces": traces,
+            **({"scalars": scalars} if scalars else {})}
 
 
 def _fmt_si(v: float) -> str:
@@ -1984,7 +2072,7 @@ def _run_ac_sweep(sch: dict, analysis: dict) -> dict:
         if meta["is_complex"] or transfer:
             rlog: list[str] = []
             for tr in _run_ac(circuit, meta, analysis, rlog)["traces"]:
-                if tr["unit"] == "deg":
+                if tr["unit"] == "deg" and not tr.get("loop"):
                     continue
                 traces.append({**tr, "name": f"{tr['name']} @ {param}={vlabel}",
                                "step_frac": frac})

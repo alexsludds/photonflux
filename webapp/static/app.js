@@ -2366,7 +2366,7 @@ const AN_BLURB = {
   transient: "Waveforms over time, and from them the eye and BER.",
   long: "Steps self-heating ring modulators through up to 2M symbols without the circuit solver. Each ring needs its own CW laser at pin and a pattern source at vp.",
   dc: "One bias point, or a DC curve with Sweep on.",
-  ac: "Pairs probes by name: in_x drives, out_x responds. A current source drives transimpedance, a voltage source gain; two-ports give |S21| and |h21|.",
+  ac: "Pairs probes by name: in_x drives, out_x responds. A current source drives transimpedance, a voltage source gain; two-ports give |S21| and |h21|. Both probes across one voltage source in a feedback loop give its loop gain and margins.",
   noise: "Output voltage noise density at an electrical probe, from resistors, SKY130 channels, TIAs and photodiodes.",
   pulse: "One pulse through the link, a Wiener FFE/DFE for it, and the ISI-limited figure of merit. Needs a PRBS source.",
   optimize: "Searches parameter values that improve an objective, re-running a transient each time.",
@@ -3110,12 +3110,13 @@ function traceStroke(tr) {
 // a probe marked "hide" keeps its trace out of the results view (still sent to
 // the backend so AC pairing / op-point math is unaffected). A trace maps to
 // its probe via `probe` (stepped families, AC) or `name` (plain sweep/tran).
+// A loop gain always shows: hiding its two probes only removes their waveforms.
 function probeHidden(probeName) {
   const p = state.probes.find((q) => q.name === probeName);
   return !!(p && p.hide);
 }
 const visibleTraces = (traces) =>
-  (traces || []).filter((tr) => !probeHidden(tr.probe || tr.name));
+  (traces || []).filter((tr) => tr.loop || !probeHidden(tr.probe || tr.name));
 
 // wipe every results pane (switching to a tab with no cached run)
 function clearResults() {
@@ -3287,7 +3288,12 @@ function renderPlots(res) {
       opts.series.push({ label: "0 dB", stroke: cssVar("--ink-3"), width: 1, dash: [6, 5], value: () => "" });
       data.push(xs.map(() => 0));
     }
-    const title = { mW: "Optical power", V: "Voltage", A: "Current", dB: "Magnitude", "V/rtHz": "Noise density" }[unit]
+    // the phase margin is the distance to -180 deg at the 0 dB crossing
+    if (unit === "deg" && traces.some((tr) => tr.loop) && pref.y === "linear") {
+      opts.series.push({ label: "−180°", stroke: cssVar("--ink-3"), width: 1, dash: [6, 5], value: () => "" });
+      data.push(xs.map(() => -180));
+    }
+    const title = { mW: "Optical power", V: "Voltage", A: "Current", dB: "Magnitude", deg: "Phase", "V/rtHz": "Noise density" }[unit]
       || "Signal";
     addPlot(title, pref.y === "dBm" ? "dBm" : unit, opts, data, {
       pref, axes: { y: yModes, ...(xLogOk ? { x: ["linear", "log"] } : {}) },

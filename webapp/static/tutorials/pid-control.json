@@ -1,0 +1,774 @@
+{
+ "id": "pid-control",
+ "title": "PID control",
+ "example": "63_pid_rc_plant",
+ "slides": [
+  {
+   "title": "Controller and plant",
+   "figure": "<svg viewBox=\"0 0 320 172\" role=\"img\" aria-label=\"PID control loop: proportional, integral and derivative paths add up to drive the plant\">\n<path class=\"fig-e\" d=\"M8 70L37 70M31.6 67.4L37 70L31.6 72.6\"/>\n<text class=\"fig-t\" x=\"14\" y=\"52\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">v<tspan dy=\"2\" font-size=\"8\">ref</tspan></text>\n<circle class=\"fig-e\" cx=\"46\" cy=\"70\" r=\"9\"/><text class=\"fig-t\" x=\"30\" y=\"64\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">+</text><text class=\"fig-t\" x=\"55\" y=\"91\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">−</text>\n<path class=\"fig-e\" d=\"M55 70H84M70 70V26H84M70 70V114H84\"/>\n<rect class=\"fig-e\" x=\"84\" y=\"12\" width=\"62\" height=\"28\" rx=\"4\"/><text class=\"fig-t\" x=\"115\" y=\"30\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">P</text>\n<rect class=\"fig-e\" x=\"84\" y=\"56\" width=\"62\" height=\"28\" rx=\"4\"/><text class=\"fig-t\" x=\"115\" y=\"74\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">I</text>\n<rect class=\"fig-e\" x=\"84\" y=\"100\" width=\"62\" height=\"28\" rx=\"4\"/><text class=\"fig-t\" x=\"115\" y=\"118\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">D</text>\n<path class=\"fig-e\" d=\"M146 70H165M146 26H174V61M171 55L174 61L177 55M146 114H174V79M171 85L174 79L177 85\"/>\n<circle class=\"fig-e\" cx=\"174\" cy=\"70\" r=\"9\"/>\n<text class=\"fig-t\" x=\"174\" y=\"74\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">+</text>\n<path class=\"fig-e\" d=\"M183 70L212 70M206.6 67.4L212 70L206.6 72.6\"/>\n<text class=\"fig-t\" x=\"197\" y=\"60\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">u</text>\n<rect class=\"fig-e\" x=\"212\" y=\"54\" width=\"58\" height=\"32\" rx=\"4\"/><text class=\"fig-t\" x=\"241\" y=\"74\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">plant</text>\n<path class=\"fig-e\" d=\"M270 70L314 70M308.6 67.4L314 70L308.6 72.6\"/>\n<text class=\"fig-t\" x=\"300\" y=\"60\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">v<tspan dy=\"2\" font-size=\"8\">out</tspan></text>\n<path class=\"fig-e\" d=\"M288 70V150H46V79M43 85L46 79L49 85\"/>\n<text class=\"fig-s\" x=\"165\" y=\"165\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">feedback</text>\n</svg>",
+   "body": "In a control system, the part we want to control is the **plant**. It could be a heater, a motor or a power supply. We measure its output, compare that with a reference, and let a **controller** decide how hard to drive it.\n\nOur plant is three RC filters in a row, each with a time constant of 1 µs. It responds slowly to its input, as real plants do.\n\nThe controller looks at the error $e = v_\\text{ref} - v_\\text{out}$ in three ways:\n\n- **Proportional**: how large is the error now?\n- **Integral**: how much error has built up so far?\n- **Derivative**: how fast is the error changing?\n\n$$u = K_p\\,e + \\frac{1}{\\tau_I}\\int e\\,dt + \\tau_D\\frac{de}{dt}$$\n\nOn the canvas, one op amp makes each term and `SUM` adds them.",
+   "focus": {
+    "ERR": "the error",
+    "OP": "P",
+    "OI": "I",
+    "OD": "D",
+    "SUM": "adds the terms",
+    "R1": "the plant starts here"
+   },
+   "enter": {
+    "set": {
+     "RP.R": 20000.0,
+     "RI.R": 1000000000.0,
+     "RD.R": 0.01,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 3e-05,
+     "points": 2000,
+     "dtmax": 5e-08
+    }
+   },
+   "aside": "Many textbooks write this as $K_p\\left(e + \\frac{1}{T_i}\\int e\\,dt + T_d\\frac{de}{dt}\\right)$. The two forms match when $\\tau_I = T_i/K_p$ and $\\tau_D = K_pT_d$."
+  },
+  {
+   "title": "Proportional control",
+   "body": "Start with the P term alone. `OP` multiplies the error by\n\n$$K_p = \\frac{R_P}{R_{PI}}$$\n\nThe plant passes DC with a gain of 1, so the DC loop gain is $K_p$. The final output and the remaining error are\n\n$$v_\\text{out} = \\frac{K_p}{1+K_p}\\,v_\\text{ref},\\qquad e = \\frac{v_\\text{ref}}{1+K_p}$$\n\nThe error never reaches zero. The plant needs a steady drive to hold its output, and with P alone that drive only exists while there is an error.\n\nCompare three gains. More gain leaves less error, but the output starts to ring.",
+   "focus": {
+    "RP": "sets Kp",
+    "RPI": "10 kΩ"
+   },
+   "enter": {
+    "set": {
+     "RP.R": 20000.0,
+     "RI.R": 1000000000.0,
+     "RD.R": 0.01,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 3e-05,
+     "points": 2000,
+     "dtmax": 5e-08
+    }
+   },
+   "actions": [
+    {
+     "label": "▶ Compare Kp = 1, 2 and 4",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 3e-05,
+      "points": 2000,
+      "dtmax": 5e-08,
+      "run_config": {
+       "sweep": [
+        {
+         "instance": "RP",
+         "param": "R",
+         "values": [
+          10000.0,
+          20000.0,
+          40000.0
+         ]
+        }
+       ],
+       "overlay": {
+        "color_mode": "distinct"
+       }
+      }
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Predict",
+    "q": "The reference is 1 V and $K_p = 4$. Where does the output settle?",
+    "options": [
+     "1.0 V",
+     "0.8 V",
+     "0.75 V"
+    ],
+    "answer": 1,
+    "explain": "$4/(1+4) = 0.8$ V, which leaves an error of 0.2 V."
+   }
+  },
+  {
+   "title": "How much gain can we use?",
+   "body": "Each RC stage adds up to 90° of lag, so three of them can pass 180°. The loop can become unstable. Its loop gain is\n\n$$L(s) = \\frac{K_p}{(1+s\\tau)^3}$$\n\nRaising $K_p$ lifts the magnitude curve and leaves the phase alone. The crossover moves to a higher frequency, where the plant has more lag, and the **phase margin** falls.\n\nThe phase reaches −180° when each stage contributes 60°, at 276 kHz. There each stage has a gain of ½, so the plant's gain is ⅛. The loop oscillates when $K_p = 8$.\n\nThis gives us a second measure of safety. The **gain margin** is how much more gain the loop can take before it oscillates:\n\n$$\\text{GM} = \\frac{8}{K_p}$$\n\nAt $K_p = 4$ that is a factor of 2, or 6 dB. Aim for at least 6 dB, and 10 dB is more comfortable.",
+   "enter": {
+    "set": {
+     "RP.R": 40000.0,
+     "RI.R": 1000000000.0,
+     "RD.R": 0.01,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "ac",
+     "f_start": 10000.0,
+     "f_stop": 10000000.0,
+     "points": 301
+    }
+   },
+   "plot": {
+    "x": [
+     1.01,
+     10
+    ],
+    "expr": "180 - 3*180/PI*atan(sqrt(pow(x,2/3)-1))",
+    "marker": "RP.R/RPI.R",
+    "ylim": [
+     -20,
+     180
+    ],
+    "hline": 0,
+    "xlabel": "Kp",
+    "ylabel": "Phase margin (degrees)",
+    "caption": "Calculated for P control. Below 0° the loop is unstable."
+   },
+   "knobs": [
+    {
+     "label": "Kp",
+     "param": "RP.R",
+     "min": 0.5,
+     "max": 10,
+     "step": 0.1,
+     "scale": 10000.0,
+     "digits": 1
+    }
+   ],
+   "actions": [
+    {
+     "label": "▶ Run a step",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 3e-05,
+      "points": 2000,
+      "dtmax": 5e-08
+     },
+     "run": true,
+     "tab": "plots"
+    },
+    {
+     "label": "▶ Measure the loop gain",
+     "analysis": {
+      "mode": "ac",
+      "f_start": 10000.0,
+      "f_stop": 10000000.0,
+      "points": 301
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Predict",
+    "q": "What does the step response look like at $K_p = 8$?",
+    "options": [
+     "It settles at 0.89 V",
+     "It oscillates without dying out",
+     "It grows without limit"
+    ],
+    "answer": 1,
+    "explain": "Both margins are zero, so the loop gain is exactly −1 at 276 kHz. Set $K_p$ to 8 and run a step. Above 8 it grows."
+   }
+  },
+  {
+   "title": "Integral control",
+   "body": "The I term adds up the error over time. As long as any error is left, its output keeps changing. It can only rest when the error is **zero**, so it removes the error that P leaves behind.\n\n`OI` is an op-amp integrator. Its input resistor turns the error into a current, and that current charges `CI`:\n\n$$\\frac{1}{\\tau_I}\\int e\\,dt,\\qquad \\tau_I = R_I C_I$$\n\nA **smaller** $\\tau_I$ means stronger integral action.\n\nThe comparison starts with the integrator switched off, then uses 4 µs, 2 µs and 1 µs. With integral action every curve ends at 1 V. The strongest setting gets there first, then overshoots by 44%.",
+   "focus": {
+    "RI": "sets the integral time",
+    "CI": "stores the sum of past error"
+   },
+   "enter": {
+    "set": {
+     "RP.R": 20000.0,
+     "RI.R": 20000.0,
+     "RD.R": 0.01,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 3e-05,
+     "points": 2000,
+     "dtmax": 5e-08
+    }
+   },
+   "actions": [
+    {
+     "label": "▶ Compare off, 4, 2 and 1 µs",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 3e-05,
+      "points": 2000,
+      "dtmax": 5e-08,
+      "run_config": {
+       "sweep": [
+        {
+         "instance": "RI",
+         "param": "R",
+         "values": [
+          1000000000.0,
+          40000.0,
+          20000.0,
+          10000.0
+         ]
+        }
+       ],
+       "overlay": {
+        "color_mode": "distinct"
+       }
+      }
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Check",
+    "q": "The output has settled at exactly 1 V and the error is zero. What drives the plant?",
+    "options": [
+     "The proportional term",
+     "The integral term",
+     "Nothing is needed"
+    ],
+    "answer": 1,
+    "explain": "P gives zero for zero error. The charge stored on `CI` supplies the steady 1 V the plant needs."
+   }
+  },
+  {
+   "title": "What integral action costs",
+   "body": "An integrator adds 90° of lag on its own. Next to the P term, its share at frequency $\\omega$ is\n\n$$\\text{lag} = \\arctan\\frac{1}{\\omega K_p\\tau_I}$$\n\nWith $K_p = 2$, adding $\\tau_I = 2$ µs lowers the phase margin from 68° to 47°. The formula explains 17° of that at the 127 kHz crossover. The rest comes from the crossover moving up slightly.\n\nThe lag is large at low frequency and fades at high frequency. If $\\tau_I$ is long enough, most of the lag is over before the crossover, and we remove the error at little cost.\n\nMove the slider and watch the dot. Then run the loop gain to see the phase margin follow it.",
+   "enter": {
+    "set": {
+     "RP.R": 20000.0,
+     "RI.R": 20000.0,
+     "RD.R": 0.01,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "ac",
+     "f_start": 10000.0,
+     "f_stop": 10000000.0,
+     "points": 301
+    }
+   },
+   "plot": {
+    "x": [
+     4,
+     7
+    ],
+    "vars": {
+     "k": "RP.R/RPI.R",
+     "i": "RI.R*CI.C",
+     "d": "RD.R*CD.C",
+     "q": "RDS.R*CD.C"
+    },
+    "expr": "((w) => 180/PI*atan2(w*d/(1+q*q*w*w) - 1/(w*i), k + d*q*w*w/(1+q*q*w*w)))(2*PI*pow(10,x))",
+    "marker": "5.3",
+    "ylim": [
+     -90,
+     90
+    ],
+    "xlabel": "Frequency, log10 (Hz): 4 is 10 kHz, 7 is 10 MHz",
+    "ylabel": "Controller phase (deg)",
+    "caption": "Phase of the controller. The dot is at 200 kHz, near the crossover."
+   },
+   "knobs": [
+    {
+     "label": "integral time",
+     "param": "RI.R",
+     "min": 0.6,
+     "max": 10,
+     "step": 0.1,
+     "scale": 10000.0,
+     "unit": "µs",
+     "digits": 1
+    }
+   ],
+   "actions": [
+    {
+     "label": "▶ Run a step",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 3e-05,
+      "points": 2000,
+      "dtmax": 5e-08
+     },
+     "run": true,
+     "tab": "plots"
+    },
+    {
+     "label": "▶ Measure the loop gain",
+     "analysis": {
+      "mode": "ac",
+      "f_start": 10000.0,
+      "f_stop": 10000000.0,
+      "points": 301
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Think",
+    "q": "At very low frequency the loop gain of a PI loop is much larger than that of a P loop. Why does that help?",
+    "options": [
+     "It makes the loop faster",
+     "It drives the error at DC to zero"
+    ],
+    "answer": 1,
+    "explain": "The error is $1/(1+L)$ of the reference. The integrator makes $L$ grow without limit toward DC, so the error goes to zero."
+   }
+  },
+  {
+   "title": "Derivative control",
+   "body": "The D term responds to how fast the error changes. While the output is rising quickly toward the reference, the error is falling, so D pushes back. It brakes before the output arrives.\n\nIn terms of frequency, D adds **phase lead**, which is just what a low phase margin needs:\n\n$$\\text{lead} \\approx \\arctan\\frac{\\omega\\tau_D}{K_p},\\qquad \\tau_D = R_D C_D$$\n\n`CD` passes a current proportional to the rate of change, and `RD` turns it back into a voltage. `RDS` limits the gain above about 1.6 MHz, so that D does not amplify noise without end.\n\nWith $K_p = 4$, adding $\\tau_D = 2$ µs raises the phase margin from 27° to 48° and cuts the ringing. Move the slider to compare. The final error does not change, because D gives nothing once the error stops moving.",
+   "focus": {
+    "CD": "passes changes only",
+    "RD": "sets the derivative time",
+    "RDS": "limits the gain at high frequency"
+   },
+   "enter": {
+    "set": {
+     "RP.R": 40000.0,
+     "RI.R": 1000000000.0,
+     "RD.R": 20000.0,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 3e-05,
+     "points": 2000,
+     "dtmax": 5e-08
+    }
+   },
+   "plot": {
+    "x": [
+     4,
+     7
+    ],
+    "vars": {
+     "k": "RP.R/RPI.R",
+     "i": "RI.R*CI.C",
+     "d": "RD.R*CD.C",
+     "q": "RDS.R*CD.C"
+    },
+    "expr": "((w) => 180/PI*atan2(w*d/(1+q*q*w*w) - 1/(w*i), k + d*q*w*w/(1+q*q*w*w)))(2*PI*pow(10,x))",
+    "marker": "5.3",
+    "ylim": [
+     -90,
+     90
+    ],
+    "xlabel": "Frequency, log10 (Hz): 4 is 10 kHz, 7 is 10 MHz",
+    "ylabel": "Controller phase (deg)",
+    "caption": "Phase of the controller. The dot is at 200 kHz, near the crossover."
+   },
+   "knobs": [
+    {
+     "label": "derivative time",
+     "param": "RD.R",
+     "min": 0.1,
+     "max": 10,
+     "step": 0.1,
+     "scale": 10000.0,
+     "unit": "µs",
+     "digits": 1
+    }
+   ],
+   "actions": [
+    {
+     "label": "▶ Run a step",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 3e-05,
+      "points": 2000,
+      "dtmax": 5e-08
+     },
+     "run": true,
+     "tab": "plots"
+    },
+    {
+     "label": "▶ Measure the loop gain",
+     "analysis": {
+      "mode": "ac",
+      "f_start": 10000.0,
+      "f_stop": 10000000.0,
+      "points": 301
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Predict",
+    "q": "If 2 µs helps, does 8 µs help even more?",
+    "options": [
+     "Yes, more lead means more margin",
+     "No, the margin falls again"
+    ],
+    "answer": 1,
+    "explain": "D also raises the gain at high frequency, so it pushes the crossover up to where the plant has more lag. At 8 µs the margin is back down to 38°."
+   }
+  },
+  {
+   "title": "All three together",
+   "figure": "<svg viewBox=\"0 0 320 178\" role=\"img\" aria-label=\"Step responses with P, PI and PID control\">\n<text class=\"fig-t\" x=\"6\" y=\"10\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">Output for a 1 V reference (V)</text>\n<path class=\"fig-d\" d=\"M40 142.0H308\"/><text class=\"fig-s\" x=\"35\" y=\"145\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">0</text>\n<path class=\"fig-d\" d=\"M40 97.7H308\"/><text class=\"fig-s\" x=\"35\" y=\"101\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">0.5</text>\n<path class=\"fig-d\" d=\"M40 53.4H308\"/><text class=\"fig-s\" x=\"35\" y=\"56\" text-anchor=\"end\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">1</text>\n<path d=\"M41.1 141.9L42.7 141.7L44.3 141.0L45.9 139.8L47.5 138.1L49.1 135.8L50.7 133.0L52.3 129.6L53.9 125.8L55.6 121.7L57.2 117.3L58.8 112.7L60.4 107.9L62.0 103.2L63.6 98.5L65.2 93.9L66.8 89.6L68.4 85.5L70.0 81.7L71.6 78.3L73.2 75.2L74.9 72.6L76.5 70.3L78.1 68.5L79.7 67.1L81.3 66.1L82.9 65.5L84.5 65.3L86.1 65.4L87.7 65.9L89.3 66.6L90.9 67.5L92.5 68.6L94.2 70.0L95.8 71.4L97.4 72.9L99.0 74.5L100.6 76.1L102.2 77.7L103.8 79.2L105.4 80.7L107.0 82.1L108.6 83.4L110.2 84.6L111.9 85.6L113.5 86.6L115.1 87.3L116.7 87.9L118.3 88.4L119.9 88.8L121.5 89.0L123.1 89.0L124.7 89.0L126.3 88.9L127.9 88.6L129.5 88.3L131.2 87.9L132.8 87.4L134.4 86.9L136.0 86.4L137.6 85.9L139.2 85.3L140.8 84.8L142.4 84.2L144.0 83.7L145.6 83.2L147.2 82.8L148.8 82.4L150.5 82.0L152.1 81.7L153.7 81.4L155.3 81.2L156.9 81.1L158.5 80.9L160.1 80.9L161.7 80.8L163.3 80.9L164.9 80.9L166.5 81.0L168.2 81.1L169.8 81.2L171.4 81.4L173.0 81.6L174.6 81.8L176.2 81.9L177.8 82.1L179.4 82.3L181.0 82.5L182.6 82.7L184.2 82.9L185.8 83.0L187.5 83.1L189.1 83.3L190.7 83.4L192.3 83.5L193.9 83.5L195.5 83.6L197.1 83.6L198.7 83.7L200.3 83.7L201.9 83.7L203.5 83.7L205.1 83.6L206.8 83.6L208.4 83.5L210.0 83.5L211.6 83.4L213.2 83.4L214.8 83.3L216.4 83.2L218.0 83.2L219.6 83.1L221.2 83.0L222.8 83.0L224.4 82.9L226.1 82.9L227.7 82.8L229.3 82.8L230.9 82.8L232.5 82.7L234.1 82.7L235.7 82.7L237.3 82.7L238.9 82.7L240.5 82.7L242.1 82.7L243.8 82.7L245.4 82.7L247.0 82.7L248.6 82.8L250.2 82.8L251.8 82.8L253.4 82.8L255.0 82.9L256.6 82.9L258.2 82.9L259.8 82.9L261.4 82.9L263.1 83.0L264.7 83.0L266.3 83.0L267.9 83.0L269.5 83.0L271.1 83.0L272.7 83.0L274.3 83.0L275.9 83.0L277.5 83.0L279.1 83.0L280.7 83.0L282.4 83.0L284.0 83.0L285.6 83.0L287.2 83.0L288.8 83.0L290.4 83.0L292.0 83.0L293.6 83.0L295.2 83.0L296.8 83.0L298.4 83.0L300.1 83.0L301.7 82.9L303.3 82.9L304.9 82.9L306.5 82.9\" fill=\"none\" stroke=\"var(--ink-3)\" stroke-width=\"1.8\"/>\n<path d=\"M41.1 141.9L42.7 141.7L44.3 141.0L45.9 139.7L47.5 137.9L49.1 135.5L50.7 132.4L52.3 128.8L53.9 124.6L55.6 119.9L57.2 114.8L58.8 109.4L60.4 103.8L62.0 98.0L63.6 92.2L65.2 86.4L66.8 80.7L68.4 75.2L70.0 69.9L71.6 65.0L73.2 60.4L74.9 56.2L76.5 52.4L78.1 49.1L79.7 46.2L81.3 43.9L82.9 42.0L84.5 40.6L86.1 39.7L87.7 39.2L89.3 39.1L90.9 39.4L92.5 40.0L94.2 41.0L95.8 42.2L97.4 43.7L99.0 45.3L100.6 47.1L102.2 49.0L103.8 51.0L105.4 52.9L107.0 54.9L108.6 56.9L110.2 58.7L111.9 60.5L113.5 62.1L115.1 63.6L116.7 64.9L118.3 66.1L119.9 67.1L121.5 67.9L123.1 68.5L124.7 68.9L126.3 69.1L127.9 69.2L129.5 69.1L131.2 68.8L132.8 68.4L134.4 67.8L136.0 67.2L137.6 66.4L139.2 65.6L140.8 64.7L142.4 63.8L144.0 62.8L145.6 61.8L147.2 60.8L148.8 59.9L150.5 58.9L152.1 58.0L153.7 57.1L155.3 56.3L156.9 55.6L158.5 54.9L160.1 54.4L161.7 53.8L163.3 53.4L164.9 53.1L166.5 52.8L168.2 52.6L169.8 52.5L171.4 52.4L173.0 52.4L174.6 52.5L176.2 52.6L177.8 52.8L179.4 53.0L181.0 53.2L182.6 53.5L184.2 53.8L185.8 54.1L187.5 54.4L189.1 54.7L190.7 55.0L192.3 55.2L193.9 55.5L195.5 55.8L197.1 56.0L198.7 56.2L200.3 56.4L201.9 56.5L203.5 56.6L205.1 56.7L206.8 56.8L208.4 56.8L210.0 56.8L211.6 56.7L213.2 56.7L214.8 56.6L216.4 56.5L218.0 56.4L219.6 56.2L221.2 56.1L222.8 55.9L224.4 55.8L226.1 55.6L227.7 55.4L229.3 55.2L230.9 55.1L232.5 54.9L234.1 54.7L235.7 54.6L237.3 54.4L238.9 54.3L240.5 54.2L242.1 54.1L243.8 54.0L245.4 53.9L247.0 53.8L248.6 53.8L250.2 53.7L251.8 53.7L253.4 53.7L255.0 53.7L256.6 53.7L258.2 53.7L259.8 53.7L261.4 53.7L263.1 53.7L264.7 53.8L266.3 53.8L267.9 53.8L269.5 53.9L271.1 53.9L272.7 54.0L274.3 54.0L275.9 54.1L277.5 54.1L279.1 54.1L280.7 54.1L282.4 54.2L284.0 54.2L285.6 54.2L287.2 54.2L288.8 54.2L290.4 54.2L292.0 54.2L293.6 54.2L295.2 54.2L296.8 54.2L298.4 54.1L300.1 54.1L301.7 54.1L303.3 54.1L304.9 54.0L306.5 54.0\" fill=\"none\" stroke=\"var(--electrical)\" stroke-width=\"1.8\"/>\n<path d=\"M41.1 141.4L42.7 139.1L44.3 134.6L45.9 128.3L47.5 120.5L49.1 111.8L50.7 102.8L52.3 93.8L53.9 85.3L55.6 77.5L57.2 70.6L58.8 64.7L60.4 59.9L62.0 56.2L63.6 53.5L65.2 51.8L66.8 50.8L68.4 50.7L70.0 51.0L71.6 51.8L73.2 53.0L74.9 54.3L76.5 55.7L78.1 57.1L79.7 58.4L81.3 59.5L82.9 60.5L84.5 61.3L86.1 61.9L87.7 62.2L89.3 62.4L90.9 62.4L92.5 62.2L94.2 61.9L95.8 61.5L97.4 61.0L99.0 60.5L100.6 59.9L102.2 59.4L103.8 58.8L105.4 58.3L107.0 57.8L108.6 57.4L110.2 57.0L111.9 56.7L113.5 56.4L115.1 56.2L116.7 56.0L118.3 55.9L119.9 55.8L121.5 55.7L123.1 55.6L124.7 55.6L126.3 55.6L127.9 55.5L129.5 55.5L131.2 55.5L132.8 55.5L134.4 55.4L136.0 55.4L137.6 55.3L139.2 55.3L140.8 55.2L142.4 55.2L144.0 55.1L145.6 55.0L147.2 55.0L148.8 54.9L150.5 54.8L152.1 54.8L153.7 54.7L155.3 54.6L156.9 54.6L158.5 54.5L160.1 54.4L161.7 54.4L163.3 54.4L164.9 54.3L166.5 54.3L168.2 54.2L169.8 54.2L171.4 54.2L173.0 54.1L174.6 54.1L176.2 54.1L177.8 54.1L179.4 54.0L181.0 54.0L182.6 54.0L184.2 54.0L185.8 53.9L187.5 53.9L189.1 53.9L190.7 53.9L192.3 53.9L193.9 53.9L195.5 53.8L197.1 53.8L198.7 53.8L200.3 53.8L201.9 53.8L203.5 53.8L205.1 53.7L206.8 53.7L208.4 53.7L210.0 53.7L211.6 53.7L213.2 53.7L214.8 53.7L216.4 53.7L218.0 53.6L219.6 53.6L221.2 53.6L222.8 53.6L224.4 53.6L226.1 53.6L227.7 53.6L229.3 53.6L230.9 53.6L232.5 53.6L234.1 53.6L235.7 53.6L237.3 53.6L238.9 53.6L240.5 53.6L242.1 53.5L243.8 53.5L245.4 53.5L247.0 53.5L248.6 53.5L250.2 53.5L251.8 53.5L253.4 53.5L255.0 53.5L256.6 53.5L258.2 53.5L259.8 53.5L261.4 53.5L263.1 53.5L264.7 53.5L266.3 53.5L267.9 53.5L269.5 53.5L271.1 53.5L272.7 53.5L274.3 53.5L275.9 53.5L277.5 53.5L279.1 53.5L280.7 53.5L282.4 53.5L284.0 53.5L285.6 53.5L287.2 53.5L288.8 53.5L290.4 53.5L292.0 53.5L293.6 53.5L295.2 53.5L296.8 53.5L298.4 53.5L300.1 53.5L301.7 53.5L303.3 53.5L304.9 53.5L306.5 53.5\" fill=\"none\" stroke=\"var(--select)\" stroke-width=\"1.8\"/>\n<text class=\"fig-s\" x=\"187\" y=\"92\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">P stops short</text>\n<text class=\"fig-t\" x=\"127\" y=\"32\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">PI overshoots</text>\n<text class=\"fig-k\" x=\"187\" y=\"67\" text-anchor=\"start\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">PID</text>\n<text class=\"fig-s\" x=\"40\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">0</text>\n<text class=\"fig-s\" x=\"107\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">5</text>\n<text class=\"fig-s\" x=\"174\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">10</text>\n<text class=\"fig-s\" x=\"241\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">15</text>\n<text class=\"fig-s\" x=\"308\" y=\"155\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">20</text>\n<text class=\"fig-s\" x=\"174\" y=\"170\" text-anchor=\"middle\" style=\"paint-order:stroke;stroke:var(--bg);stroke-width:3px\">Time after the step (µs)</text>\n</svg>",
+   "body": "Each term has one job:\n\n- **P** sets the speed. More of it moves the crossover up and lowers the margin.\n- **I** removes the final error and takes phase margin.\n- **D** gives phase margin back, which leaves room for more P and I.\n\nThe figure compares P ($K_p = 2$), PI (adding $\\tau_I = 2$ µs) and PID ($K_p = 3$, $\\tau_I = 1.2$ µs, $\\tau_D = 2.5$ µs). The PID has the most gain of the three and still has 61° of phase margin.\n\nA controller also has to reject **disturbances**. `VD` takes 0.5 V away from the plant's input after 30 µs, like a sudden load on a power supply. Run both controllers. With P, the output stays low. With PID, it dips by 0.12 V and recovers.",
+   "focus": {
+    "VD": "−0.5 V after 30 µs"
+   },
+   "enter": {
+    "set": {
+     "RP.R": 30000.0,
+     "RI.R": 12000.0,
+     "RD.R": 25000.0,
+     "VD.V": -0.5
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 6e-05,
+     "points": 3000,
+     "dtmax": 5e-08
+    }
+   },
+   "actions": [
+    {
+     "label": "▶ P with a disturbance",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 6e-05,
+      "points": 3000,
+      "dtmax": 5e-08
+     },
+     "set": {
+      "RP.R": 20000.0,
+      "RI.R": 1000000000.0,
+      "RD.R": 0.01,
+      "VD.V": -0.5
+     },
+     "run": true,
+     "tab": "plots"
+    },
+    {
+     "label": "▶ PID with a disturbance",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 6e-05,
+      "points": 3000,
+      "dtmax": 5e-08
+     },
+     "set": {
+      "RP.R": 30000.0,
+      "RI.R": 12000.0,
+      "RD.R": 25000.0,
+      "VD.V": -0.5
+     },
+     "run": true,
+     "tab": "plots"
+    },
+    {
+     "label": "▶ PID loop gain",
+     "analysis": {
+      "mode": "ac",
+      "f_start": 10000.0,
+      "f_stop": 10000000.0,
+      "points": 301
+     },
+     "set": {
+      "RP.R": 30000.0,
+      "RI.R": 12000.0,
+      "RD.R": 25000.0,
+      "VD.V": -0.5
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ]
+  },
+  {
+   "title": "Tuning from a test",
+   "body": "Often we do not have a formula for the plant. The **Ziegler–Nichols** method finds starting values from one experiment:\n\n1. Turn I and D off.\n2. Raise $K_p$ until the output oscillates steadily. That gain is $K_u$, and the period is $T_u$.\n3. Set $K_p = 0.6K_u$, $T_i = T_u/2$ and $T_d = T_u/8$.\n\nWe already know $K_u = 8$, with a period of $1/(276\\ \\text{kHz}) = 3.63$ µs. In our form of the controller:\n\n$$\\begin{aligned}K_p &= 0.6\\times 8 = 4.8\\\\ \\tau_I &= \\frac{T_i}{K_p} = \\frac{1.81}{4.8} = 0.38\\ \\text{µs}\\\\ \\tau_D &= K_pT_d = 4.8\\times 0.45 = 2.2\\ \\text{µs}\\end{aligned}$$\n\nTry it. The phase margin is only 28° and the output overshoots by 46%. The rule was designed to reject disturbances quickly, and it accepts a lot of ringing. Treat it as a starting point, then check the phase margin and adjust.",
+   "enter": {
+    "set": {
+     "RP.R": 80000.0,
+     "RI.R": 1000000000.0,
+     "RD.R": 0.01,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 3e-05,
+     "points": 2000,
+     "dtmax": 5e-08
+    }
+   },
+   "actions": [
+    {
+     "label": "▶ Oscillate at Kp = 8",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 3e-05,
+      "points": 2000,
+      "dtmax": 5e-08
+     },
+     "set": {
+      "RP.R": 80000.0,
+      "RI.R": 1000000000.0,
+      "RD.R": 0.01,
+      "VD.V": 0
+     },
+     "run": true,
+     "tab": "plots"
+    },
+    {
+     "label": "▶ Step with Ziegler–Nichols",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 3e-05,
+      "points": 2000,
+      "dtmax": 5e-08
+     },
+     "set": {
+      "RP.R": 48000.0,
+      "RI.R": 3780.0,
+      "RD.R": 21770.0,
+      "VD.V": 0
+     },
+     "run": true,
+     "tab": "plots"
+    },
+    {
+     "label": "▶ Its loop gain",
+     "analysis": {
+      "mode": "ac",
+      "f_start": 10000.0,
+      "f_stop": 10000000.0,
+      "points": 301
+     },
+     "set": {
+      "RP.R": 48000.0,
+      "RI.R": 3780.0,
+      "RD.R": 21770.0,
+      "VD.V": 0
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Think",
+    "q": "You want more phase margin than Ziegler–Nichols gives. What should you try first?",
+    "options": [
+     "Weaker integral action (a longer τI)",
+     "A higher Kp"
+    ],
+    "answer": 0,
+    "explain": "Integral action is adding a lot of lag here. A longer $\\tau_I$ gives phase back. A higher $K_p$ would push the crossover up and cost more margin."
+   }
+  },
+  {
+   "title": "Challenge: tune the derivative",
+   "body": "$K_p = 3$ and $\\tau_I = 1$ µs are fixed. Without derivative action the phase margin is only 22°.\n\nChoose $\\tau_D$ to reach 60°. Remember that D does two things. It adds lead, and it moves the crossover to a higher frequency, where the plant has more lag. Too little is not enough, and too much makes things worse.\n\nMove the slider and read the phase margin here or in the plot legend. The **Log** tab also shows the crossover.",
+   "focus": {
+    "RD": "choose the derivative time"
+   },
+   "enter": {
+    "set": {
+     "RP.R": 30000.0,
+     "RI.R": 10000.0,
+     "RD.R": 0.01,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "ac",
+     "f_start": 10000.0,
+     "f_stop": 10000000.0,
+     "points": 301
+    },
+    "run": true
+   },
+   "plot": {
+    "x": [
+     4,
+     7
+    ],
+    "vars": {
+     "k": "RP.R/RPI.R",
+     "i": "RI.R*CI.C",
+     "d": "RD.R*CD.C",
+     "q": "RDS.R*CD.C"
+    },
+    "expr": "((w) => 180/PI*atan2(w*d/(1+q*q*w*w) - 1/(w*i), k + d*q*w*w/(1+q*q*w*w)))(2*PI*pow(10,x))",
+    "marker": "5.3",
+    "ylim": [
+     -90,
+     90
+    ],
+    "xlabel": "Frequency, log10 (Hz): 4 is 10 kHz, 7 is 10 MHz",
+    "ylabel": "Controller phase (deg)",
+    "caption": "Phase of the controller. The dot is at 200 kHz, near the crossover."
+   },
+   "knobs": [
+    {
+     "label": "derivative time",
+     "param": "RD.R",
+     "min": 0.1,
+     "max": 10,
+     "step": 0.1,
+     "scale": 10000.0,
+     "unit": "µs",
+     "digits": 1
+    }
+   ],
+   "check": {
+    "text": "Get the phase margin to **60° or more**.",
+    "stat": "scalar",
+    "probe": "pm_L",
+    "op": ">=",
+    "value": 60,
+    "unit": "°",
+    "hint": "Step through 1, 2, 3 and 4 µs and note the margin each time. It rises, reaches a peak, then falls.",
+    "success": "At 3 µs the overshoot of a step is 3%, down from 46% without the D term."
+   }
+  },
+  {
+   "title": "In real hardware",
+   "body": "Our op amps are ideal. Four things to look out for in a real controller:\n\n- **Derivative kick.** A step in the reference makes D jump. With $\\tau_D = 2.5$ µs the drive `u` peaks above 20 V, more than most op amps can supply. A common fix is to take the derivative of the output instead of the error, since the output cannot jump. The loop gain and the phase margin stay the same.\n- **Windup.** When the drive hits its limit, the error stays large and the integrator keeps charging. The output then overshoots while it discharges. Real controllers stop the integrator at the limit.\n- **Noise.** D amplifies fast changes, and measurement noise is mostly fast changes. That is why `RDS` is there, and why many controllers use only P and I.\n- **Delay.** A digital controller takes time $T$ to respond. That adds lag of $360^\\circ f T$ and leaves the gain unchanged, so it comes straight out of the phase margin.",
+   "enter": {
+    "set": {
+     "RP.R": 30000.0,
+     "RI.R": 12000.0,
+     "RD.R": 25000.0,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "transient",
+     "solver": "bdf2",
+     "t_stop": 3e-05,
+     "points": 2000,
+     "dtmax": 5e-08
+    }
+   },
+   "actions": [
+    {
+     "label": "▶ Run the PID step",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 3e-05,
+      "points": 2000,
+      "dtmax": 5e-08
+     },
+     "run": true,
+     "tab": "plots"
+    }
+   ],
+   "quiz": {
+    "kind": "Check",
+    "q": "The crossover is at 200 kHz. How much phase margin does a delay of 0.5 µs cost?",
+    "options": [
+     "3.6°",
+     "36°",
+     "90°"
+    ],
+    "answer": 1,
+    "explain": "$360^\\circ\\times 200\\ \\text{kHz}\\times 0.5\\ \\text{µs} = 36^\\circ$. More than half of a 60° margin is gone."
+   },
+   "aside": "To see the drive, find the probe `u` in the **Circuit** panel and click its eye button."
+  },
+  {
+   "title": "What you've got",
+   "body": "- **P** responds to the error now. Alone, it leaves an error of $1/(1+K_p)$.\n- **I** removes that error and rejects steady disturbances. It costs phase margin.\n- **D** adds phase lead at the crossover. Too much of it pushes the crossover too high, and the margin falls again.\n- More gain is faster but lowers both margins. Aim for about **60° of phase margin** and at least 6 dB of gain margin.\n- Tuning rules give a starting point. Measure the loop gain, then adjust.\n\n### Try it yourself\n\nChange `C2` to 2 nF, so that the plant is slower, and tune all three terms again. Start with P, add D until the margin is comfortable, then add as much I as the margin allows.",
+   "enter": {
+    "set": {
+     "RP.R": 30000.0,
+     "RI.R": 12000.0,
+     "RD.R": 25000.0,
+     "VD.V": 0
+    },
+    "analysis": {
+     "mode": "ac",
+     "f_start": 10000.0,
+     "f_stop": 10000000.0,
+     "points": 301
+    }
+   },
+   "knobs": [
+    {
+     "label": "Kp",
+     "param": "RP.R",
+     "min": 0.5,
+     "max": 10,
+     "step": 0.1,
+     "scale": 10000.0,
+     "digits": 1
+    },
+    {
+     "label": "integral time",
+     "param": "RI.R",
+     "min": 0.6,
+     "max": 10,
+     "step": 0.1,
+     "scale": 10000.0,
+     "unit": "µs",
+     "digits": 1
+    },
+    {
+     "label": "derivative time",
+     "param": "RD.R",
+     "min": 0.1,
+     "max": 10,
+     "step": 0.1,
+     "scale": 10000.0,
+     "unit": "µs",
+     "digits": 1
+    }
+   ],
+   "actions": [
+    {
+     "label": "▶ Run a step",
+     "analysis": {
+      "mode": "transient",
+      "solver": "bdf2",
+      "t_stop": 3e-05,
+      "points": 2000,
+      "dtmax": 5e-08
+     },
+     "run": true,
+     "tab": "plots"
+    },
+    {
+     "label": "▶ Measure the loop gain",
+     "analysis": {
+      "mode": "ac",
+      "f_start": 10000.0,
+      "f_stop": 10000000.0,
+      "points": 301
+     },
+     "run": true,
+     "tab": "plots"
+    },
+    {
+     "label": "Reset the testbench",
+     "reset": true
+    }
+   ]
+  }
+ ]
+}

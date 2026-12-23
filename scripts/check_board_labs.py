@@ -29,7 +29,7 @@ def play(page, server, lab, shots, editor):
         wide = box.locator(".rl-derive .katex-display").evaluate_all("a => a.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => [e.scrollWidth - e.clientWidth, e.textContent.slice(0, 60)])")
         assert not wide, wide
 
-    guided = lab in {"amp", "gm", "tia", "drv", "da"}
+    guided = lab in {"amp", "gm", "tia", "drv", "da", "dm"}
     for i, moves in enumerate(spec["moves"], 1):
         expect(box.locator("nav .on")).to_contain_text(f"{i}. ")
         fits()

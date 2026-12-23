@@ -242,6 +242,7 @@ circle.ml-ffe { fill:var(--electrical); } circle.ml-dfe { fill:var(--optical); }
 /* Small circuit drawings (fetArt in fet-lab.js) */
 .lk-figs .fa :is(path, circle) { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .lk-figs .fa .fa-p { stroke-width: 2; stroke: var(--k); }
+.lk-figs .fa .fa-box { fill: var(--ink-2); stroke: none; }
 .lk-figs .fa .fa-dot { fill: var(--ink-2); stroke: none; }
 .lk-figs .fa text { font-size: 10.5px; } .lk-figs .fa .fa-big text { font-size: 13px; }
 

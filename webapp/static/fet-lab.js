@@ -188,7 +188,8 @@ function fetBody(vgs, vds, vsb = 0) {
 //   fets    [{ w, d, g, s, m }]     m from fetBody or fetAt (then the source must be ac ground)
 //   noisy   leave a resistor out of the noise with quiet: true
 // `at(f, inject)` gives node voltages for currents { node: amps } into nodes; `back(f, node)` gives the
-// transfer from a current into each node to the voltage of `node`; both read by re[i], im[i], i = index(name).
+// transfer from a current into each node to the voltage of `node`, or to a sum [[node, re, im]] of voltages
+// with those weights; both read by re[i], im[i], i = index(name).
 function fetAc({ nodes, parts, fets = [] }) {
   const n = nodes.length, at = new Map(nodes.map((k, i) => [k, i])), of = k => at.has(k) ? at.get(k) : -1;
   const G = new Float64Array(n * n), C = new Float64Array(n * n), coils = [], sources = [];
@@ -216,7 +217,7 @@ function fetAc({ nodes, parts, fets = [] }) {
     if (ready === f) return;
     ready = f;
     const w = 2 * Math.PI * f;
-    for (let k = 0; k < n * n; k++) { R[k] = G[k]; X[k] = w * C[k]; }
+    for (let i = 0; i < n; i++) for (let j = Math.max(0, i - band), end = Math.min(n, i + band + 1); j < end; j++) { const k = i * n + j; R[k] = G[k]; X[k] = w * C[k]; }
     for (const [a, b, l, rs] of coils) {
       const q = 1 / (rs * rs + w * w * l * l || 1e-18), x = rs * q, y = -w * l * q;
       pair(R, a, b, x); pair(X, a, b, y);
@@ -246,7 +247,7 @@ function fetAc({ nodes, parts, fets = [] }) {
   out.back = (f, node) => {
     factor(f);
     re.fill(0); im.fill(0);
-    re[of(node)] = 1;
+    if (typeof node === "string") re[of(node)] = 1; else for (const [k, a, b] of node) { re[of(k)] += a; im[of(k)] += b; }
     for (let i = 0; i < n; i++) { for (let j = Math.max(0, i - band); j < i; j++) take(i, j * n + i, j); divide(i); }
     for (let i = n - 1; i >= 0; i--) for (let j = i + 1; j < Math.min(n, i + band + 1); j++) take(i, j * n + i, j);
     return out;

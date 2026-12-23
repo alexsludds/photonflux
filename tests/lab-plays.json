@@ -193,6 +193,19 @@
       [{"n": 6, "w": 60}, {"vgs": 0.9}, {"pad": 1.25}, {"lift": 1.4}]
     ]
   },
+  "dm": {
+    "card": "A driver inside the modulator",
+    "needs": ["fet", "amp", "tw"],
+    "names": ["DM_CHAPTERS", "dmRun", "DM_KNOBS", "dmStats"],
+    "moves": [
+      [{"w": 80}, {"w": 120}],
+      [{"n": 2}, {"n": 6}],
+      [{"zg": 60}, {"zg": 90}],
+      [{"rh": 25}, {"rh": 15}],
+      [{"taper": -0.5}, {"taper": 0.5}],
+      [{"n": 8, "w": 240}, {"len": 3, "zg": 90}, {"taper": 0.75}, {"rh": 15}]
+    ]
+  },
   "lc": {
     "card": "Line codes and scrambling",
     "names": ["LC_CHAPTERS", "lcRun", "LC_KNOBS", "lcStats"],

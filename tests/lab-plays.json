@@ -59,5 +59,21 @@
       [{"clean": 2}, {"clean": 4}],
       [{"refl": -24, "er": 5}, {"follow": 1000000.0}]
     ]
+  },
+  "coh": {
+    "card": "Two lasers and a thousand kilometers",
+    "names": ["CO_CHAPTERS", "coPlay", "CO_KNOBS", "coStats"],
+    "moves": [
+      [{"fix": 20}, {"fix": 37}],
+      [{"tx": 300000.0}, {"lo": 300000.0}],
+      [{"win": 17}, {"win": 65}],
+      [{"win": 65}, {"win": 17}],
+      [{"pilots": true}, {"win": 33}],
+      [{"km": 100}, {"km": 1000, "edc": true}],
+      [{"km": 1000}],
+      [{"lo": 1000000}, {"lo": 300000}],
+      [{"baud": 128000000000}, {"km": 1000}],
+      [{"win": 33}, {"tx": 3000000}, {"lo": 300000, "pilots": true}]
+    ]
   }
 }

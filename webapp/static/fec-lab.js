@@ -210,7 +210,7 @@ function fcMatch(job, code) {
 
 const FC_KNOBS = {
   code: { label: "Code", values: ["none", "kr4", "kp4"], show: v => v === "none" ? "none" : FC_RS[v].name },
-  snr: { label: "SNR at the slicer", values: labRange(16, 26, 101).map(x => +x.toFixed(1)), show: v => `${v.toFixed(1)} dB` },
+  snr: { label: "SNR at the receiver", values: labRange(16, 26, 101).map(x => +x.toFixed(1)), show: v => `${v.toFixed(1)} dB` },
   loss: { label: "Loss of the trace", values: [0, 10, 20, 30, 40], show: v => `${v} dB` },
   t: { label: "Symbols it can fix", values: FC_PARITY, show: v => `${v}` },
   tap: { label: "DFE tap", values: [0, .25, .5, .75, 1], show: v => v.toFixed(2) },
@@ -218,7 +218,7 @@ const FC_KNOBS = {
   precode: { label: "Precoder", values: [false, true] },
   shape: { label: "Errors", values: ["one", "pair", "corner", "square", 40, 60, 100], show: v => ({ one: "one", pair: "two in a row", corner: "three in an L", square: "four in a square" })[v] || `${v} at random` },
   passes: { label: "Decoding passes", values: labRange(0, 10, 11), show: v => `${v}` },
-  low: { label: "SNR at the slicer", values: labRange(14.5, 17.5, 13), show: v => `${v.toFixed(2)} dB` },
+  low: { label: "SNR at the receiver", values: labRange(14.5, 17.5, 13), show: v => `${v.toFixed(2)} dB` },
   soft: { label: "Weakest bits to try", values: [0, 1, 2, 3, 4, 5, 6], show: v => v ? `${v}` : "none" },
   job: { label: "Link", values: Object.keys(FC_JOBS), show: v => FC_JOBS[v].name },
   pick: { label: "Code", values: Object.keys(FC_CODES), show: v => FC_CODES[v].name },
@@ -257,8 +257,8 @@ const fcGood = lost => lost <= FC_LIMIT ? "within the limit" : "the limit is 10�
 
 // ---------------- figures ----------------
 const fcFigTypes = { name: "How close codes come to Shannon's limit", legend: [["a", "limit for bits"], ["b", "limit for samples"], ["ink", "codes"]],
-  draw(svg, { now: r, last }) {
-    const now = last ? r.o.pick.replace("x4", "") : "inner";
+  draw(svg, { now: { o } }) {
+    const now = o.pick.replace("x4", "");
     labPlot(svg, { x: { from: 0, to: 26, name: "Overhead (%)" }, y: { from: 4, to: 14, name: "Net coding gain (dB)" }, lines: [{ at: fcLimits({ soft: false }), k: "a" }, { at: fcLimits({ soft: true }), k: "b" }],
       dots: ["kr4", "kp4", "inner", "ofec"].map(id => { const c = FC_CODES[id]; return { x: 100 * (1 / c.rate - 1), y: fcGain(c.ber, c.rate), k: id === now ? "ok" : "ink", r: id === now ? 7 : 5, text: c.tag }; }) });
   } };
@@ -291,7 +291,7 @@ const fcBurstStats = ({ now: { o, burst: b } }) => [["Bit error rate", fcRate(b.
 const FC_CHAPTERS = [
   {
     name: "From noise to lost words", start: { ...FC_START }, knobs: ["snr", "code"],
-    text: "The last lab placed errors by hand. On a real link, noise does it. The receiver tells four voltage levels apart (PAM4), and noise sometimes pushes a sample over a threshold. The signal-to-noise ratio (SNR) says how rarely. RS(544,514) repairs up to 15 wrong symbols in each word.",
+    text: "The last lab placed errors by hand. On a real link, noise does it. The receiver tells four voltage levels apart (PAM4), and noise sometimes pushes a sample over a threshold. The better the signal-to-noise ratio (SNR), the rarer that is. It is given in decibels: 3 dB more is twice the power. RS(544,514) repairs up to 15 wrong symbols in each word.",
     math: s => { const { o, ber, lost } = s.now, rs = FC_RS[o.code]; return ecExplain(s, String.raw`<p>The noise gives a <b>bit error rate</b> of</p>$$p=${fcTex(ber)}$$` + (rs ? String.raw`<p>A symbol has ten bits, so it is wrong about ten times as often. A word has ${rs.n} symbols. On average it has</p>
         $$${rs.n}\times${fcTex(fcSymbol(ber))}=${fcTex(rs.n * fcSymbol(ber))}$$<p>wrong ones. The lower plot shows how often a word has more.</p>` : "<p>Without a code, a single wrong bit spoils the whole block of 5,140.</p>"),
       String.raw`<p>To lose a word, ${rs ? rs.t + 1 : 16} symbols must go wrong at once. If one is rare, that many together are extremely rare:</p>$$P\approx\binom{${rs ? rs.n : 544}}{${rs ? rs.t + 1 : 16}}\,p_s^{${rs ? rs.t + 1 : 16}}$$
@@ -299,13 +299,13 @@ const FC_CHAPTERS = [
         <p>This lab accepts one lost word in 10¹². RS(544,514) manages that up to a bit error rate of $2.4\times10^{-4}$, the number that Ethernet standards ask of the receiver. Without a code, the link would need ${(fcSnr(FC_LIMIT / 5140) - fcNeed({ t: 15 })).toFixed(1)} dB more SNR.</p>`,
       "A code turns a poor link into a nearly perfect one, up to an edge. Past the edge it fails quickly, so links keep a margin."); },
     ask: "At 17.7 dB, a word has 1.2 wrong symbols on average. How often does one have more than 15? Then lower the SNR by half a decibel.",
-    answers: [["One word in a hundred", () => "Far less often. The plot below shows each number of wrong symbols, and every step on its axis is a factor of 10,000."], ["One word in a million", () => "Even less. Read the red bars in the plot below."], ["One word in a million million", () => "Yes, or less. On a 200 Gb/s lane that is about one a day. Now take half a decibel away.", true]],
+    answers: [["One word in a hundred", () => "Far less often. The plot below shows each number of wrong symbols, and every step on its axis is a factor of 10,000."], ["One word in a million", () => "Even less. Read the first red bar in the plot below, for 16 wrong symbols. The bars after it add little."], ["One word in a million million", () => "Yes, or less. On a 200 Gb/s lane that is about one a day. Now take half a decibel away.", true]],
     goal: ({ now: { o, lost }, answered }) => { const there = o.code === "kp4" && o.snr === 17.2; return [answered && there, there ? answered ? `From about one lost word a day to one every ${fcOften(lost)}, for half a decibel. Compare the other codes if you like.` : `One lost word every ${fcOften(lost)} now. Answer the question too.` : answered && o.code === "kp4" && o.snr < 17.2 ? `One lost word every ${fcOften(lost)}. That is more than half a decibel.` : ""]; },
     stats: ({ now: { ber, lost, o } }) => [["Before correction", fcRate(ber), "bit error rate"], ["Words lost", fcRate(lost), fcGood(lost)], ["One lost every", fcOften(lost), `on a ${FC_PAY} Gb/s lane`], ["Wrong symbols", o.code === "none" ? "any" : fcRate(FC_RS[o.code].n * fcSymbol(ber)), o.code === "none" ? "is fatal" : `per word. It can fix ${FC_RS[o.code].t}`]],
     figs: [{ name: "Lost words against SNR", legend: [["ref", "no code"], ["b", "RS(528,514)"], ["a", "RS(544,514)"], ["ok", "limit"]],
       draw(svg, { now: { o, lost } }) {
         const x = labRange(16, 26, 101), of = code => x.map(s => [s, Math.max(1e-24, fcRs(code, fcPam(s)))]);
-        labPlot(svg, { x: { from: 16, to: 26, name: "SNR at the slicer (dB)" }, y: { from: 1e-20, to: 1, log: true, ticks: labTens(-20, -16, -12, -8, -4, 0), name: "Chance to lose a word" }, marks: [{ y: FC_LIMIT, k: "ok" }],
+        labPlot(svg, { x: { from: 16, to: 26, name: "SNR at the receiver (dB)" }, y: { from: 1e-20, to: 1, log: true, ticks: labTens(-20, -16, -12, -8, -4, 0), name: "Chance to lose a word" }, marks: [{ y: FC_LIMIT, k: "ok" }],
           lines: [{ at: of("none"), k: "ref" }, { at: of("kr4"), k: "b" }, { at: of("kp4"), k: "a" }], dots: [{ x: o.snr, y: lost, k: "ink", r: 6 }] });
       } }, { name: "Wrong symbols in a word", legend: [["ok", "corrected"], ["bad", "uncorrectable"]],
       draw(svg, { now: { o, ber } }) {
@@ -320,9 +320,9 @@ const FC_CHAPTERS = [
     math: s => { const { o, price: p } = s.now; return ecExplain(s, String.raw`<p>To repair ${o.t} symbols, the code sends ${2 * o.t} spare ones with every 514. The lane runs ${fcPct(1 / p.rate - 1)} faster.</p>
         <p>The receiver needs ${p.need.toFixed(2)} dB for this code, and running faster costs ${p.toll.toFixed(2)} dB. Together:</p>$$${p.need.toFixed(2)}+${p.toll.toFixed(2)}=${p.all.toFixed(2)}\ \text{dB}$$<p>Lower is better.</p>`,
       String.raw`<p>With $R$ the share of data, the lane runs $1/R$ times faster. That costs twice:</p><p>More noise gets in:</p>$$10\log_{10}\frac1R=${(-labDb(p.rate)).toFixed(2)}\ \text{dB}$$
-        <p>And a trace with loss $A$ loses more. A good receiver (an ideal DFE) feels the average over its band, half of the extra loss:</p>$$\frac A2\left(\frac1R-1\right)=${(p.toll + labDb(p.rate)).toFixed(2)}\ \text{dB}$$
+        <p>And a trace with loss $A$ loses more. A good receiver undoes the loss, but it still feels the average over its band, half of the extra loss:</p>$$\frac A2\left(\frac1R-1\right)=${(p.toll + labDb(p.rate)).toFixed(2)}\ \text{dB}$$
         <p>The first spare symbols help a lot, later ones less and less. The price keeps growing. Somewhere they balance.</p>`,
-      "Extra bits are not free. On a lossy trace, a light code beats a heavy one."); },
+      "Extra bits are not free. The more the trace loses, the fewer spare symbols are worth sending."); },
     ask: "Without loss, this heavy code is the best on the slider. Put in a 30 dB trace, and get within 0.1 dB of the best code for it.",
     goal({ now: { o, price }, tried }) {
       const best = Math.min(...FC_PARITY.map(t => fcPrice(t, o.loss).all)), ok = o.loss === 30 && price.all <= best + .1;
@@ -343,7 +343,7 @@ const FC_CHAPTERS = [
   },
   {
     name: "When errors come in bursts", start: { ...FC_START, tap: 0 }, knobs: ["tap", "depth"],
-    text: `A trace smears each symbol into the next. Many receivers remove the smear by subtracting a share of their last decision, which is called a DFE. If that decision was wrong, they subtract the wrong thing, and the next decision is likely to be wrong too. The SNR stays at ${FC_BURST_SNR} dB.`,
+    text: `A trace smears each symbol into the next. Many receivers remove the smear by subtracting a share of their last decision, which is called decision feedback equalization (DFE). If that decision was wrong, they subtract the wrong thing, and the next decision is likely to be wrong too. The SNR stays at ${FC_BURST_SNR} dB.`,
     math: s => { const { o, burst: b } = s.now; return ecExplain(s, String.raw`<p>The tap is the share that the DFE subtracts. After a wrong decision, the next one is wrong with a chance of</p>$$a=${fcTex(b.again)}$$<p>so errors come in runs of ${b.run.toFixed(1)} on average.</p>
         <p>The letters under the upper plot say which word each symbol belongs to. ${o.depth === 1 ? "All go to word A." : `Neighbors go to ${o.depth} different words.`}</p>`,
       String.raw`<p>With a tap of 1 and one word at a time, the bit error rate is only ${fcRate(fcRun({ ...FC_START, tap: 1 }).burst.ber)}. Spread at random, as many errors would lose ${fcRate(fcRs("kp4", fcRun({ ...FC_START, tap: 1 }).burst.ber))} of the words. In runs they lose ${fcRate(fcRun({ ...FC_START, tap: 1 }).burst.lost)}.</p>
@@ -363,13 +363,13 @@ const FC_CHAPTERS = [
     name: "Cancel the middle", start: { ...FC_START, tap: 1, depth: 2 }, knobs: ["depth", "precode"],
     text: "Waiting for four words took 103 ns, and this link allows only 60. A second trick helps. In a run of DFE errors, decisions are too high, too low, too high, in turn. The sender can code its symbols so that such errors cancel. That is called precoding.",
     math: s => { const { o } = s.now; return ecExplain(s, `<p>Two words are interleaved, and the DFE tap is 1. ${o.precode ? "The row “decoded” shows what is left once the precoder is undone." : "Switch the precoder on, and a second row appears in the upper plot."}</p>`,
-      String.raw`<p>Number the four levels 0 to 3. For data $d$, the sender transmits $c$, so that each data symbol is the sum of two neighbors, modulo 4:</p>$$d_k=c_k+c_{k-1}\pmod4$$<p>An example with a run of three errors:</p>
+      String.raw`<p>The receiver adds each decision to the one before it. Inside a run, +1 is followed by −1, and their sum is 0. The errors cancel.</p><p>For those sums to give the data $d$, the sender transmits other symbols $c$. With the levels numbered 0 to 3, and 4 counted as 0 again:</p>$$d_k=c_k+c_{k-1}\pmod4$$<p>An example with a run of three errors:</p>
         $$\begin{array}{r|ccccc}\text{data }d&1&3&3&3&2\\\text{sent }c&1&2&1&2&0\\\text{error}&&+1&-1&+1&\\\text{decided}&1&3&0&3&0\\\hline\text{sums}&1&0&3&3&3\end{array}$$
-        <p>Only the first sum of the run and the one just after it are wrong. In between, +1 and −1 cancel.</p><p>There is a catch: a lone error also has a start and an end, so it counts twice.</p>`,
+        <p>Only the first sum of the run and the one just after it are wrong. </p><p>There is a catch: a lone error also has a start and an end, so it counts twice.</p>`,
       "A precoder turns a long run of DFE errors into two. It pays off when errors come in runs."); },
     ask: "Get within the limit without waiting more than 60 ns.",
     goal({ now: { o, burst: b }, tried }) {
-      const pass = b.lost <= FC_LIMIT, ok = o.tap === 1 && pass && o.depth <= 2, of = v => fcRate(fcRun({ ...o, ...v }).burst.lost);
+      const pass = b.lost <= FC_LIMIT, ok = pass && o.depth <= 2, of = v => fcRate(fcRun({ ...o, ...v }).burst.lost);
       return [ok, ok ? `${fcRate(b.lost)}, in ${(o.depth * FC_BLOCK).toFixed(0)} ns. It takes both tricks: ${of({ precode: false })} without the precoder, ${of({ depth: 1 })} without interleaving.`
         : pass ? `${fcRate(b.lost)}, but it waits ${(o.depth * FC_BLOCK).toFixed(0)} ns.` : tried.size > 1 ? `${fcRate(b.lost)}. Not enough yet.` : ""];
     },
@@ -379,7 +379,7 @@ const FC_CHAPTERS = [
   {
     name: "Rows and columns", start: { ...FC_START }, knobs: ["shape", "passes"], beside: true,
     text: "Can weak codes add up to a strong one? Put 4,096 bits in a square. Protect every row and every column with a Hamming code that repairs one error. First repair the rows, then the columns, then the rows again. This is a product code.",
-    math: s => ecExplain(s, "<p>A line with one error is repaired. A line with two is left alone, because the code notices them but cannot place them. With three it may even add a wrong bit.</p><p>Move the passes one by one, and watch columns finish what rows could not.</p>",
+    math: s => ecExplain(s, "<p>A line with one error is repaired. A line with two is left alone, because the code notices them but cannot place them. (Each line has one more parity bit than the Hamming code you know, over the whole line. That raises the distance from 3 to 4.) With three it may even add a wrong bit.</p><p>Move the passes one by one, and watch columns finish what rows could not.</p>",
       String.raw`<p>A row that is stuck with two errors needs only one of its columns to repair one of them. Then the row can do the rest. So the errors dissolve, step by step.</p>
         <p>Four errors at the corners of a square block this. Every row and every column involved sees two. This is a <b>stall pattern</b>, and it makes a product code word uncorrectable.</p><p>There are about four million places for such a square. At 40 random errors, the expected number of full ones is</p>
         $$\binom{64}{2}^{2}\left(\frac{40}{4096}\right)^4\approx${((64 * 63 / 2) ** 2 * (40 / 4096) ** 4).toFixed(3)}$$<p>It falls only with the fourth power of the error rate, not with the sixteenth as before. So a better signal helps slowly here. This is called an <b>error floor</b>.</p>`,
@@ -410,8 +410,8 @@ const FC_CHAPTERS = [
     text: "So far the decoder got plain bits. But the receiver knows more: a sample right next to a threshold is a guess, one far from it is certain. Here a small Hamming code goes first and uses that knowledge. The RS code then repairs what is left.",
     math: s => { const { o, inner, outer } = s.now; return ecExplain(s, String.raw`<p>The upper plot is one word of 128 bits. A tall bar is a bit the receiver trusts. The wrong ones are red, and they are short.</p><p>The decoder flips its ${o.soft || "zero"} least trusted bits in every combination, which makes ${ecPlural(1 << o.soft, "attempt")}. Each time, the Hamming code repairs one more. It keeps the version that contradicts the least trust.</p>
         <p>After that, ${fcTex(inner.symbol).includes("times") ? `$${fcTex(inner.symbol)}$` : fcTex(inner.symbol)} of the RS symbols are still wrong. The RS code can take $${labTex(FC_OUTER)}$.</p>`,
-      String.raw`<p>This Hamming code has distance 4. From bits alone it repairs one error, and two are uncorrectable.</p><p>With trust, two errors are often easy. Both are usually among the least trusted bits. So one of the attempts flips one of them back, and the code repairs the other. This is <b>Chase decoding</b>, a kind of <b>soft decision</b> decoding.</p>
-        <p>Alone, the RS code needs ${fcNeed({ t: 15 }).toFixed(1)} dB. The pair works at 15.25 dB, minus 0.28 dB for the extra bits.</p>`,
+      String.raw`<p>Like the lines of the square, this Hamming code has distance 4. From bits alone it repairs one error, and two are uncorrectable.</p><p>With trust, two errors are often easy. Both are usually among the least trusted bits. So one of the attempts flips one of them back, and the code repairs the other. This is <b>Chase decoding</b>, a kind of <b>soft decision</b> decoding.</p>
+        <p>Alone, the RS code needs ${fcNeed({ t: 15 }).toFixed(1)} dB. The pair works at 15.25 dB. Its extra bits cost another 0.28 dB, so it needs 15.53 dB in all.</p>`,
       "Do not throw away how sure the receiver was. Soft decisions repair errors that bits alone cannot."); },
     ask: "Lower the SNR to 15.25 dB. Then stay within the limit with as few attempts as you can.",
     goal({ now: { o, inner, outer }, tried }) {
@@ -428,13 +428,13 @@ const FC_CHAPTERS = [
       } }, { name: "Wrong symbols the RS code gets", wide: true, legend: [["ref", "no Hamming code"], ["a", "tried"], ["ink", "now"], ["ok", "limit"]],
       draw(svg, { now, tried }) {
         const low = v => Math.max(1.2e-5, v);
-        labPlot(svg, { x: { from: 14.3, to: 17.7, name: "SNR at the slicer (dB)" }, y: { from: 1e-5, to: .1, log: true, ticks: labTens(-5, -4, -3, -2, -1), name: "Share of symbols" }, marks: [{ y: FC_OUTER, k: "ok" }], lines: [{ at: labRange(14.5, 17.5, 31).map(s => [s, fcSymbol(fcPam(s))]), k: "ref" }],
+        labPlot(svg, { x: { from: 14.3, to: 17.7, name: "SNR at the receiver (dB)" }, y: { from: 1e-5, to: .1, log: true, ticks: labTens(-5, -4, -3, -2, -1), name: "Share of symbols" }, marks: [{ y: FC_OUTER, k: "ok" }], lines: [{ at: labRange(14.5, 17.5, 31).map(s => [s, fcSymbol(fcPam(s))]), k: "ref" }],
           dots: [...[...tried].filter(r => r !== now).map(r => ({ x: r.o.low, y: low(r.inner.symbol), k: "a", r: 4 })), { x: now.o.low, y: low(now.inner.symbol), k: "ink", r: 6 }] });
       } }],
   },
   {
     name: "Choose a code", start: { ...FC_START }, knobs: ["job", "pick"],
-    text: "Four links, five codes. Each link has its own SNR, and its own limits on waiting and on extra bits. oFEC is a large product code with soft decisions, used in long fiber links.",
+    text: "Four links, five codes. Each link has its own SNR, and its own limits on waiting and on extra bits. oFEC is a large product code with soft decisions, used in long fiber links. Such links are called coherent.",
     math(s) {
       const { o, match: m } = s.now, j = FC_JOBS[o.job], toll = (j.snr - m.have).toFixed(2);
       return ecExplain(s, String.raw`<p><b>${j.name}</b>, with ${j.snr} dB of SNR.</p><p>Running ${fcPct(m.over)} faster${j.loss ? ` over ${j.loss} dB of loss` : ""} costs ${toll} dB. The code needs ${m.need.toFixed(2)} dB${!j.tap ? "" : FC_CODES[o.pick].needs ? " for random errors, and more with the bursts of this DFE" : " with the bursts of this DFE"}. That leaves</p>

@@ -69,7 +69,7 @@ function ecTime(s) {                     // a length of time for people
   if (s > 31557600e6) return "over 10⁶ years";
   for (const [unit, name] of [[31557600, "year"], [86400, "day"], [3600, "hour"], [60, "minute"], [1, "second"], [1e-3, "ms"], [1e-6, "µs"]])
     if (s >= unit * .995) { const n = s / unit, t = n < 9.95 ? n.toFixed(1).replace(/\.0$/, "") : Math.round(n).toLocaleString("en-US"); return `${t} ${name}${unit < 1 || t === "1" ? "" : "s"}`; }
-  return `${(s * 1e9).toFixed(0)} ns`;
+  return `${(s * 1e9).toFixed(s < 9.95e-9 ? 1 : 0)} ns`;
 }
 // The middle column: what to look at now, then the reasons once the step is solved, so that nobody reads the answer first.
 const ecExplain = (s, look, why, remember) => `<h4>Look at this</h4>${look}` + (s.solved ? `<h4>Why</h4>${why}<h4>Remember</h4><p><b>${remember}</b></p>` : `<p>The explanation appears here when you have solved this step.</p>`);
@@ -77,11 +77,12 @@ const ecExplain = (s, look, why, remember) => `<h4>Look at this</h4>${look}` + (
 // ---------------- figures ----------------
 // Rows of bits as tiles. rows: [{ name, note, k, bits: [{ v, k, go, says }] }]. A tile with `go` can be clicked and changes those settings.
 function ecTiles(svg, rows) {
-  const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), most = Math.max(...rows.map(r => r.bits.length)), step = Math.min(84, (W - 24) / most), size = step - 12, gap = Math.min(150, H / rows.length), top = (H - gap * rows.length) / 2;
+  const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), most = Math.max(...rows.map(r => r.bits.length)), gap = Math.min(150, H / rows.length), top = (H - gap * rows.length) / 2;
+  const below = rows.some(r => r.note) ? 26 : 0, step = Math.min(84, (W - 24) / most, (gap - 26 - below) / .86), size = step * .86;      // room for the text above and below a row
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("role", "group");
   svg.innerHTML = rows.map((row, i) => {
-    const y = top + gap * i + (gap - size) / 2, left = (W - step * row.bits.length) / 2 + 6;
+    const y = top + gap * i + 26 + (gap - 26 - below - size) / 2, left = (W - step * row.bits.length + step - size) / 2;
     return `<text class="ec-say" x="${W / 2}" y="${y - 10}" text-anchor="middle">${row.name}</text>` + row.bits.map((b, j) => `<g ${b.go ? `role="button" tabindex="0" data-at="${j}" data-go='${JSON.stringify(b.go)}' aria-label="${b.says}"` : ""}>
       <rect class="ec-tile lk-${b.k}" x="${left + j * step}" y="${y}" width="${size}" height="${size}" rx="8"/><text class="ec-face" x="${left + j * step + size / 2}" y="${y + size / 2 + 8}" text-anchor="middle">${b.v}</text></g>`).join("")
       + (row.note ? `<text class="ec-say lk-t-${row.k}" x="${W / 2}" y="${y + size + 20}" text-anchor="middle">${row.note}</text>` : "");
@@ -165,16 +166,16 @@ const EC_KNOBS = {
 const EC_START = { ber: 1e-4, trip: 0, par: 0, guess: 0, word: 1, set: "all", at: 0, copies: 3, miss: 0, off: 0, aligned: false, hits: 0, bursts: 4, length: 1 };
 
 function ecVenn(svg, { now }) {
-  const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), R = Math.min(W / 4.6, H / 3.6), X = W / 2, Y = H / 2, a = R * .6, { sent, wrong } = EC_CASES[now.o.word - 1], guess = ecGuess(now), done = guess === wrong, got = done ? sent : sent ^ 1 << wrong - 1, bad = ecFailed(got);
+  const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), R = Math.min(W / 4.6, H / 3.6), X = W / 2, Y = H / 2, a = R * .6, r = Math.min(19, R * .24), { sent, wrong } = EC_CASES[now.o.word - 1], guess = ecGuess(now), done = guess === wrong, got = done ? sent : sent ^ 1 << wrong - 1, bad = ecFailed(got);
   const at = { 1: [-a * 1.8, -a], 2: [a * 1.8, -a], 4: [0, a * 1.9], 3: [0, -a * 1.1], 5: [-a * .95, a * .5], 6: [a * .95, a * .5], 7: [0, 0] };
   const rings = [["A", 1, -a, -a * .6, -a - R * .8, "end"], ["B", 2, a, -a * .6, a + R * .8, "start"], ["C", 4, 0, a, R * .8, "start"]];
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("role", "group");
   svg.innerHTML = rings.map(([name, c, x, y, tx, anchor]) => {
     const k = bad & c ? "bad" : "ok", ones = [1, 2, 3, 4, 5, 6, 7].filter(p => p & c && got >> p - 1 & 1).length;
-    return `<circle class="ec-ring lk-${k}" cx="${X + x}" cy="${Y + y}" r="${R}"/><text class="ec-say lk-t-${k}" x="${X + tx}" y="${Y + y + (c === 4 ? 1 : -1) * R * .75}" text-anchor="${anchor}">${name}: ${ecPlural(ones, "one")}, ${bad & c ? "odd" : "even"}</text>`;
-  }).join("") + Object.entries(at).map(([p, [x, y]]) => `<g role="button" tabindex="0" data-at="${p}" data-go='{"guess":${8 * now.o.word + +p}}' aria-label="Bit ${p} is wrong">
-    <circle class="ec-bit lk-${+p === guess ? done ? "ok" : "bad" : p & p - 1 ? "a" : "c"}" cx="${X + x}" cy="${Y + y}" r="19"/><text class="ec-face" x="${X + x}" y="${Y + y + 8}" text-anchor="middle">${got >> p - 1 & 1}</text></g><text x="${X + x + 21}" y="${Y + y - 13}">${p}</text>`).join("");
+    return `<circle class="ec-ring lk-${k}" cx="${X + x}" cy="${Y + y}" r="${R}"/><text class="ec-say lk-t-${k}" x="${X + tx}" y="${Y + y + (c === 4 ? 1 : -1) * R * .75}" text-anchor="${anchor}">${name}: ${W < 480 ? ones : ecPlural(ones, "one")}, ${bad & c ? "odd" : "even"}</text>`;
+  }).join("") + Object.entries(at).map(([p, [x, y]]) => `<g role="button" tabindex="0" data-at="${p}" data-go='{"guess":${8 * now.o.word + +p}}' aria-label="Bit ${p}, value ${got >> p - 1 & 1}, in ${ecCircles(p).length > 1 ? "circles" : "circle"} ${ecList(ecCircles(p))}. Mark as wrong">
+    <circle class="ec-bit lk-${+p === guess ? done ? "ok" : "bad" : p & p - 1 ? "a" : "c"}" cx="${X + x}" cy="${Y + y}" r="${r}"/><text class="ec-face" x="${X + x}" y="${Y + y + 8}" text-anchor="middle">${got >> p - 1 & 1}</text></g><text x="${X + x + r + 2}" y="${Y + y - r * .7}">${p}</text>`).join("");
 }
 function ecCube(svg, { now: { o, near } }) {
   const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), S = Math.min((W - 130) / 1.5, (H - 90) / 1.42), X = W / 2 - S * .74, Y = H / 2 + S * .7;
@@ -228,7 +229,7 @@ const EC_CHAPTERS = [
     ask: "Flip one bit and see what the receiver makes of it. Then fool the receiver.",
     goal({ now: { o }, tried }) {
       const n = ecWeight(o.trip), seen = [...tried].map(r => ecWeight(r.o.trip)), ok = seen.includes(1) && seen.some(x => x > 1);
-      return [ok, ok && n > 1 ? "Fooled. The wrong copies outvote the right one, and nothing tells the receiver that this vote was a bad one." : n > 1 ? "Fooled. Now see what happens with only one wrong copy." : n ? "Two copies say 1 and one says 0. The vote is right, and the error is gone." : ""];
+      return [ok, n === 3 ? `Fooled. All three copies are wrong, and they agree. Two are enough.${ok ? "" : " Now see what happens with only one."}` : ok && n > 1 ? "Fooled. The wrong copies outvote the right one, and nothing tells the receiver that this vote was a bad one." : n > 1 ? "Fooled. Now see what happens with only one wrong copy." : n ? "Two copies say 1 and one says 0. The vote is right, and the error is gone." : ""];
     },
     stats: ({ now: { o } }) => { const n = ecWeight(o.trip); return [["Votes for 1", `${3 - n}`, ""], ["Votes for 0", `${n}`, ""], ["Receiver", n > 1 ? "wrong" : "right", n > 1 ? "and sure of it" : n ? "error fixed" : ""], ["Bits sent", "3", "for one bit of data"]]; },
     figs: [{ name: "One bit, three copies", legend: [["a", "as sent"], ["bad", "flipped"]],
@@ -243,7 +244,7 @@ const EC_CHAPTERS = [
     ask: "Flip one bit. Then flip a second one. When does the receiver notice?",
     goal({ now: { o }, tried }) {
       const seen = [...tried].map(r => ecWeight(r.o.par)), n = ecWeight(o.par), ok = seen.includes(1) && seen.includes(2);
-      return [ok, n === 0 ? ok ? "The way back." : "" : n % 2 ? `The count is odd, so the receiver knows of an error. ${ok ? "" : "But which bit is it? It has no idea. Now flip another."}` : "The count is even again. The receiver sees nothing wrong, and passes bad data on."];
+      return [ok, n === 0 ? ok ? "No flips. This is the word as it was sent." : "" : n % 2 ? `The count is odd, so the receiver knows of an error. ${ok ? "" : "But which bit is it? It has no idea. Now flip another."}` : "The count is even again. The receiver sees nothing wrong, and passes bad data on."];
     },
     stats: ({ now: { o } }) => { const n = ecWeight(o.par); return [["Ones received", `${ecWeight(ecParity(o.par))}`, ecWeight(ecParity(o.par)) % 2 ? "odd" : "even"], ["Receiver", n % 2 ? "alarmed" : "content", n % 2 ? "cannot tell which bit" : n ? "but the data is wrong" : ""], ["Bits sent", "8", "for seven bits of data"]]; },
     figs: [{ name: "Seven data bits and a parity bit", legend: [["a", "as sent"], ["bad", "flipped"]],
@@ -271,17 +272,17 @@ const EC_CHAPTERS = [
   {
     name: "Keep words apart", start: { ...EC_START, at: 1 }, knobs: ["set", "at"],
     text: "Why do extra bits work at all? Here are all eight words of three bits. One flip moves you along one edge. The sender may use only some of the words, and it sent 000. The ring marks what arrived.",
-    math: s => ecExplain(s, `<p>Click a corner to choose what arrives. The receiver moves to the nearest allowed word.</p><p>With ${EC_SETS[s.now.o.set].name} allowed, two of the allowed words are at least ${ecPlural(EC_SETS[s.now.o.set].d, "edge")} apart.</p>`,
-      String.raw`<p>The smallest number of flips between two allowed words is the <b>distance</b> $d$ of the code.</p>
+    math: s => ecExplain(s, `<p>Click a corner to choose what arrives. The receiver moves to the nearest allowed word.</p><p>With ${EC_SETS[s.now.o.set].name} allowed, any two allowed words are at least ${ecPlural(EC_SETS[s.now.o.set].d, "edge")} apart.</p>`,
+      String.raw`<p>The allowed words are called <b>code words</b>. The smallest number of flips between two of them is the <b>distance</b> $d$ of the code.</p>
         <p>$d=1$: a flip leads to another allowed word. Nobody notices.</p><p>$d=2$: a flip leads to a forbidden word, but several allowed ones are equally near. The error is noticed, not fixed. That was the parity bit.</p>
         <p>$d=3$: after a flip, the right word is still the nearest. That was "say it three times".</p><p>In general, a code fixes</p>$$t=\frac{d-1}2$$<p>errors, rounded down: less than half the way to the next word.</p>`,
       "A code is a choice of words that are far apart. Errors can be fixed as long as the right word stays the nearest."),
     ask: "Choose the words so that any single flip can be fixed. How far apart must two allowed words be?",
-    answers: [["1 flip", () => "Then a single flip can turn one allowed word into another."], ["2 flips", () => "Then a single flip can land halfway between two of them. Which one was it?"], ["3 flips", () => "Yes. One flip away from the right word is still two away from any other.", true]],
+    answers: [["1 flip", () => "Then a single flip can turn one allowed word into another."], ["2 flips", () => "Then a single flip can land halfway between two of them. Which one was it?"], ["3 flips", () => "Yes. One flip away from the right word is still two away from any other. Now choose allowed words that are this far apart.", true]],
     goal({ now: { o, near }, answered }) {
-      const ok = answered && o.set === "two" && ecWeight(o.at) === 1, sent = near.includes(0);
+      const ok = answered && o.set === "two" && ecWeight(o.at) === 1, sent = near.includes(0), more = answered ? " Allow fewer words." : "";
       return [ok, ok ? `${ecName(o.at)} is one flip from 000 and two from 111, so the receiver goes back to 000. Every corner now belongs to one of the two words.`
-        : o.at === 0 ? "This is the word that was sent. Click another corner." : EC_SETS[o.set].words.includes(o.at) ? `${ecName(o.at)} is an allowed word, so the receiver accepts it.` : near.length > 1 ? `${ecName(o.at)} is not allowed, so there was an error. But ${near.map(ecName).join(", ")} are equally near.` : sent ? `Back to 000, which is right.${answered ? "" : " Now answer the question."}` : `${ecName(o.at)} is nearer to 111. Two flips are too many.`];
+        : o.at === 0 ? "This is the word that was sent. Click another corner." : EC_SETS[o.set].words.includes(o.at) ? `${ecName(o.at)} is an allowed word, so the receiver accepts it.${o.set === "two" ? " That took three flips." : more}` : near.length > 1 ? `${ecName(o.at)} is not allowed, so there was an error. But ${ecList(near.map(ecName))} are equally near.${more}` : sent ? `Back to 000, which is right.${answered ? "" : " Now answer the question."}` : `${ecName(o.at)} is nearer to 111. Two flips are too many.`];
     },
     stats: ({ now: { o, near } }) => [["Distance", `${EC_SETS[o.set].d}`, "fewest flips between allowed words"], ["Data", `${EC_SETS[o.set].data} of 3`, `bits, with ${EC_SETS[o.set].words.length} words to choose from`], ["Receiver", near.length > 1 ? "undecided" : near[0] ? "wrong" : "right", near.length > 1 ? "knows of an error" : near[0] ? "without knowing" : ""]],
     figs: [{ name: "All words of three bits", legend: [["ok", "sent"], ["a", "other allowed words"], ["ref", "forbidden"], ["b", "undecided"]], draw: ecCube }],
@@ -291,8 +292,8 @@ const EC_CHAPTERS = [
     text: "What happens past the limit? Go back to votes, now with three, four or five copies. A tie is possible, and a tie is something the receiver can see.",
     math: s => ecExplain(s, `<p>The lower plot is the line between "all ones" and "all zeros". The received word sits on it, ${ecPlural(s.now.vote.wrong, "flip")} from the word that was sent.</p><p>In a colored zone the receiver decides. Between the zones it cannot.</p>`,
       String.raw`<p>There are three endings.</p><p><b>Corrected.</b> The right word is the nearest.</p><p><b>Uncorrectable.</b> No word is clearly the nearest. The receiver knows it has failed. It marks the word as bad, and the packets inside are dropped.</p>
-        <p><b>Miscorrected.</b> A wrong word is the nearest. The receiver reports success and hands over wrong data. This is the worst one.</p><p>With an even distance there is a gap between the zones. With an odd one there is none:</p>
-        $$\begin{array}{c|cc}d&\text{fixes}&\text{also notices}\\\hline3&1&-\\4&1&2\\5&2&-\end{array}$$`,
+        <p><b>Miscorrected.</b> A wrong word is the nearest. The receiver reports success and hands over wrong data. This is the worst one.</p><p>With copies, an even number leaves a gap between the zones. An odd number leaves none:</p>
+        $$\begin{array}{c|cc}\text{copies}&\text{fixes}&\text{also notices}\\\hline3&1&-\\4&1&2\\5&2&-\end{array}$$<p>Longer codes also have words that lie outside every zone, whether the distance is even or odd. So they notice most failures, but not all.</p>`,
       "A code word is uncorrectable when errors push it out of reach of every allowed word. That is a safe failure. Landing within reach of a wrong word is not."),
     ask: "Find a case where the receiver knows that it cannot decide. Then find one where it is wrong and does not know.",
     goal({ now: { vote }, tried }) {
@@ -314,13 +315,13 @@ const EC_CHAPTERS = [
     text: "Real links use a cleverer way to keep words apart. Say the data is two numbers. They define a line. The sender transmits six points of that line, though two would do. Some arrive in the wrong place.",
     math: s => ecExplain(s, `<p>The receiver does not know which points are wrong. It looks for a line that at least ${EC_NEED} of the 6 points agree on.</p><p>The best line now has ${s.now.line.best.on} points on it.</p>`,
       String.raw`<p>Two different lines cross at most once. So the six points of two different lines differ in at least five places:</p>$$d=6-1=5$$<p>That is a distance, as before, and it fixes</p>$$t=\frac{5-1}2=2$$
-        <p>Every repair uses up two spare points:</p>$$t=\frac{\text{sent}-\text{data}}2=\frac{6-2}2=2$$<p>More data needs a bendier curve: three numbers define a parabola, and so on. This is a <b>Reed-Solomon</b> (RS) code. Real ones calculate with 10-bit numbers that wrap around, so nothing needs decimals.</p>`,
+        <p>Why ask for ${EC_NEED} points? Two lines share at most one point, so both could have three of the six, but never four.</p><p>Every repair uses up two spare points:</p>$$t=\frac{\text{sent}-\text{data}}2=\frac{6-2}2=2$$<p>More data needs a bendier curve: three numbers define a parabola, and so on. This is a <b>Reed-Solomon</b> (RS) code. Real ones use 10-bit numbers with their own rules for adding and multiplying, so that every division comes out exactly.</p>`,
       "A Reed-Solomon code sends extra points of a curve. Every two spare points repair one wrong one."),
     ask: "How many wrong points can it repair? Find the first number it cannot, and then let those points line up.",
     goal({ now: { o, line }, tried }) {
       const all = [...tried], stuck = all.some(r => r.o.off === 3 && !r.o.aligned), fooled = all.some(r => r.o.off === 3 && r.o.aligned), ok = stuck && fooled;
-      return [ok, line.right ? o.off ? `${ecPlural(o.off, "wrong point")}, and ${line.best.on} still agree on the right line. The receiver puts the others back.` : "" : line.found ? `The wrong points and one right one form a line of their own, ${line.best.on} points long. The receiver believes it: miscorrected.${ok ? " Random errors almost never line up like this, least of all with hundreds of points." : " Try three scattered points as well."}`
-        : `No line has ${EC_NEED} points on it: uncorrectable.${o.off === 3 ? ok ? "" : " Now let the wrong points line up." : " Is this the smallest number?"}`];
+      return [ok, line.right ? o.off ? `${ecPlural(o.off, "wrong point")}, and ${line.best.on} still agree on the right line. The receiver puts the others back.` : "" : line.found ? `The wrong points and one right one form a line of their own, ${line.best.on} points long. The receiver believes it: miscorrected.${ok ? " Random errors almost never line up like this, least of all with hundreds of points." : stuck ? " Now fool it with only three." : " Try three scattered points as well."}`
+        : `No line has ${EC_NEED} points on it: uncorrectable.${ok ? "" : o.off === 3 ? " Now let the wrong points line up." : stuck ? " Now let three wrong points line up." : " Is this the smallest number?"}`];
     },
     stats: ({ now: { o, line } }) => [["Ending", line.right ? o.off ? "Corrected" : "No errors" : line.found ? "Miscorrected" : "Uncorrectable", ""], ["Best line", ecPlural(line.best.on, "point"), `it takes ${EC_NEED}`], ["Points sent", "6", "for two numbers of data"]],
     figs: [{ name: "Six points of a line", legend: [["ok", "line sent"], ["a", "right points"], ["bad", "wrong points"], ["b", "line the receiver finds"]],
@@ -335,7 +336,7 @@ const EC_CHAPTERS = [
     math: s => ecExplain(s, `<p>The same idea, with a much bendier curve. All 544 symbols together are one <b>code word</b>.</p><p>With ${ecPlural(s.now.o.hits, "wrong symbol")} the decoder says: ${s.now.hit.ok ? s.now.o.hits ? "corrected" : "no errors" : "uncorrectable"}.</p>`,
       String.raw`<p>Spare symbols, two for each repair:</p>$$t=\frac{544-514}2=15$$<p>How can it know that it has failed? It works in two steps.</p>
         <p>1. From the spare symbols it works out <b>how many</b> errors would explain what arrived. It can count to 15.</p><p>2. It searches the word for <b>where</b> they are.</p>
-        <p>Up to 15 errors, both agree. With 16, step 1 claims ${s.now.hit.degree} and step 2 places ${s.now.hit.roots}. The two do not match, so no explanation fits, and the word is uncorrectable.</p><p>They match by accident in at most about one word in a million million. So this code almost never miscorrects.</p>`,
+        <p>Up to 15 errors, both agree. With 16, step 1 claims ${ecHit({ hits: 16 }).degree} and step 2 places ${ecHit({ hits: 16 }).roots}. The two do not match, so no explanation fits, and the word is uncorrectable.</p><p>They match by accident in at most about one word in a million million. So this code almost never miscorrects.</p>`,
       "RS(544,514) repairs up to 15 wrong symbols. With 16 it repairs none, and the whole word is lost."),
     ask: "How many wrong symbols can it repair? Answer, then test the limit from both sides.",
     answers: [["30", () => "It has 30 spare symbols. But every repair takes two: one to find the error, one to find the right value."], ["15", ({ now: { o } }) => o.hits === 16 ? "Yes. Check that 15 still works." : "Yes, half of the 30 spare symbols. Now test it.", true], ["1", () => "That was Hamming (7,4). This one has 30 spare symbols."]],

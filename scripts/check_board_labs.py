@@ -44,6 +44,12 @@ def play(page, server, lab, shots, editor):
                     }""", [spec["names"], knob, value])
             page.wait_for_timeout(120)
         right = page.evaluate(f"({spec['names'][0]}[{i - 1}].answers || []).filter(a => a[2]).map(a => a[0])")
+        say = box.locator(".rl-say")
+        for button in box.locator(".rl-answers button").all():       # a wrong answer gets its reply, whatever the settings say
+            if button.inner_text() not in right and "met" not in say.get_attribute("class").split():
+                before = say.inner_text()
+                button.click()
+                assert say.inner_text() not in ("", before), f"chapter {i}: no reply to {button.inner_text()!r}"
         for label in right:
             box.locator(".rl-answers button", has_text=label).click()
         expect(box.locator(".rl-say")).to_have_class("rl-say met", timeout=20000)

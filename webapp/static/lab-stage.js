@@ -90,9 +90,10 @@ function labStage(lab) {
     </div>`;
   document.body.append(box);
   const q = s => box.querySelector(s), knob = name => q(`[data-knob="${name}"]`);
-  let s = null, done = new Set(), reply = null, frame = 0, moved = {};
+  let s = null, done = new Set(), reply = null, fresh = false, frame = 0, moved = {};
 
   function go(values) {
+    fresh = false;
     s.values = { ...s.values, ...values };
     s.now = lab.run(s.values);
     s.base ||= s.now;
@@ -125,7 +126,7 @@ function labStage(lab) {
       renderMathInElement(q(".rl-math"), { throwOnError: false,
         delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }] });
     }
-    q(".rl-say").textContent = labText(message || reply?.(s) || "");
+    q(".rl-say").textContent = labText(fresh && !met && reply(s) || message || reply?.(s) || "");
     q(".rl-say").classList.toggle("met", met);
     q(".rl-next").hidden = s.last || !done.has(s.chapter);
     q(".rl-edit").hidden = !lab.edit || !(s.last || c.edit);
@@ -146,6 +147,7 @@ function labStage(lab) {
       b.onclick = () => {
         b.classList.add(right ? "right" : "wrong");
         s.answered ||= !!right;
+        fresh = true;                      // an answer just given comes before the message about the settings
         reply = answer;                    // read again after every change, so it always fits the run on screen
         update();
       };

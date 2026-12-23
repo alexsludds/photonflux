@@ -28,15 +28,17 @@ from photonflux.native import Unavailable
 from simulate import NetlistError
 
 SOURCES = ("prbs", "ami_tx", "vdc", "vpwl", "vpulse", "vsin")
-NSPUI = 32                      # samples per UI of the check
-CHECK_UI = 400
+PATTERNS = ("prbs", "ami_tx")
+NSPUI = 32                      # samples per UI of the checks
+STEP_UI, CHECK_UI = 100, 400    # and their lengths
+STEP_ERROR = 0.01               # halving the time step may change this much
 MAX_KNOBS = 64
 
 
 def _levels(settings: dict, ctype: str) -> tuple[float, float]:
     """(value at the middle, peak-to-peak swing) of the source replaced."""
     s = {p["name"]: p["default"] for p in CATALOG[ctype]["params"]} | settings
-    if ctype in ("prbs", "ami_tx"):
+    if ctype in PATTERNS:
         low, high = float(s["v0"]), float(s["v1"])
         return (low + high) / 2, high - low
     if ctype == "vpulse":
@@ -116,7 +118,7 @@ def _step_response(engine, source: str, swing: float, y0: np.ndarray, dt: float,
         engine.refresh()
     if not run.ok:
         raise NetlistError("the circuit's step response did not converge")
-    v = sum(w * run.port(p).real for p, w in output.items())
+    v = _output(run, output)
     v = v - v[0]
     m = max(1, round(ui / dt))
     pulse = v - np.concatenate([np.zeros(m), v[:-m]])
@@ -127,49 +129,75 @@ def _step_response(engine, source: str, swing: float, y0: np.ndarray, dt: float,
     return (1.0 if peak > 0 else -1.0), int(math.ceil((late[-1] + 1) / m)) if len(late) else 0
 
 
-def _check(done, sch: dict, spec: dict, analysis: dict, mid: float, swing: float,
-           output: dict, gain: float, ui: float, log: list) -> dict | None:
-    """The model on the source's own pattern against the schematic's transient."""
+def _output(run, output: dict) -> np.ndarray:
+    return sum(w * run.port(p).real for p, w in output.items())
+
+
+def _time_step(engine, start: np.ndarray, dt: float, ui: float, output: dict
+               ) -> tuple[float, float]:
+    """The step at which the output is right to STEP_ERROR, from ``dt`` down,
+    and what halving it still changes (rms, relative)."""
+    ts = np.arange(STEP_UI * NSPUI + 1) * (ui / NSPUI)
+    m, last = max(1, math.ceil(ui / NSPUI / dt * (1 - 1e-9))), None
+    for halvings in range(6):
+        run = engine.transient(t1=ts[-1], dt=ui / NSPUI / m * (1 + 1e-9), ts=ts,
+                               ports=list(output), y0=start)
+        if not run.ok:
+            raise NetlistError("the circuit's transient did not converge")
+        v = _output(run, output)[len(ts) // 8:]
+        change = (float(np.std(v - last) / max(np.std(v), 1e-300))
+                  if last is not None else math.inf)
+        if change < STEP_ERROR:
+            break
+        last, m = v, 2 * m
+    return 2 * ui / NSPUI / m, change
+
+
+def _check(done, circuit, meta, source, spec: dict, dt: float, mid: float, swing: float,
+           output: dict, gain: float, ui: float, settle: int, log: list) -> dict | None:
+    """Two comparisons of the compiled model: with the app's transient of the
+    schematic at half the time step, on the source's own pattern; and with its
+    own linear model (AMI_Init's), on random data of the full swing."""
     from photonflux.ibisami import AmiModel, host_platform
+    from scipy.signal import fftconvolve
 
     lib = done.libraries.get(host_platform().tag)
     if lib is None:
         return None
-    circuit, meta, _ = simulate._get_circuit(sch, CHECK_UI * ui)
-    wt, wv = next(iter(circuit.groups[g].params for g in circuit.groups
-                       if spec["input"] in (circuit.groups[g].index_map or {})), None
-                  ).__class__._pf_table
-    source = circuit.groups[next(g for g in circuit.groups if spec["input"]
-                                 in (circuit.groups[g].index_map or {}))]
-    row = source.index_map[spec["input"]]
-    offset, slope = (float(np.asarray(x)[row]) for x in
-                     (source.params.offset, source.params.gain))
-    ts = ui / NSPUI
-    n = CHECK_UI * NSPUI
-    t = np.arange(1, n + 1) * ts
-    drive = (offset + slope * np.interp(t, wt, wv) - mid) / swing
-    with AmiModel(lib, done.ami, kind=spec["kind"]) as model:
-        impulse = np.zeros(1024)
+    ts, n = ui / NSPUI, CHECK_UI * NSPUI
+    drive = (source.k0 + source.k1 * np.interp(np.arange(1, n + 1) * ts, source.t, source.v)
+             - mid) / swing
+    with AmiModel(lib, done.ami, kind="tx" if spec["kind"] == "tx" else "rx") as model:
+        impulse = np.zeros(min(max(32, 2 * settle), 512) * NSPUI)
         impulse[0] = 1.0 / ts
         began = time.perf_counter()
-        model.init(impulse, ts, ui)
+        first = model.init(impulse, ts, ui)
         init = time.perf_counter() - began
         got = model.getwave(drive).wave
         wave = time.perf_counter() - began - init
-        lows = model.last_init.params_out
-    res = simulate._run_transient(circuit, meta, {
-        **{k: v for k, v in analysis.items() if k in ("dtmax", "t_stop", "points")},
-        "solver": "bdf2", "dtmax": simulate.bdf2_step(analysis, meta),
+        levels = 4 if model.params["Modulation"] == "PAM4" else 2
+        data = np.repeat(np.random.default_rng(1).integers(0, levels, CHECK_UI), NSPUI
+                         ) / (levels - 1) - 0.5
+        model.init(impulse, ts, ui)
+        bent = model.getwave(data).wave
+    linear = fftconvolve(data, np.ravel(first.impulse)[:len(impulse)] * ts)[:n]
+    # (a receiver in the schematic is not part of the model)
+    res = simulate._run_transient(circuit, {**meta, "ami_rx": {}}, {
+        "solver": "bdf2", "dtmax": ts / math.ceil(ts / dt * (1 - 1e-9)) / 2,
         "t_stop": n * ts, "points": n + 1, "max_points": n + 1}, log)
     traces = {tr["name"]: np.asarray(tr["values"])[1:] for tr in res["traces"]}
     want = gain * sum(w * traces[p] for p, w in output.items())
-    skip = n // 8
-    error = got[skip:] - want[skip:]
-    error -= error.mean()               # (the model takes out the mid level)
-    return {"ui": CHECK_UI, "rms_v": float(np.std(error)),
-            "relative": float(np.std(error) / max(np.std(want[skip:]), 1e-300)),
+
+    def off(a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
+        """rms of a - b, in volts and relative (their means are mid levels)"""
+        a, b = a[n // 8:], b[n // 8:]
+        return float(np.std(a - b)), float(np.std(a - b) / max(np.std(b), 1e-300))
+
+    rms, relative = off(got, want)
+    return {"ui": CHECK_UI, "rms_v": rms, "relative": relative, "linear": off(linear, bent)[1],
             "us_per_ui": wave / CHECK_UI * 1e6, "init_s": init,
-            "levels": {k: v for k, v in (lows or {}).items() if isinstance(v, float)}}
+            "levels": {k: v for k, v in (first.params_out or {}).items()
+                       if isinstance(v, float)}}
 
 
 def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
@@ -177,7 +205,8 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
     """Write the schematic as an IBIS-AMI model into ``folder``.
 
     ``spec``: ``name``; ``input``, a voltage source; ``output``, a probe, and
-    ``output_n`` for a differential one; ``kind`` "rx" or "tx"; ``params``, a
+    ``output_n`` for a differential one; ``kind`` "rx", "tx" or "redriver";
+    ``params``, a
     list of {instance, param, min, max}; ``platforms`` (None: all this machine
     can build). Returns what was written and a report with the check.
     """
@@ -195,34 +224,39 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
     if swing == 0:
         raise NetlistError(f"{spec['input']} has no swing: both levels are equal")
 
-    # the same schematic with the source held at its middle
-    held = copy.deepcopy(sch)
+    # the schematic with the source held at its middle, and with a pattern
+    held, driven = copy.deepcopy(sch), copy.deepcopy(sch)
     held["instances"][spec["input"]].update(
         type="vpwl", settings={"data": f"0 {mid!r}\n1 {mid!r}"})
     for name, inst in held["instances"].items():
-        if inst.get("type") in ("prbs", "ami_tx", "qam_source") and name != spec["input"]:
+        if inst.get("type") in (*PATTERNS, "qam_source") and name != spec["input"]:
             log.append(f"{name}: its pattern repeats in the model")
-    dt0 = analysis.get("dtmax")
+    ui = float(spec.get("ui") or 0)
+    if source["type"] not in PATTERNS:
+        ui = ui or 100e-12
+        driven["instances"][spec["input"]].update(type="prbs", settings={
+            "ui": ui, "tr": ui / 4, "order": 9, "v0": mid - swing / 2, "v1": mid + swing / 2})
     circuit, meta, built = simulate._get_circuit(held)
     log += [line for line in built if "unknowns" in line]
     for port in output:
         if meta["probe_domains"].get(port) != "electrical":
             raise NetlistError(f"output {port!r}: pick an electrical probe")
-    original = simulate._get_circuit(sch)[1]
-    dt = float(dt0) if dt0 else simulate.bdf2_step(analysis, original)
-    ui = min((float(p.get("ui") or 100e-12) for p in original["patterns"].values()),
-             default=100e-12)
+    real, real_meta, _ = simulate._get_circuit(driven)
+    ui = ui or min(float(p.get("ui") or 100e-12) for p in real_meta["patterns"].values())
     try:
-        engine = from_circulax(circuit)
+        engine, pattern = from_circulax(circuit), from_circulax(real)
     except (Unsupported, Unavailable) as e:
         raise NetlistError(f"this circuit cannot be exported: {e}") from e
     for s in engine.sources:
         if s.name != spec["input"] and s.row >= 0 and s.t is not None and len(s.t) > 2:
             s.period = float(s.t[-1])
+    dt, change = _time_step(
+        pattern, np.asarray(simulate._dc_solve(real, real_meta, None))[pattern.kept],
+        simulate.bdf2_step(analysis, real_meta), ui, output)
     start = np.asarray(simulate._dc_solve(circuit, meta, log))[engine.kept]
     gain, settle = _step_response(engine, spec["input"], swing, start, dt, ui, output)
     noise = None
-    if spec["kind"] == "rx" and len(output) == 1:
+    if spec["kind"] != "tx" and len(output) == 1:
         try:
             noise = simulate._run_noise(circuit, meta, {
                 "probe": spec["output"], "f_start": 1e4, "f_stop": 2e12,
@@ -236,15 +270,14 @@ def export(sch: dict, analysis: dict, spec: dict, folder: str | Path,
         engine, folder, name=str(spec.get("name") or "pf_link"), source=spec["input"],
         mid=mid, swing=swing, output=output, dt=dt, start=start, kind=spec["kind"],
         knobs=knobs, gain=gain, ignore_bits=min(settle, 100_000), rx_noise=noise,
+        code="PAM4" if (source.get("settings") or {}).get("mode") == "pam4" else "NRZ",
         text=title, platforms=spec.get("platforms"))
     report = {"name": done.name, "libraries": {p: f.name for p, f in done.libraries.items()},
-              "missing": done.missing, "dt": dt, "mid": mid, "swing": swing,
+              "missing": done.missing, "dt": dt, "dt_error": change, "mid": mid, "swing": swing,
               "inverted": gain < 0, "ignore_bits": settle, "rx_noise": noise,
               "unknowns": engine.n, "check": None}
-    if source["type"] in ("prbs", "ami_tx") and not (
-            float(source.get("settings", {}).get("rlm_vpi") or 0)):
-        report["check"] = _check(done, sch, spec, analysis, mid, swing, output,
-                                 gain, ui, log)
+    report["check"] = _check(done, real, real_meta, pattern.sources[pattern.source(spec["input"])],
+                             spec, dt, mid, swing, output, gain, ui, settle, log)
     (done.folder / "README.txt").write_text(_readme(done, spec, report, knobs, title))
     return done, report
 
@@ -274,9 +307,12 @@ def _readme(done, spec: dict, report: dict, knobs: list, title: str) -> str:
             f"  {k.name:<28} {k.value:g} ({k.low:g} to {k.high:g})  {k.text}" for k in knobs]
     c = report["check"]
     if c:
-        lines += ["", f"Checked against the schematic's transient over {c['ui']} UI: "
-                  f"{c['rms_v']:.3g} V rms", f"difference, {100 * c['relative']:.3g} % of the "
-                  "signal's own rms."]
+        lines += ["", f"Checked over {c['ui']} UI against photonflux's own transient of the "
+                  "schematic at half", f"the time step: {c['rms_v']:.3g} V rms difference, "
+                  f"{100 * c['relative']:.2g} % of the signal's own rms.",
+                  f"AMI_Init's linear model, which statistical analysis uses, is off by "
+                  f"{100 * c['linear']:.2g} %", "on random data of the full swing: the "
+                  "circuit's nonlinearity. AMI_GetWave has it."]
     return "\n".join(lines) + "\n"
 
 

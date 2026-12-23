@@ -27,7 +27,7 @@ from .engine.library import source as kinds_source
 from .ibisami import host_platform
 from .native import Unavailable, compiler, zig
 
-__all__ = ["Knob", "Export", "TARGETS", "export", "targets"]
+__all__ = ["Knob", "Export", "KINDS", "TARGETS", "export", "targets"]
 
 # what zig compiles for; the glibc is RHEL 7's, the oldest an EDA tool supports
 TARGETS = {
@@ -39,6 +39,7 @@ TARGETS = {
 }
 _IBIS_PLATFORM = {"linux-x86_64": "Linux_gcc_64",
                   "windows-x86_64": "Windows_VisualStudio_64"}
+KINDS = ("rx", "tx", "redriver")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
 
 
@@ -104,7 +105,7 @@ def _program(circuit: Circuit, name: str, fed: int, output: dict[int, float],
 
 
 def _ami_file(name: str, kind: str, text: str, knobs: Sequence[Knob], gain: float,
-              ignore_bits: int, rx_noise: float | None) -> str:
+              ignore_bits: int, rx_noise: float | None, code: str) -> str:
     def quoted(s: str) -> str:
         return '"' + " ".join(s.replace('"', "'").replace("(", "[").replace(")", "]")
                               .split()) + '"'
@@ -124,8 +125,10 @@ def _ami_file(name: str, kind: str, text: str, knobs: Sequence[Knob], gain: floa
               "Every row of the impulse matrix is filtered."),
         entry("Ignore_Bits", "Info", "Integer", f"(Value {ignore_bits})",
               "The circuit settles within this many bits."),
+        entry("Modulation", "In", "String", f'(List "NRZ" "PAM4") (Default "{code}")',
+              "The circuit takes any waveform: this does not change it."),
     ]
-    if rx_noise and kind == "rx":
+    if rx_noise and kind != "tx":
         info.append(entry("Rx_Noise", "Info", "Float", f"(Value {rx_noise:.6g})",
                           "Noise of the circuit at its output, V rms."))
     own = [
@@ -142,34 +145,56 @@ def _ami_file(name: str, kind: str, text: str, knobs: Sequence[Knob], gain: floa
     own += [entry(key, "Out", "Float", "(Value 0.0)", about) for key, about in (
         ("out_low", "Settled output for a low input, V."),
         ("out_high", "Settled output for a high input, V."))]
-    return (f"({name}\n    (Description {quoted(text)})\n    (Reserved_Parameters\n"
-            + "\n".join(info) + "\n    )\n    (Model_Specific\n" + "\n".join(own)
-            + "\n    )\n)\n")
+    head = f"({name}\n    (Description {quoted(text)})\n    (Reserved_Parameters\n"
+    return head + "\n".join(info) + "\n    )\n    (Model_Specific\n" + "\n".join(own) + "\n    )\n)\n"
+
+
+def _out_file(name: str, code: str) -> str:
+    """The .ami of a redriver's transmitter, which passes on its input."""
+    return (f'({name}_out\n    (Description "Output of {name}: passes on its waveform.")\n'
+            '    (Reserved_Parameters\n'
+            '        (AMI_Version (Usage Info) (Type String) (Value "7.1"))\n'
+            '        (Init_Returns_Impulse (Usage Info) (Type Boolean) (Value True))\n'
+            '        (GetWave_Exists (Usage Info) (Type Boolean) (Value True))\n'
+            '        (Max_Init_Aggressors (Usage Info) (Type Integer) (Value 64))\n'
+            f'        (Modulation (Usage In) (Type String) (List "NRZ" "PAM4") (Default "{code}"))\n'
+            '    )\n)\n')
 
 
 def _ibs_file(name: str, kind: str, libraries: dict[str, Path], text: str) -> str:
-    """An .ibs with one buffer: 50 Ohm to mid supply, as pf_serdes.ibs has."""
+    """An .ibs with a 50 Ohm buffer to mid supply, as pf_serdes.ibs has; for a
+    redriver, two of them and the [Repeater Pin] that joins them."""
     rule = "|" + "*" * 72 + "\n"
-    lines = "".join(f"Executable {_IBIS_PLATFORM[p]:<24} {lib.name:<34} {name}.ami\n"
-                    for p, lib in libraries.items() if p in _IBIS_PLATFORM)
     note = "\n             ".join(re.findall(r".{1,58}(?:\s+|$)", " ".join(text.split())))
-    today = datetime.date.today().isoformat()
     ramp = ("-1.0       {}20.0m      {}19.0m      {}21.0m\n 0.0        0.0         0.0"
             "         0.0\n 1.0       {}20.0m      {}19.0m      {}21.0m\n")
     up, down = ramp.format(*["-"] * 3, *[" "] * 3), ramp.format(*[" "] * 3, *["-"] * 3)
     head = "| voltage   I(typ)      I(min)      I(max)\n"
-    if kind == "tx":
-        model = ("Model_type  Output\nC_comp      0.10p   0.05p   0.15p\nVmeas = 0.5\n|\n",
-                 f"[Pulldown]\n{head}{up}[Pullup]\n{head}{down}"
-                 "[Ramp]\ndV/dt_r  0.6/10p  0.6/12p  0.6/8p\n"
-                 "dV/dt_f  0.6/10p  0.6/12p  0.6/8p\n")
-    else:
-        model = ("Model_type  Input\nC_comp      0.10p   0.05p   0.15p\n"
-                 "Vinl = 0.45\nVinh = 0.55\n|\n",
-                 f"[GND Clamp]\n{head}{up}[Power Clamp]\n{head}{down}")
+
+    def model(which: str, drives: bool) -> str:
+        about, tables = (
+            ("Model_type  Output\nC_comp      0.10p   0.05p   0.15p\nVmeas = 0.5\n|\n",
+             f"[Pulldown]\n{head}{up}[Pullup]\n{head}{down}"
+             "[Ramp]\ndV/dt_r  0.6/10p  0.6/12p  0.6/8p\ndV/dt_f  0.6/10p  0.6/12p  0.6/8p\n")
+            if drives else
+            ("Model_type  Input\nC_comp      0.10p   0.05p   0.15p\nVinl = 0.45\nVinh = 0.55\n|\n",
+             f"[GND Clamp]\n{head}{up}[Power Clamp]\n{head}{down}"))
+        lines = "".join(f"Executable {_IBIS_PLATFORM[p]:<24} {lib.name:<34} {which}.ami\n"
+                        for p, lib in libraries.items() if p in _IBIS_PLATFORM)
+        return (f"{rule}[Model]     {which}\n{about}[Algorithmic Model]\n{lines}"
+                f"[End Algorithmic Model]\n|\n[Voltage Range]  1.0  0.95  1.05\n{tables}|\n")
+
+    pins = f"1      P            {name}\n2      N            {name}\n"
+    pairs = "1           2        0.05V  NA          NA          NA\n"
+    models = model(name, kind == "tx")
+    if kind == "redriver":
+        pins += f"3      OUT_P        {name}_out\n4      OUT_N        {name}_out\n"
+        pairs += "3           4        NA     0ns         NA          NA\n"
+        pairs += "|\n[Repeater Pin]  tx_non_inv_pin\n1               3\n"
+        models += model(f"{name}_out", True)
     return (f"{rule}| {name}: exported from a photonflux schematic\n{rule}"
             f"[IBIS Ver]   7.1\n[File Name]  {name}.ibs\n[File Rev]   1.0\n"
-            f"[Date]       {today}\n[Source]     photonflux "
+            f"[Date]       {datetime.date.today().isoformat()}\n[Source]     photonflux "
             "(https://github.com/alexsludds/photonflux)\n"
             f"[Notes]      {note}\n"
             "             The analog buffer is a behavioral 50 Ohm one: the circuit's\n"
@@ -178,12 +203,9 @@ def _ibs_file(name: str, kind: str, libraries: dict[str, Path], text: str) -> st
             f"[Component]     {name}\n[Manufacturer]  photonflux\n[Package]\n"
             "R_pkg     0.05     0.02     0.10\nL_pkg     0.10n    0.05n    0.20n\n"
             "C_pkg     0.05p    0.02p    0.10p\n|\n"
-            "[Pin]  signal_name  model_name  R_pin  L_pin  C_pin\n"
-            f"1      P            {name}\n2      N            {name}\n|\n"
-            "[Diff Pin]  inv_pin  vdiff  tdelay_typ  tdelay_min  tdelay_max\n"
-            "1           2        0.05V  NA          NA          NA\n|\n"
-            f"{rule}[Model]     {name}\n{model[0]}[Algorithmic Model]\n{lines}"
-            f"[End Algorithmic Model]\n|\n[Voltage Range]  1.0  0.95  1.05\n{model[1]}|\n[End]\n")
+            f"[Pin]  signal_name  model_name  R_pin  L_pin  C_pin\n{pins}|\n"
+            f"[Diff Pin]  inv_pin  vdiff  tdelay_typ  tdelay_min  tdelay_max\n{pairs}|\n"
+            f"{models}[End]\n")
 
 
 def _build(folder: Path, platform: str, out: Path) -> None:
@@ -194,8 +216,9 @@ def _build(folder: Path, platform: str, out: Path) -> None:
     if cc is None:
         raise Unavailable("no C compiler" if here else
                           "needs the zig compiler: pip install ziglang")
-    options = [*flags(native=False), "-fvisibility=hidden"]
+    options = [*flags(native=False), "-fvisibility=hidden", "-g0"]
     options += [] if platform.startswith("windows") else ["-fPIC"]
+    options += ["-s"] if platform.startswith("linux") else []
     options += [] if here else ["-target", target, *([tune] if tune else [])]
     with tempfile.TemporaryDirectory() as tmp:
         made = Path(tmp, out.name)
@@ -209,7 +232,7 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
            mid: float, swing: float, output: dict[str, float], dt: float,
            start: np.ndarray, kind: str = "rx", knobs: Sequence[Knob] = (),
            gain: float = 1.0, ignore_bits: int = 0, rx_noise: float | None = None,
-           text: str = "", platforms: Sequence[str] | None = None) -> Export:
+           code: str = "NRZ", text: str = "", platforms: Sequence[str] | None = None) -> Export:
     """Write ``circuit`` as the IBIS-AMI model ``name`` into ``folder``.
 
     ``source`` names the voltage source the tool's waveform replaces: 0 V puts
@@ -217,13 +240,15 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
     ports to weights (one port, or +1 and -1 for a differential pair). ``dt`` is
     the longest time step; ``start`` the unknowns at the operating point, where
     AMI_Init begins its search. ``kind`` is "rx" (the output is what a decision
-    is made on) or "tx" (it drives the channel).
+    is made on), "tx" (it drives the channel) or "redriver" (it does so behind
+    another channel: an optical module between two boards). ``code`` is the
+    default line code, "NRZ" or "PAM4".
     """
     if not _NAME.fullmatch(name):
         raise ValueError(f"model name {name!r}: letters, digits and _ only, "
                          "starting with a letter (at most 40)")
-    if kind not in ("rx", "tx"):
-        raise ValueError("kind is 'rx' or 'tx'")
+    if kind not in KINDS:
+        raise ValueError(f"kind is one of {', '.join(KINDS)}")
     names = [k.name for k in knobs]
     for bad in {n for n in names if names.count(n) > 1 or not _NAME.fullmatch(n)}:
         raise ValueError(f"parameter name {bad!r} is not usable")
@@ -250,7 +275,9 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
     (src / "model.c").write_text(_program(model, name, fed, where, dt, gain,
                                           start, knobs, kind == "tx"))
     done = Export(folder, name, folder / f"{name}.ami", folder / f"{name}.ibs")
-    done.ami.write_text(_ami_file(name, kind, text, knobs, gain, ignore_bits, rx_noise))
+    done.ami.write_text(_ami_file(name, kind, text, knobs, gain, ignore_bits, rx_noise, code))
+    if kind == "redriver":
+        (folder / f"{name}_out.ami").write_text(_out_file(name, code))
 
     def build(platform: str) -> str | None:
         out = folder / f"{name}-{platform}{TARGETS.get(platform, ('', '', '.so'))[2]}"

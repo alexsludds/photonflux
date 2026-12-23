@@ -5,9 +5,13 @@
  *
  * AMI_GetWave steps the circuit itself, nonlinearities included: the tool's
  * waveform drives it in place of the source that was chosen for the export.
- * AMI_Init returns the impulse response of the closest linear model, taken
- * from the circuit's response to a rising and a falling step of the full
- * swing, so that statistical analysis sees the outer levels it really has. */
+ * AMI_Init returns the impulse response of the linear model closest to it.
+ * The circuit goes from one settled level to the other and back, along the
+ * edge the channel gives the signal; what random data then does differently is
+ * put on the first cursors by least squares. Linear circuits come out exact.
+ *
+ * The same library is also the transmitter a redriver needs behind that
+ * receiver, under the name <name>_out: it passes on what it is given. */
 #include "ami.h"
 
 #include <stdio.h>
@@ -43,6 +47,17 @@ static double setting(const char *s, const char *name, double fallback) {
     return end == v ? fallback : x;
   }
   return fallback;
+}
+
+/* Is this the parameter string of <name>_out? */
+static int passes_on(const char *s) {
+  const size_t n = strlen(pf_ami.name);
+  if (!s || !(s = strchr(s, '('))) return 0;
+  s++;
+  while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+  return !strncmp(s, pf_ami.name, n) && !strncmp(s + n, "_out", 4)
+         && (s[n + 4] == ' ' || s[n + 4] == ')' || s[n + 4] == '\n' || s[n + 4] == '\r'
+             || s[n + 4] == '\t' || s[n + 4] == '(');
 }
 
 static double output(const double *y, int stride) {
@@ -86,31 +101,197 @@ static int simulate(model *M, const double *x, double *y, long count) {
   return 1;
 }
 
-static int begin(model *M) {
-  M->last = 0.0;
-  M->feed[0] = 0.0;
+/* Settle at the input ``level``: 0 is the operating point M->y. */
+static int begin(model *M, double level) {
+  const int n = pf_ami.ints[1];
+  double *y = malloc((n + 1) * sizeof *y);
+  M->last = M->feed[0] = level;
   pf_feed(M->c, M->feed);
-  return pf_start(M->c, M->y, M->ts / M->m);
+  int ok = y != NULL;
+  if (ok) {
+    memcpy(y, M->y, n * sizeof(double));
+    ok = (level == 0.0 || pf_dc(M->c, y, 0.0, 300, 1e-9)) && pf_start(M->c, y, M->ts / M->m);
+  }
+  free(y);
+  return ok;
 }
 
-/* The response to a unit sample, of the linear model at this swing (peak). */
-static int response(model *M, double swing, double *p, long n) {
+/* The response, less its past value, to one sample more of the edge e (from 0
+   to 1) as the input swings by it between -swing/2 and swing/2; per volt of
+   swing, the average of rising and falling. */
+static int response(model *M, double swing, const double *e, double *p, long n) {
   double *x = malloc(n * sizeof *x), *q = malloc(n * sizeof *q);
   int ok = x && q;
+  double from = 0.0;
+  for (long i = 0; i < n; i++) p[i] = 0.0;
   for (int sign = 1; ok && sign >= -1; sign -= 2) {
-    for (long i = 0; i < n; i++) x[i] = sign * swing;
-    ok = begin(M) && simulate(M, x, q, n);
-    for (long i = 0; ok && i < n; i++)
-      p[i] = (sign > 0 ? 0.0 : p[i]) + sign * q[i] / (2.0 * swing);
+    double *y = malloc((pf_ami.ints[1] + 1) * sizeof *y);
+    ok = y && begin(M, -0.5 * sign * swing);
+    if (ok) {
+      pf_last(M->c, pf_ami.out, pf_ami.nout, y);
+      from += sign * M->gain * (output(y, 0) - M->centre) / (2.0 * swing);
+    }
+    free(y);
+    for (long i = 0; ok && i < n; i++) x[i] = sign * swing * ((e ? e[i] : 1.0) - 0.5);
+    ok = ok && simulate(M, x, q, n);
+    for (long i = 0; ok && i < n; i++) p[i] += sign * q[i] / (2.0 * swing);
   }
   for (long i = n - 1; ok && i > 0; i--) p[i] -= p[i - 1];
+  p[0] -= from;
   free(x);
   free(q);
   return ok;
 }
 
+/* Filter the ``cols`` impulse responses of ``rows`` samples at m with p. */
+static int filter(double *m, long rows, long cols, const double *p) {
+  double *h = malloc(rows * sizeof *h), most = 0.0;
+  if (!h) return 0;
+  for (long i = 0; i < rows; i++) most = fmax(most, fabs(p[i]));
+  long len = rows;
+  while (len > 1 && fabs(p[len - 1]) < 1e-9 * most) len--;
+  for (; cols > 0; cols--, m += rows) {
+    memcpy(h, m, rows * sizeof *h);
+    for (long i = 0; i < rows; i++) {
+      double s = 0.0;
+      for (long j = i < len ? 0 : i - len + 1; j <= i; j++) s += h[j] * p[i - j];
+      m[i] = s;
+    }
+  }
+  free(h);
+  return 1;
+}
+
+/* out += the symbols a on the pulse response p */
+static void superpose(const double *a, long symbols, int ui, const double *p, long rows,
+                      double sign, double *out) {
+  const long n = symbols * ui;
+  for (long k = 0; k < symbols; k++) {
+    const long most = n - k * ui < rows ? n - k * ui : rows;
+    double *to = out + k * ui;
+    for (long i = 0; i < most; i++) to[i] += sign * a[k] * p[i];
+  }
+}
+
+/* Correct the linear model h of the way from an ideal input to the output (per
+   sample) by what it misses of the circuit's answer to random data. e is the
+   edge that arrives when the ideal input goes from 0 to 1, ui the samples per
+   symbol. */
+static int correct(model *M, const double *e, double *h, long rows, int ui, int pam4) {
+  enum { CURSORS = 64, SYMBOLS = 768 };
+  const long n = (long)SYMBOLS * ui;
+  double *p = malloc(rows * sizeof *p), *x = calloc(n, sizeof *x), *y = malloc(n * sizeof *y);
+  double *a = malloc(SYMBOLS * sizeof *a), *R = calloc(CURSORS * CURSORS, sizeof *R);
+  double *d = calloc((size_t)CURSORS * ui, sizeof *d);
+  int ok = p && x && y && a && R && d;
+  if (ok) {
+    uint32_t state = 0x2545F491u;
+    for (int k = 0; k < SYMBOLS; k++) {
+      state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+      a[k] = pam4 ? (double)((state >> 9) & 3) / 3.0 - 0.5 : (double)((state >> 9) & 1) - 0.5;
+    }
+    for (long i = 0; i < rows; i++) p[i] = (e ? e[i] : 1.0) - (i < ui ? 0.0 : e ? e[i - ui] : 1.0);
+    superpose(a, SYMBOLS, ui, p, rows, 1.0, x);
+    ok = begin(M, 0.0) && simulate(M, x, y, n);
+  }
+  if (ok) {
+    double most = 0.0, sum = 0.0, mean = 0.0;
+    for (long i = 0; i < rows; i++) p[i] = sum += h[i];
+    for (long i = rows - 1; i >= ui; i--) p[i] -= p[i - ui];
+    superpose(a, SYMBOLS, ui, p, rows, -1.0, y);
+    for (long i = 0; i < n; i++) mean += y[i] / n;
+    for (long i = 0; i < n; i++) y[i] -= mean;
+    for (long i = 0; i < rows; i++) most = fmax(most, fabs(p[i]));
+    long at = 0;                                    /* the first cursor */
+    while (at < rows && fabs(p[at]) < 0.01 * most) at++;
+    at = at / ui;
+    const int count = rows / ui - at < CURSORS ? (int)(rows / ui - at) : CURSORS;
+    /* least squares, the same matrix at every phase */
+    double *b = d;
+    for (int i = 0; i < count; i++, b += ui)
+      for (long k = at + i; k < SYMBOLS; k++) {
+        const double s = a[k - at - i];
+        for (int j = 0; j <= i; j++) R[i * CURSORS + j] += s * a[k - at - j];
+        for (int j = 0; j < ui; j++) b[j] += s * y[k * ui + j];
+      }
+    for (int i = 0; i < count; i++) R[i * CURSORS + i] *= 1.02;
+    for (int i = 0; i < count; i++) {                /* Cholesky */
+      double *r = R + i * CURSORS;
+      for (int j = 0; j <= i; j++) {
+        const double *q = R + j * CURSORS;
+        double s = r[j];
+        for (int k = 0; k < j; k++) s -= r[k] * q[k];
+        r[j] = j < i ? s / q[j] : sqrt(s);
+      }
+      for (int j = 0; j < ui; j++) {
+        double s = d[i * ui + j];
+        for (int k = 0; k < i; k++) s -= r[k] * d[k * ui + j];
+        d[i * ui + j] = s / r[i];
+      }
+    }
+    for (int i = count - 1; i >= 0; i--)
+      for (int j = 0; j < ui; j++) {
+        double s = d[i * ui + j];
+        for (int k = i + 1; k < count; k++) s -= R[k * CURSORS + i] * d[k * ui + j];
+        d[i * ui + j] = s / R[i * CURSORS + i];
+      }
+    /* a constant input has a constant output: the same sum at every phase */
+    double size[CURSORS], all = 0.0, level = 0.0;
+    for (int i = 0; i < count; i++) {
+      size[i] = 0.0;
+      for (int j = 0; j < ui; j++) { size[i] += fabs(d[i * ui + j]); level += d[i * ui + j] / ui; }
+      all += size[i];
+    }
+    for (int j = 0; j < ui && all > 0.0; j++) {
+      double off = -level;
+      for (int i = 0; i < count; i++) off += d[i * ui + j];
+      for (int i = 0; i < count; i++) d[i * ui + j] -= off * size[i] / all;
+    }
+    /* pulse to step to impulse response */
+    for (int i = 1; i < count; i++)
+      for (int j = 0; j < ui; j++) d[i * ui + j] += d[(i - 1) * ui + j];
+    for (long i = 0; i < (long)count * ui; i++) h[at * ui + i] += d[i] - (i ? d[i - 1] : 0.0);
+  }
+  free(p); free(x); free(y); free(a); free(R); free(d);
+  return ok;
+}
+
+/* AMI_Init's part: the circuit's linear model applied to the impulse matrix. */
+static int linear(model *M, double *matrix, long rows, long aggressors, double ui, int pam4) {
+  double *p = malloc(rows * sizeof *p), *e = malloc(rows * sizeof *e);
+  const double exact = ui / M->ts;
+  const int per = (int)(exact + 0.5), whole = per >= 4 && fabs(exact - per) < 1e-3 && rows >= 8 * per;
+  int ok = p && e;
+  if (ok && pf_ami.first)                    /* a transmitter: ideal edges in */
+    ok = response(M, 1.0, NULL, p, rows) && (!whole || correct(M, NULL, p, rows, per, pam4))
+         && filter(matrix, rows, aggressors + 1, p);
+  else if (ok) {
+    /* the edge that arrives, and its swing: what the channel leaves of 1 V */
+    double sum = 0.0, peak = 0.0;
+    for (long i = 0; i < rows; i++) {
+      e[i] = sum += matrix[i] * M->ts;
+      peak = fmax(peak, fabs(sum));
+    }
+    const double swing = fmin(1.0, fmax(0.02, peak));
+    const int settles = fabs(sum) > 0.5 * peak;
+    if (!settles || aggressors > 0)
+      ok = response(M, settles ? 0.02 : swing, NULL, p, rows)
+           && filter(matrix + (settles ? rows : 0), rows, aggressors + !settles, p);
+    if (ok && settles) {
+      for (long i = 0; i < rows; i++) e[i] /= sum;
+      ok = response(M, swing, e, p, rows);
+      for (long i = 0; i < rows; i++) { e[i] *= sum; p[i] *= sum; }
+      ok = ok && (!whole || correct(M, e, p, rows, per, pam4));
+      for (long i = 0; ok && i < rows; i++) matrix[i] = p[i] / M->ts;
+    }
+  }
+  free(p);
+  free(e);
+  return ok;
+}
+
 static void forget(model *M) {
-  if (!M) return;
+  if (!M) return;          /* (pf_free and free take null pointers) */
   pf_free(M->c);
   free(M->reals);
   free(M->y);
@@ -122,12 +303,15 @@ static void forget(model *M) {
 EXPORT long AMI_Init(double *matrix, long rows, long aggressors, double ts, double ui,
                      char *in, char **out, void **memory, char **message) {
   static char lost[] = "out of memory";
-  (void)ui;
   model *M = calloc(1, sizeof *M);
   if (memory) *memory = M;
   if (message) *message = M ? M->msg : lost;
   if (!M) return 0;
   if (out) *out = M->text;
+  if (passes_on(in)) {
+    snprintf(M->text, sizeof M->text, "(%s_out)", pf_ami.name);
+    return 1;
+  }
   if (!(ts > 0.0)) { snprintf(M->msg, sizeof M->msg, "no sample interval"); return 0; }
   M->ts = ts;
   M->m = (int)ceil(ts / pf_ami.dt * (1.0 - 1e-9));
@@ -175,36 +359,12 @@ EXPORT long AMI_Init(double *matrix, long rows, long aggressors, double ts, doub
   free(y);
   M->centre = rails ? 0.5 * (M->level[0] + M->level[1]) : output(M->y, 1);
 
-  double *p = matrix && rows > 0 ? malloc(rows * sizeof *p) : NULL;
-  if (p) {
-    /* swing: what is left of +-0.5 V after the channel ahead of a receiver */
-    double dc = 0.0;
-    for (long i = 0; i < rows; i++) dc += matrix[i] * ts;
-    dc = fabs(dc);
-    const double swing = pf_ami.first ? 0.5 : 0.5 * fmin(1.0, fmax(0.02, dc));
-    if (!response(M, swing, p, rows)) {
-      snprintf(M->msg, sizeof M->msg, "the circuit did not converge");
-      free(p);
-      return 0;
-    }
-    double most = 0.0;
-    for (long i = 0; i < rows; i++) most = fmax(most, fabs(p[i]));
-    long len = rows;
-    while (len > 1 && fabs(p[len - 1]) < 1e-9 * most) len--;
-    double *h = malloc(rows * sizeof *h);
-    for (long a = 0; h && a <= aggressors; a++) {
-      double *col = matrix + a * rows;
-      memcpy(h, col, rows * sizeof *h);
-      for (long i = 0; i < rows; i++) {
-        double s = 0.0;
-        for (long j = i < len ? 0 : i - len + 1; j <= i; j++) s += h[j] * p[i - j];
-        col[i] = s;
-      }
-    }
-    free(h);
-    free(p);
+  if (matrix && rows > 0
+      && !linear(M, matrix, rows, aggressors, ui, in && strstr(in, "PAM4"))) {
+    snprintf(M->msg, sizeof M->msg, "the circuit did not converge");
+    return 0;
   }
-  if (!begin(M)) {
+  if (!begin(M, 0.0)) {
     snprintf(M->msg, sizeof M->msg, "the circuit's matrix is singular");
     return 0;
   }
@@ -221,7 +381,7 @@ EXPORT long AMI_GetWave(double *wave, long size, double *clocks, char **out,
   if (!M || M->failed) return 0;
   if (out) *out = M->text;
   if (clocks) clocks[0] = -1.0;        /* no clock recovery: the tool's own */
-  if (simulate(M, wave, wave, size)) return 1;
+  if (!M->c || simulate(M, wave, wave, size)) return 1;
   M->failed = 1;
   snprintf(M->text, sizeof M->text, "(%s (error \"a time step did not converge\"))",
            pf_ami.name);

@@ -39,10 +39,20 @@ TARGETS = {
 _IBIS_PLATFORM = {"linux-x86_64": "Linux_gcc_64",
                   "windows-x86_64": "Windows_VisualStudio_64"}
 KINDS = ("rx", "tx", "redriver")
-# parameters every model has
-RESERVED = ("AMI_Version", "Init_Returns_Impulse", "GetWave_Exists", "Max_Init_Aggressors",
-            "Ignore_Bits", "Modulation", "Rx_Noise", "Reserved_Parameters", "Model_Specific",
-            "Description", "in_gain", "in_offset", "out_gain", "out_low", "out_high")
+# names a parameter cannot have: those of the format (IBIS 7.1) and of every model
+RESERVED = frozenset("""
+    Reserved_Parameters Model_Specific Description
+    AMI_Version Init_Returns_Impulse GetWave_Exists Use_Init_Output Max_Init_Aggressors
+    Ignore_Bits Resolve_Exists Model_Name Special_Param_Names Component_Name Signal_Name
+    Rx_Decision_Time DC_Offset Rx_Use_Clock_Input Supporting_Files DLL_Path DLL_ID
+    Tx_Jitter Tx_DCD Tx_Rj Tx_Dj Tx_Sj Tx_Sj_Frequency Rx_DCD Rx_Rj Rx_Dj Rx_Sj
+    Rx_Clock_PDF Rx_Clock_Recovery_Mean Rx_Clock_Recovery_Rj Rx_Clock_Recovery_Dj
+    Rx_Clock_Recovery_Sj Rx_Clock_Recovery_DCD Rx_Receiver_Sensitivity Rx_Noise
+    Rx_GaussianNoise Rx_UniformNoise Modulation PAM4_Mapping PAM4_UpperThreshold
+    PAM4_CenterThreshold PAM4_LowerThreshold PAM4_UpperEyeOffset PAM4_CenterEyeOffset
+    PAM4_LowerEyeOffset Repeater_Type BCI_Protocol BCI_ID BCI_State
+    BCI_Message_Interval_UI BCI_Training_UI BCI_Training_Mode Ts4file Tx_V Tx_R Rx_R
+    in_gain in_offset out_gain out_low out_high""".split())
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
 
 

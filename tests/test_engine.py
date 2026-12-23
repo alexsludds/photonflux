@@ -1,8 +1,10 @@
 """The C engine (``photonflux.engine``) against the app's own solvers, and its
 gradients against finite differences."""
+import dataclasses
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
@@ -237,6 +239,36 @@ def test_an_input_that_is_only_compared(tmp_path, monkeypatch):
         simulate._CIRCUIT_CACHE.clear()
 
 
+def _kind(fn, unknowns):
+    """The device kind of an equation f(y) = 0."""
+    @jax.tree_util.register_dataclass
+    @dataclasses.dataclass
+    class Params:
+        g: jnp.ndarray
+
+    model = SimpleNamespace(
+        params=Params(jnp.array([2.0])), var_indices=np.zeros((1, unknowns), int),
+        physics_func=lambda y, args, t: (fn(y), jnp.zeros(unknowns)))
+    return kinds.Kind(kinds.Model(model, False), tuple(range(unknowns)), "test")
+
+
+def test_unknowns_whose_value_matters_and_slope_does_not():
+    """A remainder jumps with what it is a remainder of, a rounded value always."""
+    for fn in (jnp.floor, lambda x: jnp.fmod(x, 1.0), lambda x: jnp.mod(x, 1.0)):
+        kind = _kind(lambda y, fn=fn: jnp.stack([y[0] - fn(3.0 * y[1]), 0.0 * y[1]]), 2)
+        assert 1 in kind.z, fn
+
+
+def test_a_sum_of_any_length():
+    def fn(y):
+        x = jnp.exp(y[0])
+        for i in range(1500):
+            x = x + jnp.exp(y[1] * i)
+        return jnp.stack([jnp.where(x >= 0.0 * y[1], x, -x), y[1]])
+
+    assert _kind(fn, 2).z
+
+
 def test_complex_square_root_is_the_principal_one():
     def root(re, im):
         z = jnp.sqrt(jax.lax.complex(re, im))
@@ -272,6 +304,14 @@ def test_what_the_caller_hands_over():
         engine.start(y0, h)
         runs.append(engine.steps(20, save.astype(kind)))
     np.testing.assert_array_equal(*runs)
+    room = np.empty((20, 1))
+    engine.start(y0, h)
+    np.testing.assert_array_equal(engine.steps(20, save, out=room), runs[0])
+    np.testing.assert_array_equal(room, runs[0])
+    for bad in (np.empty((19, 1)), np.empty((20, 2)), np.empty((20, 1), np.float32),
+                np.empty((40, 1))[::2], np.empty(20)):
+        with pytest.raises(ValueError):
+            engine.steps(20, save, out=bad)
 
     source = engine.sources[engine.source("PAT1")]
     fed = engine.with_sources([Source("PAT1", source.row, None, None, 0.0, 1.0)])
@@ -287,9 +327,16 @@ def test_what_the_caller_hands_over():
         one.start(y0, h)
         runs.append(one.steps(200, save))
     np.testing.assert_array_equal(*runs)
+    points = source.t, source.v
     source.v = source.v[:-1]
     with pytest.raises(ValueError):
         engine.refresh()
+    source.t, source.v = points
+    pair = engine.with_sources([source, Source("other", -1, points[0][:9], points[1][:9])])
+    a, b = pair.sources
+    a.t, a.v, b.t, b.v = b.t, b.v, a.t, a.v              # as many points in all
+    with pytest.raises(ValueError):
+        pair.refresh()
 
 
 def test_pdk_transistors_are_refused(sky130_available):

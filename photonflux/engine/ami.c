@@ -71,8 +71,16 @@ static double setting(const char *s, const char *name, double fallback) {
   }
   power += e;
   /* (powers of ten up to 22 are exact) */
-  for (; power > 0 && x < INFINITY; power -= 22) x *= pow(10.0, power < 22 ? power : 22);
-  for (; power < 0 && x > 0.0; power += 22) x /= pow(10.0, power > -22 ? -power : 22);
+  while (power > 0 && x < INFINITY) {
+    const int by = power < 22 ? power : 22;
+    x *= pow(10.0, by);
+    power -= by;
+  }
+  while (power < 0 && x > 0.0) {
+    const int by = power > -22 ? -power : 22;
+    x /= pow(10.0, by);
+    power += by;
+  }
   return minus ? -x : x;
 }
 
@@ -406,9 +414,11 @@ EXPORT long AMI_Init(double *matrix, long rows, long aggressors, double ts, doub
     return 1;
   }
   M->failed = 1;                       /* until all of this has worked */
-  /* (the circuit's own allocations are many and small: see that there is room) */
-  void *room = malloc(((size_t)pf_ami.nreals * 64 + (size_t)(rows > 0 ? rows : 0) * 16)
-                      * sizeof(double) + ((size_t)16 << 20));
+  /* (the circuit's own allocations are many and small: see that there is room;
+     volatile, or a compiler leaves out what is freed unused) */
+  const size_t samples = rows > 0 ? (size_t)rows : 0;
+  void *volatile room = malloc(((size_t)pf_ami.nreals * 64 + samples * 16) * sizeof(double)
+                               + ((size_t)16 << 20));
   free(room);
   if (!room) { snprintf(M->msg, sizeof M->msg, "%s", lost); return 0; }
   if (!(ts > 0.0)) { snprintf(M->msg, sizeof M->msg, "no sample interval"); return 0; }

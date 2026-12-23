@@ -171,6 +171,8 @@ def switches(s: Graph, targets: list[int], wrt: list[int]) -> list[set[int]]:
             slow, own = slow | own, set()
         elif head == _SELECT:
             slow |= bare.get(x[0], set())
+        elif head == "fmod({}, {})":
+            slow |= own
         if slow:
             steps[a] = slow
         if own:
@@ -180,28 +182,35 @@ def switches(s: Graph, targets: list[int], wrt: list[int]) -> list[set[int]]:
 
 def _positive(s: Graph, a: int, seen: dict[int, bool]) -> bool:
     """Whether a value is zero or more by the way it is written."""
-    def above(test: int, b: int) -> bool:
+    def above(test: int, b: int, depth: int = 8) -> bool:
         """Does the test only pass when b is larger than something positive?"""
         head, *x = s.nodes[test]
         if head == _SELECT:
-            return all(s.known(y) == 0.0 or above(y, b) for y in x[1:])
-        return head == _MORE and x[0] == b and _positive(s, x[1], seen)
+            return depth > 0 and all(s.known(y) == 0.0 or above(y, b, depth - 1)
+                                     for y in x[1:])
+        return head == _MORE and x[0] == b and seen[x[1]]
 
-    if a not in seen:
+    def sure(a: int) -> bool:
         head, *x = s.nodes[a]
-        seen[a] = False
         if s.known(a) is not None:
-            seen[a] = s.known(a) >= 0.0
-        elif head in ("exp({})", "sqrt({})", "fabs({})"):
-            seen[a] = True
-        elif head == _SELECT:
-            seen[a] = _positive(s, x[2], seen) and (above(x[0], x[1])
-                                                    or _positive(s, x[1], seen))
-        elif head == _MAX:
-            seen[a] = any(_positive(s, b, seen) for b in x)
-        elif head in ("{} + {}", "{} * {}", "{} / {}", _MIN):
-            seen[a] = head == "{} * {}" and x[0] == x[1] or all(
-                _positive(s, b, seen) for b in x)
+            return s.known(a) >= 0.0
+        if head == _SELECT:
+            return seen[x[2]] and (seen[x[1]] or above(x[0], x[1]))
+        if head == _MAX:
+            return any(seen[b] for b in x)
+        if head in ("{} + {}", "{} * {}", "{} / {}", _MIN):
+            return head == "{} * {}" and x[0] == x[1] or all(seen[b] for b in x)
+        return head in ("exp({})", "sqrt({})", "fabs({})")
+
+    stack = [a]
+    while stack:                                # operands first
+        b = stack[-1]
+        left = [x for x in s.nodes[b][1:] if x not in seen]
+        if left:
+            stack += left
+        else:
+            seen[b] = sure(b)
+            stack.pop()
     return seen[a]
 
 

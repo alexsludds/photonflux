@@ -35,6 +35,7 @@ STEP_ERROR = 0.005              # halving the time step may change this much
 MAX_SETTLE = 400                # UI within which a step response has to settle
 WARM_UI = 100                   # given to circuits that never stand still
 MAX_KNOBS = 64
+MAX_PARTS = 10_000              # of a schematic the dialog looks at
 
 
 def _levels(settings: dict, ctype: str) -> tuple[float, float]:
@@ -65,9 +66,11 @@ def _stop() -> None:
 def choices(sch: dict) -> dict:
     """What an export of this schematic can use: its voltage sources, its
     electrical probes and its parameters."""
-    from subcircuit import flatten_subcircuits
+    from subcircuit import flat_size, flatten_subcircuits
 
     instances = sch.get("instances") or {}
+    if flat_size(sch, sch.get("subcircuits") or {}) > MAX_PARTS:
+        raise NetlistError(f"more than {MAX_PARTS} parts with its subcircuits filled in")
     flat, _, probes = flatten_subcircuits(instances, sch.get("wires"), sch.get("probes"),
                                           sch.get("subcircuits"))
     own = {p["name"] for p in sch.get("probes") or []}
@@ -91,7 +94,7 @@ def choices(sch: dict) -> dict:
 def _knobs(wanted: list, sch: dict, meta: dict, engine, model: str) -> list[ami_export.Knob]:
     if len(wanted) > MAX_KNOBS:
         raise NetlistError(f"at most {MAX_KNOBS} parameters can go into the model")
-    out, taken = [], {*ami_export.RESERVED, model, f"{model}_out"}
+    out, given, taken = [], set(), {*ami_export.RESERVED, model, f"{model}_out"}
 
     def named(text: str) -> str:
         name = first = re.sub(r"\W+", "_", text if text[:1].isalpha() else "p_" + text)[:40]
@@ -108,6 +111,9 @@ def _knobs(wanted: list, sch: dict, meta: dict, engine, model: str) -> list[ami_
         about = next((p for p in entry.get("params", []) if p["name"] == param), None)
         if about is None:
             raise NetlistError(f"no parameter {inst}.{param}")
+        if (inst, param) in given:
+            raise NetlistError(f"{inst}.{param} is listed twice")
+        given.add((inst, param))
         path, scale = simulate._param_path(inst, param, meta)
         try:
             at = engine.where(path)
@@ -139,7 +145,8 @@ def _step_response(engine, source: str, swing: float, y0: np.ndarray, dt: float,
     save, columns = engine.saved(list(output))
     weight = np.zeros(len(save))
     for port, w in output.items():
-        weight[columns[port][0]] += w
+        if columns[port][0] >= 0:               # (not ground)
+            weight[columns[port][0]] += w
 
     def run(step: float, count: int, y: np.ndarray) -> np.ndarray:
         """The output after each of ``count`` steps with the source moved by ``step``."""

@@ -130,7 +130,11 @@ def _ami_export(args) -> int:
 
     doc = json.loads(Path(args.testbench).read_text())
     sch = simulate.with_global_ui(doc.get("schematic") or doc)
-    have = amiexport.choices(sch)
+    try:
+        have = amiexport.choices(sch)
+    except ValueError as exc:
+        print(f"Cannot export: {exc}", file=sys.stderr)
+        return 1
     params = []
     for text in args.param:
         path, _, span = text.partition("=")

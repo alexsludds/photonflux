@@ -2,8 +2,8 @@
  * the transient's adjoint and small-signal solves of one circuit.
  *
  * Portable C with no dependency but libm. It is compiled with a set of
- * generated device kinds (see core.h) into a Python extension library, an
- * IBIS-AMI model or a WebAssembly module.
+ * generated device kinds (see core.h) into a library that Python loads or an
+ * IBIS-AMI model.
  *
  * The equations are f(y, t) + dq(y)/dt = 0. Their linear part is one sparse
  * matrix pair G, C; each device's nonlinear part touches few unknowns, which

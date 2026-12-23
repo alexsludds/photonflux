@@ -5,6 +5,7 @@ import ctypes
 import io
 import json
 import locale
+import re
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,7 @@ from photonflux import ami_export, ibisami, native  # noqa: E402
 pytestmark = pytest.mark.skipif(native.compiler() is None, reason="no C compiler")
 
 HERE = ibisami.host_platform().tag
+AN = {"mode": "transient", "t_stop": 1e-8}
 UI = 100e-12
 TS = UI / 32
 
@@ -51,6 +53,16 @@ def _load(done, **params):
     model = entry.load()
     model.params.update(params)
     return model
+
+
+def _raw(done):
+    """The library itself, with the types of its functions."""
+    lib = ctypes.CDLL(str(done.libraries[HERE]))
+    lib.AMI_Init.argtypes = ([ctypes.c_void_p, ctypes.c_long, ctypes.c_long, ctypes.c_double,
+                              ctypes.c_double, ctypes.c_char_p] + [ctypes.c_void_p] * 3)
+    lib.AMI_GetWave.argtypes = [ctypes.c_void_p, ctypes.c_long] + [ctypes.c_void_p] * 3
+    lib.AMI_Close.argtypes = [ctypes.c_void_p]
+    return lib
 
 
 def _flat(n=1024):
@@ -147,21 +159,33 @@ def test_numbers_do_not_follow_the_locale(mzm_link):
         assert level == model.init(_flat(), TS, UI).params_out["out_high"] != 0.0
 
 
+def test_numbers_in_every_form(tmp_path):
+    """Large values reach the model with an exponent: 1e+06."""
+    sch = _divider()
+    for name in ("R1", "R2"):
+        sch["instances"][name]["settings"]["R"] = 1e6
+    done, _ = amiexport.export(simulate.with_global_ui(sch), AN, {
+        "name": "m", "input": "V1", "output": "vout", "platforms": [HERE],
+        "params": [{"instance": "R2", "param": "R", "min": 1.0, "max": 1e7}]}, tmp_path)
+    init = _raw(done).AMI_Init
+    for text in ("1000000", "1e6", "1E+06", "1.5e+6", "150e4", "0.0002e10", "2.5e-1e", "3000000e-6"):
+        out, memory, message = (ctypes.c_char_p(), ctypes.c_void_p(), ctypes.c_char_p())
+        assert init(None, 0, 0, TS, UI, f"(m (R2_R {text}))".encode(), ctypes.byref(out),
+                    ctypes.byref(memory), ctypes.byref(message)) == 1, message.value
+        r = float(text.rstrip("e"))
+        high = float(re.search(rb"out_high ([^)]+)\)", out.value)[1])
+        assert high == pytest.approx(0.5 * r / (r + 1e6), rel=2e-5), text
+        _raw(done).AMI_Close(memory)
+
+
 def test_a_failed_start_does_not_run(mzm_link):
-    done, _ = mzm_link
-    lib = ctypes.CDLL(str(done.libraries[HERE]))
-    lib.AMI_Init.argtypes = ([ctypes.c_void_p, ctypes.c_long, ctypes.c_long, ctypes.c_double,
-                              ctypes.c_double, ctypes.c_char_p]
-                             + [ctypes.POINTER(ctypes.c_void_p)] * 3)
-    lib.AMI_GetWave.argtypes = [ctypes.c_void_p, ctypes.c_long, ctypes.c_void_p,
-                                ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    lib = _raw(mzm_link[0])
     out, memory, message = (ctypes.c_void_p() for _ in range(3))
     wave = np.ones(64)
     assert lib.AMI_Init(None, 0, 0, 0.0, UI, b"(mzm_link)", ctypes.byref(out),
                         ctypes.byref(memory), ctypes.byref(message)) == 0
     assert b"sample interval" in ctypes.string_at(message.value)
     assert lib.AMI_GetWave(wave.ctypes.data, 64, None, ctypes.byref(out), memory) == 0
-    lib.AMI_Close.argtypes = [ctypes.c_void_p]
     lib.AMI_Close(memory)
 
 
@@ -230,9 +254,8 @@ def _divider(**instances):
 
 
 def _request(sch, **change):
-    return amiexport.run({"schematic": sch, "analysis": {"mode": "transient", "t_stop": 1e-8},
-                          "export": {"name": "m", "input": "V1", "output": "vout",
-                                     "platforms": [HERE], **change}})
+    return amiexport.run({"schematic": sch, "analysis": AN, "export": {
+        "name": "m", "input": "V1", "output": "vout", "platforms": [HERE], **change}})
 
 
 def test_parameter_names_stay_apart(tmp_path):
@@ -242,7 +265,7 @@ def test_parameter_names_stay_apart(tmp_path):
     sch["wires"] = [["V1,p1", "out,inp"], ["V1,p2", "G,p1"], ["out,outp", "R1,p1"],
                     ["R1,p2", "R2,p1"], ["R2,p2", "G,p1"], ["out,outn", "RN,p1"],
                     ["RN,p2", "G,p1"]]
-    done, _ = amiexport.export(simulate.with_global_ui(sch), {"mode": "transient", "t_stop": 1e-8}, {
+    done, _ = amiexport.export(simulate.with_global_ui(sch), AN, {
         "name": "m", "input": "V1", "output": "vout", "platforms": [HERE],
         "params": [{"instance": "out", "param": "gain"}]}, tmp_path)
     levels = []
@@ -251,10 +274,11 @@ def test_parameter_names_stay_apart(tmp_path):
             levels.append(model.init(_flat(), TS, UI).params_out["out_high"])
     assert levels[1] == pytest.approx(2.0 * levels[0])
     assert levels[2] < 0.8 * levels[0]
-    knob = ami_export.Knob("out_gain", "x", 1.0, 0.0, 2.0)
-    with pytest.raises(ValueError, match="out_gain"):
-        ami_export.export(None, tmp_path, name="m", source="V1", mid=0.0, swing=1.0,
-                          output={}, dt=1e-12, start=None, knobs=[knob])
+    for name in ("out_gain", "Rx_R"):
+        knob = ami_export.Knob(name, "x", 1.0, 0.0, 2.0)
+        with pytest.raises(ValueError, match=name):
+            ami_export.export(None, tmp_path, name="m", source="V1", mid=0.0, swing=1.0,
+                              output={}, dt=1e-12, start=None, knobs=[knob])
 
 
 def test_another_source_is_not_part_of_the_response(tmp_path):
@@ -265,7 +289,7 @@ def test_another_source_is_not_part_of_the_response(tmp_path):
                        R3={"type": "resistor", "settings": {"R": 50.0}})
         sch["wires"] += [["V2,p1", "R3,p1"], ["V2,p2", "G,p1"], ["R3,p2", "R2,p1"]]
         done, _ = amiexport.export(
-            simulate.with_global_ui(sch), {"mode": "transient", "t_stop": 1e-8},
+            simulate.with_global_ui(sch), AN,
             {"name": "m", "input": "V1", "output": "vout", "platforms": [HERE]},
             tmp_path / str(level))
         with _load(done) as model:
@@ -287,6 +311,35 @@ def test_probe_on_the_pin_of_a_subcircuit():
     assert _request(sch)["check"]["relative"] < 1e-6
 
 
+def test_a_grounded_second_output():
+    sch = _divider()
+    sch["probes"].append({"name": "zero", "at": "G,p1"})
+    one, two = (_request(sch, **more) for more in ({}, {"output_n": "zero"}))
+    assert two["ok"], two
+    assert two["inverted"] is False and two["check"]["levels"] == one["check"]["levels"]
+
+
+def test_subcircuits_that_never_end(tmp_path, capsys):
+    from photonflux import cli
+
+    def sheet(**parts):
+        return {"params": [], "schematic": {"instances": {
+            name: {"type": kind, "settings": {}} for name, kind in parts.items()},
+            "wires": [], "probes": []}}
+
+    sch = _divider(X1={"type": "s0", "settings": {}})
+    sch["subcircuits"] = {f"s{k}": sheet(**{f"X{i}": f"s{k + 1}" for i in range(9)})
+                          for k in range(9)} | {"s9": sheet(R="resistor")}
+    res = amiexport.offer({"schematic": sch})
+    assert not res["ok"] and "parts" in res["error"]
+
+    sch["subcircuits"] = {"s0": sheet(Y="s0")}
+    assert "instantiates itself" in amiexport.offer({"schematic": sch})["error"]
+    (tmp_path / "loop.json").write_text(json.dumps({"schematic": sch, "analysis": AN}))
+    assert cli.main(["ami", "export", str(tmp_path / "loop.json")]) == 1
+    assert "instantiates itself" in capsys.readouterr().err
+
+
 def test_stopping_an_export(monkeypatch):
     """The Stop button works during an export, and the next one runs."""
     step = amiexport._time_step
@@ -298,6 +351,7 @@ def test_stopping_an_export(monkeypatch):
     monkeypatch.setattr(amiexport, "_time_step", stopped)
     res = _request(_divider())
     assert not res["ok"] and res["cancelled"]
+    assert not PROGRESS.cancelled            # nor does it stop what is no request
     monkeypatch.undo()
     assert _request(_divider())["ok"] and not PROGRESS.snapshot()["active"]
 
@@ -328,6 +382,7 @@ def test_web_request_returns_a_zip():
     ({"input": "LAS1"}, "voltage source"), ({"output": "nothing"}, "electrical probe"),
     ({"name": "2 bad"}, "model name"), ({"kind": "both"}, "kind is one of"),
     ({"params": [{"instance": "LAS1", "param": "colour"}]}, "no parameter LAS1.colour"),
+    ({"params": [{"instance": "LAS1", "param": "power"}] * 2}, "listed twice"),
     ({"params": [1]}, "params"), ({"ui": -1e-10}, "unit interval"),
     ({"platforms": ["../../x"]}, "unknown platform")])
 def test_mistakes_are_named(change, message):

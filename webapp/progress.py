@@ -105,6 +105,7 @@ class _Progress:
             self._depth = max(0, self._depth - 1)
             if self._depth == 0:  # outermost run() done
                 self._active = False
+                self._cancel = False
                 self._frac = 1.0
                 self._phase = ""
                 self._label = ""

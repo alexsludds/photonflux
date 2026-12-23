@@ -93,6 +93,27 @@ def _apply_overrides(defn: dict, inst_settings: dict, inner: dict) -> None:
             tgt.setdefault("settings", {})[b.get("param")] = val
 
 
+def flat_size(schematic: dict, subcircuits: dict) -> int:
+    """How many instances, wires and probes :func:`flatten_subcircuits` would make
+    of a schematic (one that contains itself: counted once)."""
+    sizes: dict[str, int] = {}
+
+    def size(sch: dict) -> int:
+        instances = (sch.get("instances") or {}).values()
+        return (len(instances) + len(sch.get("wires") or []) + len(sch.get("probes") or [])
+                + sum(of(i.get("type")) for i in instances))
+
+    def of(kind: str) -> int:
+        if kind not in subcircuits:
+            return 0
+        if kind not in sizes:
+            sizes[kind] = 0
+            sizes[kind] = size(subcircuits[kind].get("schematic") or {})
+        return sizes[kind]
+
+    return size(schematic)
+
+
 def flatten_subcircuits(instances: dict, wires: list, probes: list,
                         subcircuits: dict) -> tuple[dict, list, list]:
     """Return ``(instances, wires, probes)`` with every subcircuit instance

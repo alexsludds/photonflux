@@ -104,7 +104,7 @@ class Circuit:
                 at += g.kind.np
         self._sources = {s.name: i for i, s in enumerate(sources)}
         reals = self.reals()
-        self._size = len(reals)
+        self._points = self._lengths()
         self._handle = self.lib.call("pf_new", self.ints(), reals)
         self._close = weakref.finalize(self, self.lib.call, "pf_free", self._handle)
 
@@ -184,13 +184,15 @@ class Circuit:
         elif value != 1.0:
             raise ValueError("a source's scale is part of its offset and gain")
 
+    def _lengths(self) -> list[tuple]:
+        return [np.shape(a) for s in self.sources for a in (s.t, s.v)]
+
     def refresh(self) -> None:
         """Take up what was changed in :attr:`params` or :attr:`sources` (their
         values; a waveform must keep its number of points)."""
-        reals = self.reals()
-        if len(reals) != self._size:
+        if self._lengths() != self._points:
             raise ValueError("a waveform has another number of points: use with_sources()")
-        self.lib.call("pf_params", self._handle, reals)
+        self.lib.call("pf_params", self._handle, self.reals())
 
     # -- analyses ------------------------------------------------------------
     def _fed(self, feed: np.ndarray | None, name: str, *args: Any) -> Any:
@@ -224,12 +226,15 @@ class Circuit:
     def steps(self, count: int, save: np.ndarray | None = None,
               feed: np.ndarray | None = None, out: np.ndarray | None = None) -> np.ndarray:
         """Take steps; the unknowns ``save`` (None: all) after each one taken,
-        in ``out`` if given."""
+        in ``out`` if given (rows of that many float64, one after the other)."""
         if save is not None:
             save = np.ascontiguousarray(save, dtype=np.int32)
         width = self.n if save is None else len(save)
         if out is None:
             out = np.empty((count, width))
+        elif not (out.dtype == np.float64 and out.flags.c_contiguous and out.flags.writeable
+                  and out.ndim == 2 and out.shape[0] >= count and out.shape[1] == width):
+            raise ValueError(f"out must be {count} rows of {width} float64")
         return out[:self._fed(feed, "pf_run", count, save, width, out)]
 
     def state(self) -> np.ndarray:
@@ -296,7 +301,8 @@ class Circuit:
         operating point) and after each step of length ``h``; ``g`` is dL/dy of
         the unknowns ``save`` at the same times. Returns dL/d(:attr:`params`),
         and dL/d(each source's value) at each of those times: of what it drives
-        its equation with, k0 + k1 w(t).
+        its equation with, k0 + k1 w(t). A transient cannot go on after it:
+        start() again.
         """
         gp, gw = np.zeros(len(self.params) + 1), np.zeros((len(ys), len(self.sources)))
         self.lib.call("pf_back", self._handle, t0, h)

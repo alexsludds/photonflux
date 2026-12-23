@@ -250,6 +250,26 @@ fiber model cannot fit this much dispersion, so example 61 shows the link withou
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
 
+Five more labs are about transistors, all in SKY130. They read BSIM4 tables of the PDK's own model
+(`fet-lab.gz`, made by `python scripts/capture_fet_tables.py`) and solve small circuits in the browser with
+`fet-lab.js`. For each one a Python test solves the design that **Open this design in the editor** makes, and compares
+it with the lab. Flicker noise, mismatch and layout parasitics are not included.
+
+**One transistor, three amplifiers** puts the common source, gate and drain through the same jobs, then
+adds degeneration and the cascode.
+
+**Sizing by gm/ID** sizes an amplifier from tables instead of a square law, for speed, gain, noise and
+swing, and shows why bias is distributed as a current.
+
+**A quiet receiver front end** maps noise against bandwidth for a transimpedance amplifier at 25 Gb/s, judged by
+the light it needs. It then adds group delay variation and compares a CTLE, an FFE and a DFE.
+
+**Twice the supply** stacks 1.8 V transistors to drive a ring modulator at 16 Gb/s. Every setting is a
+transient, because the stress that matters appears only while the output moves.
+
+**Transistors on a wave** builds a distributed amplifier: artificial lines, velocity match, the best number
+of cells, cascode cells and noise, against a single transistor of the same width and power.
+
 To add a lab like these, write its chapters for `labBoard` in `lab-kit.js`, an entry in `labCases` (`lab.js`) and a
 solution in `tests/lab-plays.json`. The solution drives both the Node test and `scripts/check_board_labs.py`.
 

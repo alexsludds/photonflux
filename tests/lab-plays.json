@@ -158,5 +158,20 @@
       [{"vh": 2.6}, {"vh": 2.9}],
       [{"vh": 2.8}, {"vc": 0.2}, {"w": 20, "fan": 3}]
     ]
+  },
+  "da": {
+    "card": "Transistors on a wave",
+    "needs": ["fet", "amp"],
+    "names": ["DA_CHAPTERS", "daGo", "DA_KNOBS", "daStats"],
+    "moves": [
+      [{"big": 160}, {"big": 320}],
+      [{"cut": 2}, {"cut": 8}],
+      [{"pad": 0.5}, {"pad": 1}],
+      [{"n": 5}, {"n": 8}],
+      [{"n": 12}, {"n": 8}],
+      [{"casc": true}, {"n": 10}],
+      [{"n": 10}],
+      [{"n": 6, "w": 60}, {"vgs": 0.9}, {"pad": 1.25}, {"lift": 1.4}]
+    ]
   }
 }

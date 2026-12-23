@@ -258,6 +258,13 @@ Object.assign(labCases, {
     icon: "M50 2 V8 H40 V20 H50 V24 H40 V36 H50 V28 M34 8 V20 M34 24 V36 M50 32 H72 M50 36 V40 H40 V52 H50 V60 M34 40 V52 M44 60 H56 M10 14 H34 M10 46 H34 M84 32 m-12 0 a12 12 0 1 0 24 0 a12 12 0 1 0 -24 0",
     init: open => initDrvLab(open),
   },
+  da: {
+    ...labFets(() => daBuild, d => `Distributed amplifier, ${d.n} cells`),
+    title: "Transistors on a wave",
+    help: "Hide transistor capacitance in two transmission lines and triple the bandwidth of SKY130, then find what it costs.",
+    icon: "M4 12 H14 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H48 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H96 M4 54 H14 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H48 q0 -7 5 -7 t5 7 q0 -7 5 -7 t5 7 H96 M42 12 V26 H34 M34 22 V38 M30 22 V38 M30 30 H26 V54 M34 34 H42 V42 M78 12 V26 H70 M70 22 V38 M66 22 V38 M66 30 H62 V54 M70 34 H78 V42",
+    init: open => initDaLab(open),
+  },
 });
 
 function labDocument(doc, spec, design) {

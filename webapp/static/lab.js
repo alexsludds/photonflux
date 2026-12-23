@@ -238,7 +238,7 @@ const labCases = {
   fec: {
     example: "13_ctle_copper_channel",
     title: "Error correction on a real link",
-    help: "The sequel: noise, error bursts, interleaving, product codes and soft decisions, then a code for each of four links.",
+    help: "The sequel: the math behind repairing 15 symbols, error bursts, interleaving and product codes, then a code for each of four links.",
     icon: "M10 10 H18 V18 H10 Z M28 10 H36 V18 H28 Z M46 10 H54 V18 H46 Z M10 28 H18 V36 H10 Z M28 28 L36 36 M36 28 L28 36 M46 28 H54 V36 H46 Z M10 46 H18 V54 H10 Z M28 46 H36 V54 H28 Z M46 46 H54 V54 H46 Z M66 32 L76 42 L92 20",
     init: open => initFecLab(open),
     name: d => `${d.name}, ${d.snr.toFixed(1)} dB`,

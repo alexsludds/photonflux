@@ -24,7 +24,7 @@ test("burst sums match counted errors, with a real DFE and precoder", () => {
 });
 
 test("bursts lose far more words than random errors at the same rate", () => {
-  const at = o => run({ ...chapters[2].start, tap: 1, ...o }).burst, { lost, ber } = at({}), random = get("fcRs")("kp4", ber);
+  const at = o => run({ ...chapters[4].start, tap: 1, ...o }).burst, { lost, ber } = at({}), random = get("fcRs")("kp4", ber);
   assert.ok(random < 1e-10 && lost > 1e3 * random, `${lost} against ${random}`);
   assert.ok(at({ depth: 2 }).lost > 1e-12 && at({ precode: true }).lost > 1e-12 && at({ depth: 2, precode: true }).lost < 1e-12);
 });
@@ -34,40 +34,15 @@ test("the precoder example in the text is right", () => {
   assert.deepEqual([sums(sent), sums(decided)], [[1, 3, 3, 3, 2], [1, 0, 3, 3, 3]]);
 });
 
-test("the limits are the known ones", () => {
+test("the math of 15 repairs", () => {
   near(get("fcKp"), 2.4e-4, .03, "RS(544,514)");
-  near(get("fcGain")(2e-2, 111 / 128), 11.1, .01, "published gain of oFEC [dB]");
-  // Shannon for bits at rate 1/2: 11% wrong, a textbook value
-  near(get("fcShannon")(.5, false), get("fcGain")(.11003, .5), .001, "bits, rate 1/2");
-  // and 0.187 dB of Eb/N0 for a two-level signal decoded from its samples
-  near(20 * Math.log10(get("ecArg")(1e-15)) - 10 * Math.log10(2) - get("fcShannon")(.5, true), .187, .1, "samples, rate 1/2");
-});
-
-test("soft decoding needs the SNR that the last chapter assumes", () => {
-  const at = snr => get("fcInner")({ snr, soft: 4, words: 24000 }).symbol, cap = get("FC_OUTER"), { needs } = get("FC_CODES.inner");
-  assert.ok(at(needs + .1) < cap && at(needs - .2) > cap, `${at(needs + .1)}, ${at(needs - .2)} around ${cap}`);
-  near(get("fcInner")({ snr: 15, soft: 0, words: 24000 }).raw, get("fcPam")(15), .03, "errors before correction");
-});
-
-test("Chase decoding keeps the cheapest word it can reach", () => {
-  // Try every subset of the six weakest bits with any one more bit, or none, and check each against the code itself.
-  const both = get(`seed => {
-    const rand = labRandom(seed), trust = Float64Array.from({ length: 128 }, rand), wrong = new Uint8Array(128);
-    for (let k = 0; k < 4; k++) wrong[rand() * 128 | 0] = 1;
-    const weak = [...trust.keys()].sort((a, b) => trust[a] - trust[b]).slice(0, 6);
-    const valid = w => { let s = 0, odd = 0; for (let i = 0; i < 128; i++) if (w[i]) { s ^= i; odd ^= 1; } return !s && !odd; };
-    const cost = w => { let s = 0; for (let i = 0; i < 128; i++) if (w[i] !== wrong[i]) s += trust[i]; return s; };
-    let best = Infinity;
-    for (let m = 0; m < 64; m++) for (let extra = -1; extra < 128; extra++) {
-      const w = wrong.slice();
-      weak.forEach((i, k) => { w[i] ^= m >> k & 1; });
-      if (extra >= 0) w[extra] ^= 1;
-      if (valid(w)) best = Math.min(best, cost(w));
-    }
-    const out = fcChase(wrong, trust, 6);
-    return [valid(out), cost(out), best];
-  }`);
-  for (let seed = 1; seed <= 40; seed++) { const [valid, got, best] = both(seed); assert.ok(valid && Math.abs(got - best) < 1e-9, `seed ${seed}: ${got}, ${best}`); }
+  // smallest t for one lost word in 10^12, from scipy's binom.sf(t, 514 + 2t, 1 - (1 - p)^10)
+  for (const [ber, t] of [[1e-5, 6], [4e-5, 9], [1e-4, 11], [2e-4, 14], [3e-4, 17], [1e-3, 29]]) assert.ok(get("fcDrop")(t, ber) <= 1e-12 && get("fcDrop")(t - 1, ber) > 1e-12, `${t} at ${ber}`);
+  // the published clock multiples, and no others are whole
+  assert.deepEqual([7, 15, 23, 31].map(t => get("fcTimes")(t)), [165, 170, 175, 180]);
+  assert.deepEqual([...get("FC_KNOBS.fix.values")].filter(t => Number.isInteger(get("fcTimes")(t))), [7, 15, 23, 31]);
+  // the text: every link between the limits of 7 and 15 repairs ends at 15
+  for (const ber of [get("fcKr") * 1.01, get("fcKp") * .99]) assert.equal([7, 15, 23, 31].find(t => get("fcDrop")(t, ber) <= 1e-12), 15);
 });
 
 // Settings that finish a chapter, over every slider position. `tried` holds what else the goal wants to have seen.
@@ -83,19 +58,19 @@ function met(i, seen = []) {
 }
 test("only the right settings finish a chapter", () => {
   assert.deepEqual(met(0), [[17.2, "kp4"]]);
-  assert.deepEqual(met(1), [[30, 18], [30, 20], [30, 25], [30, 30]]);
-  assert.deepEqual(met(2), [[1, 4]]);
-  assert.deepEqual(met(3), [[2, true]]);
-  assert.deepEqual(met(4, [{ shape: 40, passes: 4 }]), [["square", 10]]);
-  assert.deepEqual(met(5), [[15.25, 3]]);
+  assert.deepEqual([met(1), met(2)], [[[14]], [[15]]]);
+  assert.deepEqual(met(3), [[30, 18], [30, 20], [30, 25], [30, 30]]);
+  assert.deepEqual(met(4), [[1, 4]]);
+  assert.deepEqual(met(5), [[2, true]]);
+  assert.deepEqual(met(6, [{ shape: 40, passes: 4 }]), [["square", 10]]);
 });
 test("each link has one code that works", () => {
   const works = Object.keys(get("FC_JOBS")).map(job => Object.keys(get("FC_CODES")).filter(code => get("fcMatch")(job, code).ok.every(Boolean)));
-  assert.deepEqual(works, [["kr4"], ["kp4x4"], ["inner"], ["ofec"]]);
+  assert.deepEqual(works, [["kr4"], ["kp4x4"], ["kp4"], ["ofec"]]);
 });
 
 test("a design reaches the circuit", () => {
-  const { ADC1, RXFFE1, CH1 } = open("fec", get("fcDesign")(run({ ...chapters[6].start, job: "fiber", pick: "inner" }))).instances;
-  near(ADC1.settings.noise_rms, .0614, .01, "noise");
+  const { ADC1, RXFFE1, CH1 } = open("fec", get("fcDesign")(run({ ...chapters[7].start, job: "fiber", pick: "kp4" }))).instances;
+  near(ADC1.settings.noise_rms, .0466, .01, "noise");
   assert.deepEqual([CH1.settings.loss_db, RXFFE1.settings.n_taps], [0, 5]);
 });

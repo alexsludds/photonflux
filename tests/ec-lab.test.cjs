@@ -54,13 +54,14 @@ function met(i, seen = []) {
 }
 test("only the right settings finish a chapter", () => {
   const flips = i => met(i[0], i[1]).map(([x]) => get("ecWeight")(x));
-  assert.deepEqual(met(0), [[1e-17], [1e-18]]);
-  assert.deepEqual(flips([1, [{ trip: 1 }]]), [2, 2, 2, 3]);
-  assert.ok(met(1).length === 0 && met(2).length === 0 && met(3).length === 0, "these take more than one try");
-  assert.deepEqual(met(3, [{ word: 1, guess: 13 }, { word: 2, guess: 18 }]), [[31, 3]]);
-  assert.deepEqual(met(4), [["two", 1], ["two", 2], ["two", 4]]);
-  assert.ok(met(5, [{ copies: 4, miss: 3 }]).every(([n, miss]) => 2 * get("ecWeight")(miss & (1 << n) - 1) > n));
-  assert.deepEqual(met(6, [{ off: 3 }]), [[3, true]]);
-  assert.deepEqual(met(7, [{ hits: 15 }]), [[16]]);
-  assert.deepEqual(met(8, [{ bursts: 1, length: 141 }]), [[8, 2], [16, 1]]);          // two bits on a border hit two symbols
+  assert.ok(!chapters[0].goal({ now: run({ ...chapters[0].start, in1: 5 }), tried: new Set([run({ ...chapters[0].start, in1: 1 }), run({ ...chapters[0].start, in1: 5 })]) })[0], "one symbol is not enough");
+  assert.deepEqual(met(1), [[1e-17], [1e-18]]);
+  assert.deepEqual(flips([2, [{ trip: 1 }]]), [2, 2, 2, 3]);
+  assert.ok(met(2).length === 0 && met(3).length === 0 && met(4).length === 0, "these take more than one try");
+  assert.deepEqual(met(4, [{ word: 1, guess: 13 }, { word: 2, guess: 18 }]), [[31, 3]]);
+  assert.deepEqual(met(5), [["two", 1], ["two", 2], ["two", 4]]);
+  assert.ok(met(6, [{ copies: 4, miss: 3 }]).every(([n, miss]) => 2 * get("ecWeight")(miss & (1 << n) - 1) > n));
+  assert.deepEqual(met(7, [{ off: 3 }]), [[3, true]]);
+  assert.deepEqual(met(8, [{ hits: 15 }]), [[16]]);
+  assert.deepEqual(met(9, [{ bursts: 1, length: 141 }]), [[8, 2], [16, 1]]);          // two bits on a border hit two symbols
 });

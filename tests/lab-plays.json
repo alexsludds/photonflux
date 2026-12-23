@@ -99,6 +99,7 @@
     "card": "How error correction works",
     "names": ["EC_CHAPTERS", "ecRun", "EC_KNOBS", "ecStats"],
     "moves": [
+      [{"in1": 4, "bit": 2}, {"in1": 20, "bit": 4}, {"open": 4}, {"in4": 1, "bit": 0}],
       [{"ber": 1e-9}, {"ber": 1e-17}],
       [{"trip": 2}, {"trip": 3}],
       [{"par": 4}, {"par": 36}],
@@ -116,12 +117,13 @@
     "names": ["FC_CHAPTERS", "fcRun", "FC_KNOBS", "fcStats"],
     "moves": [
       [{"snr": 17.2}],
+      [{"fix": 7}, {"fix": 14}],
+      [{"fix": 23}, {"fix": 15}],
       [{"loss": 30}, {"t": 20}],
       [{"tap": 1}, {"depth": 2}, {"depth": 4}],
       [{"precode": true}],
       [{"passes": 4}, {"shape": "square", "passes": 10}],
-      [{"low": 15.25}, {"soft": 3}],
-      [{"pick": "kr4"}, {"job": "cable", "pick": "kp4x4"}, {"job": "fiber", "pick": "inner"}, {"job": "metro", "pick": "ofec"}]
+      [{"pick": "kr4"}, {"job": "cable", "pick": "kp4x4"}, {"job": "fiber", "pick": "kp4"}, {"job": "metro", "pick": "ofec"}]
     ]
   }
 }

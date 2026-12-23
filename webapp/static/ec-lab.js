@@ -99,6 +99,8 @@ function ecMap(svg, t) {                 // every symbol of an RS word
 }
 
 // ---------------- the steps' own small codes ----------------
+const EC_SHOWN = [0, 1, 2, 513, 514, 543];             // the symbols of an RS word that the first step draws. Data up to 513, then spare
+const ecFlipped = o => EC_SHOWN.map((_, i) => o[`in${i}`]);           // wrong bits of each, as masks
 const EC_SPEED = 200e9;                  // data rate of the link in the first step [b/s]
 const EC_DATA = [1, 0, 1, 1, 0, 0, 1];   // the seven bits of the parity step. Four ones, so the parity bit is 0
 const ecParity = flips => [...EC_DATA, 0].reduce((w, b, i) => w | (b ^ flips >> i & 1) << i, 0);     // the eight received bits as one number
@@ -153,6 +155,7 @@ const ecGuess = ({ o }) => Math.floor(o.guess / 8) === o.word ? o.guess % 8 : 0;
 const ecAll = n => labRange(0, n - 1, n), EC_CLICK = n => ({ label: "", hidden: true, values: ecAll(n), show: v => `${v}` });     // set by clicks in the figure
 const EC_KNOBS = {
   ber: { label: "Chance that a bit is wrong", values: labRange(2, 18, 17).map(e => +`1e-${e}`), show: ecErr },
+  open: EC_CLICK(6), bit: EC_CLICK(10), ...Object.fromEntries(EC_SHOWN.map((_, i) => [`in${i}`, EC_CLICK(1024)])),
   trip: EC_CLICK(8), par: EC_CLICK(256), guess: EC_CLICK(32), at: EC_CLICK(8), miss: EC_CLICK(32),
   word: { label: "Received word", values: [1, 2, 3], show: v => `${v} of 3` },
   set: { label: "Words the sender may use", values: Object.keys(EC_SETS), show: v => EC_SETS[v].name },
@@ -163,7 +166,7 @@ const EC_KNOBS = {
   bursts: { label: "Bursts in the word", values: labRange(1, 20, 20), show: v => `${v}` },
   length: { label: "Wrong bits in each", values: [1, 2, 5, 10, 20, 50, 100, 120, 141, 142, 160], show: v => `${v}` },
 };
-const EC_START = { ber: 1e-4, trip: 0, par: 0, guess: 0, word: 1, set: "all", at: 0, copies: 3, miss: 0, off: 0, aligned: false, hits: 0, bursts: 4, length: 1 };
+const EC_START = { open: 1, bit: 0, ...Object.fromEntries(EC_SHOWN.map((_, i) => [`in${i}`, 0])), ber: 1e-4, trip: 0, par: 0, guess: 0, word: 1, set: "all", at: 0, copies: 3, miss: 0, off: 0, aligned: false, hits: 0, bursts: 4, length: 1 };
 
 function ecVenn(svg, { now }) {
   const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), R = Math.min(W / 4.6, H / 3.6), X = W / 2, Y = H / 2, a = R * .6, r = Math.min(19, R * .24), { sent, wrong } = EC_CASES[now.o.word - 1], guess = ecGuess(now), done = guess === wrong, got = done ? sent : sent ^ 1 << wrong - 1, bad = ecFailed(got);
@@ -176,6 +179,23 @@ function ecVenn(svg, { now }) {
     return `<circle class="ec-ring lk-${k}" cx="${X + x}" cy="${Y + y}" r="${R}"/><text class="ec-say lk-t-${k}" x="${X + tx}" y="${Y + y + (c === 4 ? 1 : -1) * R * .75}" text-anchor="${anchor}">${name}: ${W < 480 ? ones : ecPlural(ones, "one")}, ${bad & c ? "odd" : "even"}</text>`;
   }).join("") + Object.entries(at).map(([p, [x, y]]) => `<g role="button" tabindex="0" data-at="${p}" data-go='{"guess":${8 * now.o.word + +p}}' aria-label="Bit ${p}, value ${got >> p - 1 & 1}, in ${ecCircles(p).length > 1 ? "circles" : "circle"} ${ecList(ecCircles(p))}. Mark as wrong">
     <circle class="ec-bit lk-${+p === guess ? done ? "ok" : "bad" : p & p - 1 ? "a" : "c"}" cx="${X + x}" cy="${Y + y}" r="${r}"/><text class="ec-face" x="${X + x}" y="${Y + y + 8}" text-anchor="middle">${got >> p - 1 & 1}</text></g><text x="${X + x + r + 2}" y="${Y + y - r * .7}">${p}</text>`).join("");
+}
+// A bit, the symbol it belongs to, and the code word that belongs to, each opened up from the one below it.
+function ecZoom(svg, { now: { o } }) {
+  const W = Math.max(300, svg.clientWidth), H = Math.max(200, svg.clientHeight), X = W / 2, cell = n => Math.min(64, (W - 24) / n, H * .17), sent = ecWord({ parity: 30 }), masks = ecFlipped(o), mask = masks[o.open], value = sent[EC_SHOWN[o.open]] ^ mask;
+  const slots = [0, 1, 2, null, 3, 4, null, 5], sym = cell(10), word = cell(8), top = Math.max(0, (H - 480) / 2), y = [top + 6, top + Math.min(H * .36, 170), top + Math.min(H * .72, 340)];
+  const tile = (x, y, step, k, text, more = "", face = "ec-face", on = false) => { const size = step * .88, l = x + step * .06; return `<g ${more}><rect class="ec-tile lk-${k}" x="${l}" y="${y}" width="${size}" height="${size}" rx="6"/>${on ? `<rect class="ec-here" x="${l - 3}" y="${y - 3}" width="${size + 6}" height="${size + 6}" rx="8"/>` : ""}<text class="${face}" x="${l + size / 2}" y="${y + size / 2 + (face === "ec-face" ? 8 : 5)}" text-anchor="middle">${text}</text></g>`; };
+  const go = (at, set, says) => `role="button" tabindex="0" data-at="${at}" data-go='${JSON.stringify(set)}' aria-label="${says}"`, bit = i => value >> 9 - i & 1, bad = i => mask >> i & 1;
+  const x1 = X - sym / 2, x2 = X - 5 * sym, x3 = X - 4 * word, slot = slots.indexOf(o.open), fan = (a, b, y1, c, d, y2) => `<path class="lk-line lk-ref lk-thin" d="M${a} ${y1}L${c} ${y2}M${b} ${y1}L${d} ${y2}"/>`;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("role", "group");
+  svg.innerHTML = fan(x1, x1 + sym, y[0] + sym * .9, x2 + o.bit * sym, x2 + (o.bit + 1) * sym, y[1] - 4) + fan(x2, x2 + 10 * sym, y[1] + sym * .9, x3 + slot * word, x3 + (slot + 1) * word, y[2] - 4)
+    + tile(x1, y[0], sym, bad(o.bit) ? "bad" : "a", bit(o.bit)) + `<text class="ec-say" x="${x1 + sym + 8}" y="${y[0] + sym / 2 + 4}">One bit</text>`
+    + ecAll(10).map(i => tile(x2 + i * sym, y[1], sym, bad(i) ? "bad" : "a", bit(i), go(i, { [`in${o.open}`]: mask ^ 1 << i, bit: i }, `Flip bit ${i + 1} of this symbol, now ${bit(i)}`))).join("")
+    + `<text class="ec-say" x="${X}" y="${y[1] + sym + 14}" text-anchor="middle">One symbol: 10 bits</text>`
+    + slots.map((n, j) => n === null ? `<text class="ec-say" x="${x3 + (j + .5) * word}" y="${y[2] + word / 2}" text-anchor="middle">…</text>`
+      : tile(x3 + j * word, y[2], word, masks[n] ? "bad" : EC_SHOWN[n] < EC_K ? "ref" : "c", EC_SHOWN[n] + 1, go(20 + n, { open: n }, `Open symbol ${EC_SHOWN[n] + 1}, ${masks[n] ? "wrong" : "right"}`), "ec-face ec-small", n === o.open)).join("")
+    + `<text class="ec-say" x="${X}" y="${y[2] + word + 16}" text-anchor="middle">One code word: 544 symbols</text>`;
 }
 function ecCube(svg, { now: { o, near } }) {
   const W = Math.max(300, svg.clientWidth), H = Math.max(180, svg.clientHeight), S = Math.min((W - 130) / 1.5, (H - 90) / 1.42), X = W / 2 - S * .74, Y = H / 2 + S * .7;
@@ -190,6 +210,26 @@ function ecCube(svg, { now: { o, near } }) {
 
 // ---------------- chapters ----------------
 const EC_CHAPTERS = [
+  {
+    name: "Bit, symbol, code word", start: { ...EC_START }, knobs: ["open", "bit", ...EC_SHOWN.map((_, i) => `in${i}`)],
+    text: "Three words come up again and again in error correction. A bit is a 0 or a 1. A symbol is a group of bits that is treated as one number. A code word is a group of symbols that is sent and repaired together. These are the sizes that fast Ethernet uses.",
+    math(s) {
+      const { o } = s.now, at = EC_SHOWN[o.open];
+      return ecExplain(s, String.raw`<p>Click a bit to flip it. Click a symbol in the bottom row to open it.</p><p>Symbol ${at + 1} is open. It holds ${at < EC_K ? "data" : "spare bits, which the sender adds so that errors can be repaired"}. Its ten bits, read as one number, are ${ecWord({ parity: 30 })[at] ^ ecFlipped(o)[o.open]}.</p>
+        <p>The code word has</p>$$514\ \text{data}+30\ \text{spare}=544$$<p>symbols, or</p>$$544\times10=5440\ \text{bits}$$`,
+        "<p>A symbol is one number. If any of its bits is wrong, the number is wrong. A second wrong bit in it changes nothing about that.</p><p>This code repairs whole symbols. So what counts is how many <b>symbols</b> of a code word are wrong, not how many bits.</p><p>The next steps use tiny code words of three to eight bits, where every symbol is a single bit. You can follow those by hand. Then we come back to this one.</p>",
+        "10 bits make a symbol. 544 symbols make a code word. One wrong bit or ten: the symbol is wrong.");
+    },
+    ask: "Flip two bits in one symbol, and watch the number of wrong symbols. Then open another symbol and flip a bit there.",
+    goal({ now: { o }, tried }) {
+      const count = r => { const m = ecFlipped(r.o).map(ecWeight); return [m.reduce((a, b) => a + b), m.filter(Boolean).length]; }, all = [...tried].map(count), [bits, symbols] = count({ o });
+      const same = all.some(([b, n]) => n === 1 && b > 1), two = all.some(([, n]) => n > 1), ok = same && two;
+      return [ok, ok ? `${ecPlural(bits, "wrong bit")}, ${ecPlural(symbols, "wrong symbol")}. Only a bit in another symbol raises the second number.` : !bits ? "" : two ? "Two wrong symbols. Now see what two wrong bits in the same symbol do. Flip the others back first."
+        : same ? `${bits} wrong bits, but still one wrong symbol. Now open another symbol and flip a bit there.` : "One wrong bit makes one wrong symbol. Flip another bit of the same symbol."];
+    },
+    stats: ({ now: { o } }) => { const m = ecFlipped(o).map(ecWeight); return [["Wrong bits", `${m.reduce((a, b) => a + b)}`, "of 5,440"], ["Wrong symbols", `${m.filter(Boolean).length}`, "of 544"], ["Wrong code words", m.some(Boolean) ? "1" : "0", "of 1"]]; },
+    figs: [{ name: "From bit to code word", legend: [["a", "bit"], ["ref", "data symbol"], ["c", "spare symbol"], ["bad", "wrong"]], draw: ecZoom }],
+  },
   {
     name: "The problem", start: { ...EC_START }, knobs: ["ber"],
     text: "A link carries 200 billion bits per second. Noise turns a few of them into their opposite, and one wrong bit is enough to spoil a packet. A good receiver gets about one bit in 10,000 wrong.",
@@ -334,7 +374,7 @@ const EC_CHAPTERS = [
     name: "The real thing", start: { ...EC_START, hits: 3 }, knobs: ["hits"],
     text: "This is the code in fast Ethernet links, RS(544,514). It sends 544 numbers for 514 numbers of data. Each number is ten bits, and is called a symbol. The decoder here is a real one, and sees only what arrives.",
     math: s => ecExplain(s, `<p>The same idea, with a much bendier curve. All 544 symbols together are one <b>code word</b>.</p><p>With ${ecPlural(s.now.o.hits, "wrong symbol")} the decoder says: ${s.now.hit.ok ? s.now.o.hits ? "corrected" : "no errors" : "uncorrectable"}.</p>`,
-      String.raw`<p>Spare symbols, two for each repair:</p>$$t=\frac{544-514}2=15$$<p>How can it know that it has failed? It works in two steps.</p>
+      String.raw`<p>Spare symbols, two for each repair:</p>$$t=\frac{544-514}2=15$$<p>Why 30 spare symbols and not 20 or 40? The next lab works that out.</p><p>How can it know that it has failed? It works in two steps.</p>
         <p>1. From the spare symbols it works out <b>how many</b> errors would explain what arrived. It can count to 15.</p><p>2. It searches the word for <b>where</b> they are.</p>
         <p>Up to 15 errors, both agree. With 16, step 1 claims ${ecHit({ hits: 16 }).degree} and step 2 places ${ecHit({ hits: 16 }).roots}. The two do not match, so no explanation fits, and the word is uncorrectable.</p><p>They match by accident in at most about one word in a million million. So this code almost never miscorrects.</p>`,
       "RS(544,514) repairs up to 15 wrong symbols. With 16 it repairs none, and the whole word is lost."),
@@ -385,8 +425,8 @@ function initEcLab() {
   return async () => {
     stage ||= labBoard({
       id: "ec-lab", title: "How error correction works", chapters: EC_CHAPTERS, knobs: EC_KNOBS, stats: ecStats, run: ecRun,
-      about: `Every word on screen is really decoded. The RS code uses the field and generator of IEEE 802.3. The line of the seventh step uses ordinary numbers to show the idea. An RS code uses the 1,024 values of ten bits with
-        their own arithmetic, in which two different curves of the same kind still meet only a limited number of times. The first step assumes Gaussian noise and a signal with two levels.`,
+      about: `Every word on screen is really decoded. The RS code uses the field and generator of IEEE 802.3. The line of the eighth step uses ordinary numbers to show the idea. An RS code uses the 1,024 values of ten bits with
+        their own arithmetic, in which two different curves of the same kind still meet only a limited number of times. The second step assumes Gaussian noise and a signal with two levels.`,
     });
     stage.open();
   };

@@ -32,11 +32,11 @@ def play(page, server, lab, shots, editor):
         fits()
         shot(f"{i}-start")
         for move in moves:
+            part = box.locator(f"""[data-go='{json.dumps(move, separators=(",", ":"))}']""")
+            if part.count():             # a click in the figure does this
+                part.click()
+                continue
             for knob, value in move.items():
-                part = box.locator(f"""[data-go='{json.dumps({knob: value}, separators=(",", ":"))}']""")
-                if part.count():         # the figure sets this one
-                    part.click()
-                    continue
                 box.locator(f'[data-knob="{knob}"] input').evaluate(
                     """(e, [names, knob, value]) => {
                       if (e.type === 'checkbox') e.checked = value; else e.value = eval(names[2])[knob].values.indexOf(value);

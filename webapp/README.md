@@ -233,7 +233,7 @@ milliseconds per 5 ms run. `tests/test_lock_lab.py` holds those averages to
 assumptions, listed in `LL_SLOW`. **Open this design in the editor** places the ring
 where the run ended, without the controller, and runs 1M symbols.
 
-Eight more labs go deeper. Each has seven to twelve chapters with their own plots, and an equation column
+Eight more labs go deeper. Each has eight to twelve chapters with their own plots, and an equation column
 that follows the sliders with the numbers filled in. They compute everything in the browser from the
 physics named below, and their tests hold the result to an independent calculation.
 
@@ -262,14 +262,14 @@ fiber model cannot fit this much dispersion, so example 61 shows the link withou
 example 33 in the circuit solver, and `tests/vl-lab.test.cjs` checks frequency, gain and linewidth against a
 laser simulated in time with noise.
 
-**How error correction works** needs no background. The learner flips bits by clicking them: first three copies and a
+**How error correction works** needs no background. It opens with a diagram of a bit, a symbol and a code word. The learner flips bits by clicking them: three copies and a
 vote, then a parity bit, then overlapping parity circles in which to find a hidden error. From there it shows why
 distance matters, and the three endings: corrected, uncorrectable, miscorrected. Reed-Solomon codes start
 as points on a line and end with a real decoder for the RS(544,514) code of IEEE 802.3. Each step asks first and explains
 once it is solved. `tests/ec-lab.test.cjs` checks the codes, and `tests/test_fec_lab.py` checks the words with its own field arithmetic.
 
-**Error correction on a real link** continues with noise: the cliff against SNR, the price of parity, DFE error bursts
-with interleaving and precoding, product codes that stall on four errors, and soft decoding. The last chapter
+**Error correction on a real link** continues with noise: the cliff against SNR, the math that leads to 15 repairs (noise, clock and decoder size), the price of parity, DFE error bursts
+with interleaving and precoding, and product codes that stall on four errors. The last chapter
 picks a code for each of four links. `tests/fec-lab.test.cjs` counts errors against the exact sums. The editor has no error
 correction, so it opens the last chapter's link before the decoder.
 

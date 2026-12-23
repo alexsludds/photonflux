@@ -40,7 +40,7 @@ def test_word_loss_matches_scipy():
     assert np.array(got) == pytest.approx(np.stack([binom.sf(7, 528, p), binom.sf(15, 544, p)], 1), rel=1e-6)
 
 
-@pytest.mark.parametrize("job, pick", [("fiber", "inner"), ("metro", "ofec")])
+@pytest.mark.parametrize("job, pick", [("fiber", "kp4"), ("metro", "ofec")])
 def test_editor_link_has_the_snr_and_errors_of_the_lab(job, pick):
     import simulate
     doc, want = js("fec", """(() => {

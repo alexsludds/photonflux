@@ -309,7 +309,7 @@ function quizForm(q) {
     <textarea data-q="explain" rows="2" placeholder="Explanation shown after answering">${esc(q.explain)}</textarea>`;
 }
 function checkForm(c) {
-  const probes = state.probes.map((p) => p.name);
+  const probes = (c.stat === "scalar" ? lastResult?.scalars || [] : state.probes).map((p) => p.name);
   if (c.probe && !probes.includes(c.probe)) probes.push(c.probe);
   const S = L().STAT_LABEL;
   return `
@@ -491,6 +491,11 @@ function wire(pane) {
       else if (f === "skip") c.skip = Math.max(0, Math.min(0.9, numOr(inp.value, 0) / 100)) || undefined;
       else c[f] = inp.value;
       if (f === "skip" && !c.skip) delete c.skip;
+      // results and probes have different names: start from one that exists
+      if (f === "stat") {
+        const names = (c.stat === "scalar" ? lastResult?.scalars || [] : state.probes).map((p) => p.name);
+        if (!names.includes(c.probe)) c.probe = names[0] || "";
+      }
       if (f === "stat" && c.stat === "xcross" && c.level == null) c.level = 0;
       if (f === "op" && c.op === "within" && c.tol == null) c.tol = Math.abs(+c.value || 1) * 0.05;
       persist();

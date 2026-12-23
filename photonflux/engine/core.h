@@ -43,7 +43,9 @@ typedef struct pf_circuit pf_circuit;
    of each equation; per table k0, k1, period, times, values.
    A table is a waveform w(t), interpolated, repeating if it has a period; one
    with no points takes w from pf_feed. It drives its equation, unless that is
-   -1, with -(k0 + k1 w(t)). */
+   -1, with -(k0 + k1 w(t)).
+   pf_feed: a row for each step ahead, of the values of those tables. The array
+   is read by the calls that follow, so it must live until the next pf_feed. */
 pf_circuit *pf_new(const int32_t *ints, const double *reals);
 void pf_free(pf_circuit *c);
 void pf_params(pf_circuit *c, const double *reals);

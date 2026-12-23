@@ -237,6 +237,13 @@ Object.assign(labCases, {
     icon: "M4 34 H12 M16 22 V46 M20 20 V48 M20 24 H28 V10 M20 44 H28 V56 M38 52 H46 M46 22 V46 M50 20 V48 M50 24 H58 V10 M50 44 H58 V56 M58 52 H38 M68 34 H76 M80 22 V46 M84 20 V48 M84 24 H92 V10 M84 44 H92 V56 M92 50 H98",
     init: open => initAmpLab(open),
   },
+  gm: {
+    ...labFets(() => gmBuild, d => `5 GHz amplifier, ${amUnit(d.amps, "A")}`),
+    title: "Sizing by gm/ID",
+    help: "Size an amplifier for speed, gain, noise and swing from device tables, and find where weak inversion stops paying.",
+    icon: "M6 56 H96 M6 56 V6 M8 14 C36 14 42 18 54 34 S78 52 94 53 M8 53 C30 53 40 50 52 34 S72 14 94 12 M53 28 V56",
+    init: open => initGmLab(open),
+  },
 });
 
 function labDocument(doc, spec, design) {

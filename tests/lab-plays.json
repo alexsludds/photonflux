@@ -109,5 +109,21 @@
       [{"topo": "casc"}],
       [{"topo": "cg", "amps": 0.002, "w": 100, "rd": 300}, {"job": 1, "topo": "casc", "amps": 0.001, "w": 40, "rd": 800}, {"job": 2, "topo": "cd", "w": 100}]
     ]
+  },
+  "gm": {
+    "card": "Sizing by gm/ID",
+    "needs": ["fet", "amp"],
+    "names": ["GM_CHAPTERS", "gmRun", "GM_KNOBS", "gmStats"],
+    "moves": [
+      [{"vgs": 0.9}, {"vgs": 0.74}],
+      [{"amps": 0.00013}, {"w": 16}],
+      [{"gmid": 14}, {"gmid": 10}],
+      [{"self": true}],
+      [{"gmid": 12}, {"gmid": 21}, {"gmid": 17}],
+      [{"len": 0.25}, {"lenp": 0.25}],
+      [{"gp": 8}, {"gp": 6}],
+      [{"corner": "ss"}, {"corner": "ff"}, {"byCurrent": true}],
+      [{"gmid": 18, "len": 0.25}, {"gp": 8, "lenp": 1}]
+    ]
   }
 }

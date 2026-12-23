@@ -85,4 +85,4 @@ def test_too_many_different_symbols_are_refused_before_they_fill_the_memory(benc
                                           "ffe_post": -.15, "ffe_post2": .03}, 200_000)
     assert len(table) > 16_000
     with pytest.raises(ValueError, match="TX FFE"):
-        longrun.solve_ring(ring, 3e-3, cell, table, pattern["ui"])
+        longrun.solve_ring({**ring, "lambda_res_nm": ring["lambda_nm"]}, 3e-3, cell, table, pattern["ui"])

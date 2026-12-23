@@ -422,8 +422,7 @@ const DA_CHAPTERS = [
     predict: ["One transistor must keep a swing of 1 V. You halve its drain resistor. What happens to its gate capacitance?", "It doubles", "It halves"],
     hints: ["Half the resistance needs twice the current for the same swing, and so twice the width. Lines can hide that gate. They cannot hide the ring.", "One transistor has two time constants, 25 Ω · Cgate and R · Cring. The lines remove the first.", "Start with 4 cells and 35 Ω."],
     takeaway: "Lines hide the transistors, not the load. A distributed driver wins when a large load asks for a small resistor, and so for a wide gate. It pays in coils, area and delay.",
-    text: `To its driver a ring modulator is a capacitor: 300 fF here, with its pads. It sits in one place, so it cannot be spread along a line as the gates were. Give it 1 V at 40 Gb/s. The transistor width always follows the resistor to keep that swing.
-      First try several resistors with one transistor. Then put the same width on lines.`,
+    text: `To its driver a ring modulator is a capacitor: 300 fF here, with its pads. It sits in one place, so no line can hide it as it hid the gates. Give it 1 V at 40 Gb/s. The transistor width follows the resistor to keep that swing.`,
     math: ({ now: r }) => String.raw`<p>The swing needs a current, and the current needs a width:</p>
       $$I=\frac{1\ \text{V}}{R}=${amTexU(DV.swing / r.o.rd, "A")}\ \Rightarrow\ W=${r.wide.toFixed(0)}\ \mu\text{m}$$
       <p>One transistor of that width has two capacitors to charge, and a bit lasts 25 ps:</p>
@@ -432,7 +431,7 @@ const DA_CHAPTERS = [
       <p>${r.n ? `On the lines the gate time constant has become a delay of ${(r.delay * 1e12).toFixed(0)} ps. The ring's is still there.` : "Only a different circuit gets around that."}</p>
       <p>The power follows from the resistor, not from the circuit:</p>
       $$P\approx V_{DD}\,\frac{1\ \text{V}}{2R}=${(r.watts * 1e3).toFixed(1)}\ \text{mW}$$`,
-    ask: "Meet all four targets. Find the best that one transistor can do before you add cells.",
+    ask: "Try several resistors with one transistor. Then add cells and meet all four targets.",
     spec: ({ now: r }) => [
       [r.eye >= DV_LAST.eye, `Eye of ${DV_LAST.eye} V at 40 Gb/s`, dvV(r.eye)],
       [r.o.ring >= DV_LAST.ring, `Ring of ${DV_LAST.ring} fF or more`, `${r.o.ring} fF`],
@@ -458,7 +457,7 @@ const DA_CHAPTERS = [
 ];
 
 function daStats({ now: r }) {
-  if (r.drive) return [["Eye", dvV(r.eye), `moves the ring by ${Math.round(r.eye * MR_RING.dl_dv_pm)} pm`], ["Power", daMw(r.watts), "the same for one transistor or many"],
+  if (r.drive) return [["Eye", dvV(r.eye), `moves the ring by ${Math.round(r.eye * MR_RING.dl_dv_pm)} pm`], ["Power", daMw(r.watts), "set by the resistor"],
     ["Transistor width", `${Math.round(r.wide)} µm`, `${amUnit(r.m.cgg * r.wide, "F")} of gate`], ["Coils", String(r.coils), `${amUnit(r.henry, "H")} in all`]];
   return [["Gain", daSay(r.gain), r.peak > .3 ? `peaks ${r.peak.toFixed(1)} dB higher` : "at low frequency"], ["Bandwidth", daGhz(r.bw), `gain times bandwidth ${r.bw >= DA_F.at(-1) ? "over " : ""}${(daProduct(r) / 1e9).toFixed(0)} GHz`],
     ["Power", daMw(r.watts), `${(r.amps * 1e3).toFixed(1)} mA through ${r.wide.toFixed(0)} µm`], ["Reflections", daSay(Math.max(r.back, r.backOut)), `worst S11 or S22 to ${daGhz(.9 * r.bw)}`]];

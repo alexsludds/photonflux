@@ -149,6 +149,11 @@ volts).
   OMA, IL, ER, TDECQ/TDEC, RLM via stateye). Steps share variables, the canvas
   is never edited until you Apply, and `python -m photonflux flow tb.json`
   runs a saved flow headless (exit 1 on a failed check).
+- **Optimization of hundreds of parameters:** the gradient method goes back
+  through the circuit's transient and the eye's figures of merit, so all
+  derivatives together cost about one more run. Example 65 raises the worst lane
+  of an 800G-DR8 transmitter over 104 parameters in 55 runs
+  ([Optimizing by gradient](docs/gradients.md)).
 - **Sweeps on any analysis** — turn on **Sweep** in the Simulate view: sweep one or two parameters over any plot-producing analysis and
   overlay the runs (shaded by step, or a distinct hue per run). The legacy fast
   DC-sweep and AC parameter-sweep paths are absorbed into it.
@@ -299,11 +304,13 @@ photonflux/       Python package — the circulax bridge (the only simulator)
   engine/         the circuit solver as portable C, with device code generated
                   from the JAX models
   ami_export.py   writes a circuit out as an IBIS-AMI model
+  adjoint.py, tape.py, smooth.py   derivatives of a transient, of numpy code
+                  and of the eye's figures of merit
   cli.py          `python -m photonflux doctor` / `flow <testbench.json>` / `ami ...`
 webapp/           browser schematic editor + stdlib simulation server
   server.py       serves the static UI and POST /api/run (single origin)
   static/         index.html + app.js + symbols.js + style.css (uPlot plotting)
-  examples/       44 example circuits (JSON)
+  examples/       example circuits (JSON)
   catalog.py, simulate.py, warmup.py, ...
 models/           Verilog-A model library (single source of truth)
   __jax__/        content-hash cache of lowered JAX + OSDI artifacts (regenerated)

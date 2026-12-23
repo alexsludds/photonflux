@@ -1,0 +1,1649 @@
+{
+ "title": "800G-DR8 transmitter: 104 parameters by gradient",
+ "group": "Photonic links",
+ "description": "Eight 53 GBd PAM4 lanes with unequal traces, crosstalk and two shared lasers; the flow raises the worst lane by gradient",
+ "schematic": {
+  "globals": {
+   "baud": 53125000000.0
+  },
+  "notes": [
+   {
+    "x": 20,
+    "y": -210,
+    "title": "800G-DR8 transmitter: raise the worst lane, 104 parameters by gradient",
+    "lines": [
+     "Eight 53.125 GBd PAM4 lanes. The board traces CH1 to CH8 lose 3 to 8 dB, the driver outputs of",
+     "neighbours couple through CX1 to CX7, and lasers LASA and LASB feed four modulators each.",
+     "The flow (Flow tab) maximizes the least OMA - TDECQ of the eight lanes at TP2, with RLM >= 0.95",
+     "in every lane and at most 60 mW of laser power. It sets each lane's transmitter equalizer, level",
+     "predistortion, driver and modulator length, how each splitter divides, and both lasers.",
+     "The schematic holds the flow's start: equal lanes, no equalization."
+    ]
+   }
+  ],
+  "instances": {
+   "TX1": {
+    "type": "prbs",
+    "x": 20,
+    "y": 20,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs+oma",
+     "order": 13,
+     "ui": 1.8823529411764707e-11,
+     "v0": -0.25,
+     "v1": 0.25,
+     "tr": 8e-12,
+     "seed": 1,
+     "ffe_pre2": 0.0,
+     "ffe_pre": 0.0,
+     "ffe_post": 0.0,
+     "ffe_post2": 0.0,
+     "level1_shift": 0.0,
+     "level2_shift": 0.0
+    }
+   },
+   "GT1": {
+    "type": "ground",
+    "x": 20,
+    "y": 90,
+    "rot": 0,
+    "settings": {}
+   },
+   "CH1": {
+    "type": "pcb_link",
+    "x": 110,
+    "y": 0,
+    "rot": 0,
+    "settings": {
+     "loss_db": 3.0,
+     "f_nyq": 26562500000.0,
+     "direction": "host->module",
+     "r_src": 50.0,
+     "c_src": 1.5e-13,
+     "r_load": 50.0,
+     "c_load": 1e-13,
+     "polarity": 1.0,
+     "n_poles": 24
+    }
+   },
+   "DRV1": {
+    "type": "mod_driver",
+    "x": 230,
+    "y": -10,
+    "rot": 0,
+    "settings": {
+     "peaking_db": 4.0,
+     "f_p1": 30000000000.0,
+     "fp2_mult": 2.0,
+     "pre_bw": 55000000000.0,
+     "gain": 10.0,
+     "vsat_d": 3.0,
+     "vcm": 0.0
+    }
+   },
+   "RP1": {
+    "type": "resistor",
+    "x": 350,
+    "y": -2,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "RN1": {
+    "type": "resistor",
+    "x": 350,
+    "y": 62,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "MZM1": {
+    "type": "mzm",
+    "x": 860,
+    "y": 10,
+    "rot": 0,
+    "settings": {
+     "vpi": 5.0,
+     "vbias": 2.5,
+     "il_db": 4.4,
+     "er_db": 25.0,
+     "cel": 7.5e-14
+    }
+   },
+   "OT1": {
+    "type": "opt_term",
+    "x": 1020,
+    "y": 28,
+    "rot": 0,
+    "settings": {
+     "return_loss_db": 60.0
+    }
+   },
+   "TX2": {
+    "type": "prbs",
+    "x": 20,
+    "y": 170,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs+oma",
+     "order": 13,
+     "ui": 1.8823529411764707e-11,
+     "v0": -0.25,
+     "v1": 0.25,
+     "tr": 8e-12,
+     "seed": 2,
+     "ffe_pre2": 0.0,
+     "ffe_pre": 0.0,
+     "ffe_post": 0.0,
+     "ffe_post2": 0.0,
+     "level1_shift": 0.0,
+     "level2_shift": 0.0
+    }
+   },
+   "GT2": {
+    "type": "ground",
+    "x": 20,
+    "y": 240,
+    "rot": 0,
+    "settings": {}
+   },
+   "CH2": {
+    "type": "pcb_link",
+    "x": 110,
+    "y": 150,
+    "rot": 0,
+    "settings": {
+     "loss_db": 4.0,
+     "f_nyq": 26562500000.0,
+     "direction": "host->module",
+     "r_src": 50.0,
+     "c_src": 1.5e-13,
+     "r_load": 50.0,
+     "c_load": 1e-13,
+     "polarity": 1.0,
+     "n_poles": 24
+    }
+   },
+   "DRV2": {
+    "type": "mod_driver",
+    "x": 230,
+    "y": 140,
+    "rot": 0,
+    "settings": {
+     "peaking_db": 4.0,
+     "f_p1": 30000000000.0,
+     "fp2_mult": 2.0,
+     "pre_bw": 55000000000.0,
+     "gain": 10.0,
+     "vsat_d": 3.0,
+     "vcm": 0.0
+    }
+   },
+   "RP2": {
+    "type": "resistor",
+    "x": 350,
+    "y": 148,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "RN2": {
+    "type": "resistor",
+    "x": 350,
+    "y": 212,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "MZM2": {
+    "type": "mzm",
+    "x": 860,
+    "y": 160,
+    "rot": 0,
+    "settings": {
+     "vpi": 5.0,
+     "vbias": 2.5,
+     "il_db": 4.4,
+     "er_db": 25.0,
+     "cel": 7.5e-14
+    }
+   },
+   "OT2": {
+    "type": "opt_term",
+    "x": 1020,
+    "y": 178,
+    "rot": 0,
+    "settings": {
+     "return_loss_db": 60.0
+    }
+   },
+   "CX1": {
+    "type": "capacitor",
+    "x": 420,
+    "y": 102,
+    "rot": 90,
+    "settings": {
+     "C": 6e-15
+    }
+   },
+   "TX3": {
+    "type": "prbs",
+    "x": 20,
+    "y": 320,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs+oma",
+     "order": 13,
+     "ui": 1.8823529411764707e-11,
+     "v0": -0.25,
+     "v1": 0.25,
+     "tr": 8e-12,
+     "seed": 3,
+     "ffe_pre2": 0.0,
+     "ffe_pre": 0.0,
+     "ffe_post": 0.0,
+     "ffe_post2": 0.0,
+     "level1_shift": 0.0,
+     "level2_shift": 0.0
+    }
+   },
+   "GT3": {
+    "type": "ground",
+    "x": 20,
+    "y": 390,
+    "rot": 0,
+    "settings": {}
+   },
+   "CH3": {
+    "type": "pcb_link",
+    "x": 110,
+    "y": 300,
+    "rot": 0,
+    "settings": {
+     "loss_db": 5.5,
+     "f_nyq": 26562500000.0,
+     "direction": "host->module",
+     "r_src": 50.0,
+     "c_src": 1.5e-13,
+     "r_load": 50.0,
+     "c_load": 1e-13,
+     "polarity": 1.0,
+     "n_poles": 24
+    }
+   },
+   "DRV3": {
+    "type": "mod_driver",
+    "x": 230,
+    "y": 290,
+    "rot": 0,
+    "settings": {
+     "peaking_db": 4.0,
+     "f_p1": 30000000000.0,
+     "fp2_mult": 2.0,
+     "pre_bw": 55000000000.0,
+     "gain": 10.0,
+     "vsat_d": 3.0,
+     "vcm": 0.0
+    }
+   },
+   "RP3": {
+    "type": "resistor",
+    "x": 350,
+    "y": 298,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "RN3": {
+    "type": "resistor",
+    "x": 350,
+    "y": 362,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "MZM3": {
+    "type": "mzm",
+    "x": 860,
+    "y": 310,
+    "rot": 0,
+    "settings": {
+     "vpi": 5.0,
+     "vbias": 2.5,
+     "il_db": 4.4,
+     "er_db": 25.0,
+     "cel": 7.5e-14
+    }
+   },
+   "OT3": {
+    "type": "opt_term",
+    "x": 1020,
+    "y": 328,
+    "rot": 0,
+    "settings": {
+     "return_loss_db": 60.0
+    }
+   },
+   "CX2": {
+    "type": "capacitor",
+    "x": 420,
+    "y": 252,
+    "rot": 90,
+    "settings": {
+     "C": 6e-15
+    }
+   },
+   "TX4": {
+    "type": "prbs",
+    "x": 20,
+    "y": 470,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs+oma",
+     "order": 13,
+     "ui": 1.8823529411764707e-11,
+     "v0": -0.25,
+     "v1": 0.25,
+     "tr": 8e-12,
+     "seed": 4,
+     "ffe_pre2": 0.0,
+     "ffe_pre": 0.0,
+     "ffe_post": 0.0,
+     "ffe_post2": 0.0,
+     "level1_shift": 0.0,
+     "level2_shift": 0.0
+    }
+   },
+   "GT4": {
+    "type": "ground",
+    "x": 20,
+    "y": 540,
+    "rot": 0,
+    "settings": {}
+   },
+   "CH4": {
+    "type": "pcb_link",
+    "x": 110,
+    "y": 450,
+    "rot": 0,
+    "settings": {
+     "loss_db": 7.0,
+     "f_nyq": 26562500000.0,
+     "direction": "host->module",
+     "r_src": 50.0,
+     "c_src": 1.5e-13,
+     "r_load": 50.0,
+     "c_load": 1e-13,
+     "polarity": 1.0,
+     "n_poles": 24
+    }
+   },
+   "DRV4": {
+    "type": "mod_driver",
+    "x": 230,
+    "y": 440,
+    "rot": 0,
+    "settings": {
+     "peaking_db": 4.0,
+     "f_p1": 30000000000.0,
+     "fp2_mult": 2.0,
+     "pre_bw": 55000000000.0,
+     "gain": 10.0,
+     "vsat_d": 3.0,
+     "vcm": 0.0
+    }
+   },
+   "RP4": {
+    "type": "resistor",
+    "x": 350,
+    "y": 448,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "RN4": {
+    "type": "resistor",
+    "x": 350,
+    "y": 512,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "MZM4": {
+    "type": "mzm",
+    "x": 860,
+    "y": 460,
+    "rot": 0,
+    "settings": {
+     "vpi": 5.0,
+     "vbias": 2.5,
+     "il_db": 4.4,
+     "er_db": 25.0,
+     "cel": 7.5e-14
+    }
+   },
+   "OT4": {
+    "type": "opt_term",
+    "x": 1020,
+    "y": 478,
+    "rot": 0,
+    "settings": {
+     "return_loss_db": 60.0
+    }
+   },
+   "CX3": {
+    "type": "capacitor",
+    "x": 420,
+    "y": 402,
+    "rot": 90,
+    "settings": {
+     "C": 6e-15
+    }
+   },
+   "TX5": {
+    "type": "prbs",
+    "x": 20,
+    "y": 620,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs+oma",
+     "order": 13,
+     "ui": 1.8823529411764707e-11,
+     "v0": -0.25,
+     "v1": 0.25,
+     "tr": 8e-12,
+     "seed": 5,
+     "ffe_pre2": 0.0,
+     "ffe_pre": 0.0,
+     "ffe_post": 0.0,
+     "ffe_post2": 0.0,
+     "level1_shift": 0.0,
+     "level2_shift": 0.0
+    }
+   },
+   "GT5": {
+    "type": "ground",
+    "x": 20,
+    "y": 690,
+    "rot": 0,
+    "settings": {}
+   },
+   "CH5": {
+    "type": "pcb_link",
+    "x": 110,
+    "y": 600,
+    "rot": 0,
+    "settings": {
+     "loss_db": 8.0,
+     "f_nyq": 26562500000.0,
+     "direction": "host->module",
+     "r_src": 50.0,
+     "c_src": 1.5e-13,
+     "r_load": 50.0,
+     "c_load": 1e-13,
+     "polarity": 1.0,
+     "n_poles": 24
+    }
+   },
+   "DRV5": {
+    "type": "mod_driver",
+    "x": 230,
+    "y": 590,
+    "rot": 0,
+    "settings": {
+     "peaking_db": 4.0,
+     "f_p1": 30000000000.0,
+     "fp2_mult": 2.0,
+     "pre_bw": 55000000000.0,
+     "gain": 10.0,
+     "vsat_d": 3.0,
+     "vcm": 0.0
+    }
+   },
+   "RP5": {
+    "type": "resistor",
+    "x": 350,
+    "y": 598,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "RN5": {
+    "type": "resistor",
+    "x": 350,
+    "y": 662,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "MZM5": {
+    "type": "mzm",
+    "x": 860,
+    "y": 610,
+    "rot": 0,
+    "settings": {
+     "vpi": 5.0,
+     "vbias": 2.5,
+     "il_db": 4.4,
+     "er_db": 25.0,
+     "cel": 7.5e-14
+    }
+   },
+   "OT5": {
+    "type": "opt_term",
+    "x": 1020,
+    "y": 628,
+    "rot": 0,
+    "settings": {
+     "return_loss_db": 60.0
+    }
+   },
+   "CX4": {
+    "type": "capacitor",
+    "x": 420,
+    "y": 552,
+    "rot": 90,
+    "settings": {
+     "C": 6e-15
+    }
+   },
+   "TX6": {
+    "type": "prbs",
+    "x": 20,
+    "y": 770,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs+oma",
+     "order": 13,
+     "ui": 1.8823529411764707e-11,
+     "v0": -0.25,
+     "v1": 0.25,
+     "tr": 8e-12,
+     "seed": 6,
+     "ffe_pre2": 0.0,
+     "ffe_pre": 0.0,
+     "ffe_post": 0.0,
+     "ffe_post2": 0.0,
+     "level1_shift": 0.0,
+     "level2_shift": 0.0
+    }
+   },
+   "GT6": {
+    "type": "ground",
+    "x": 20,
+    "y": 840,
+    "rot": 0,
+    "settings": {}
+   },
+   "CH6": {
+    "type": "pcb_link",
+    "x": 110,
+    "y": 750,
+    "rot": 0,
+    "settings": {
+     "loss_db": 6.5,
+     "f_nyq": 26562500000.0,
+     "direction": "host->module",
+     "r_src": 50.0,
+     "c_src": 1.5e-13,
+     "r_load": 50.0,
+     "c_load": 1e-13,
+     "polarity": 1.0,
+     "n_poles": 24
+    }
+   },
+   "DRV6": {
+    "type": "mod_driver",
+    "x": 230,
+    "y": 740,
+    "rot": 0,
+    "settings": {
+     "peaking_db": 4.0,
+     "f_p1": 30000000000.0,
+     "fp2_mult": 2.0,
+     "pre_bw": 55000000000.0,
+     "gain": 10.0,
+     "vsat_d": 3.0,
+     "vcm": 0.0
+    }
+   },
+   "RP6": {
+    "type": "resistor",
+    "x": 350,
+    "y": 748,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "RN6": {
+    "type": "resistor",
+    "x": 350,
+    "y": 812,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "MZM6": {
+    "type": "mzm",
+    "x": 860,
+    "y": 760,
+    "rot": 0,
+    "settings": {
+     "vpi": 5.0,
+     "vbias": 2.5,
+     "il_db": 4.4,
+     "er_db": 25.0,
+     "cel": 7.5e-14
+    }
+   },
+   "OT6": {
+    "type": "opt_term",
+    "x": 1020,
+    "y": 778,
+    "rot": 0,
+    "settings": {
+     "return_loss_db": 60.0
+    }
+   },
+   "CX5": {
+    "type": "capacitor",
+    "x": 420,
+    "y": 702,
+    "rot": 90,
+    "settings": {
+     "C": 6e-15
+    }
+   },
+   "TX7": {
+    "type": "prbs",
+    "x": 20,
+    "y": 920,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs+oma",
+     "order": 13,
+     "ui": 1.8823529411764707e-11,
+     "v0": -0.25,
+     "v1": 0.25,
+     "tr": 8e-12,
+     "seed": 7,
+     "ffe_pre2": 0.0,
+     "ffe_pre": 0.0,
+     "ffe_post": 0.0,
+     "ffe_post2": 0.0,
+     "level1_shift": 0.0,
+     "level2_shift": 0.0
+    }
+   },
+   "GT7": {
+    "type": "ground",
+    "x": 20,
+    "y": 990,
+    "rot": 0,
+    "settings": {}
+   },
+   "CH7": {
+    "type": "pcb_link",
+    "x": 110,
+    "y": 900,
+    "rot": 0,
+    "settings": {
+     "loss_db": 5.0,
+     "f_nyq": 26562500000.0,
+     "direction": "host->module",
+     "r_src": 50.0,
+     "c_src": 1.5e-13,
+     "r_load": 50.0,
+     "c_load": 1e-13,
+     "polarity": 1.0,
+     "n_poles": 24
+    }
+   },
+   "DRV7": {
+    "type": "mod_driver",
+    "x": 230,
+    "y": 890,
+    "rot": 0,
+    "settings": {
+     "peaking_db": 4.0,
+     "f_p1": 30000000000.0,
+     "fp2_mult": 2.0,
+     "pre_bw": 55000000000.0,
+     "gain": 10.0,
+     "vsat_d": 3.0,
+     "vcm": 0.0
+    }
+   },
+   "RP7": {
+    "type": "resistor",
+    "x": 350,
+    "y": 898,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "RN7": {
+    "type": "resistor",
+    "x": 350,
+    "y": 962,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "MZM7": {
+    "type": "mzm",
+    "x": 860,
+    "y": 910,
+    "rot": 0,
+    "settings": {
+     "vpi": 5.0,
+     "vbias": 2.5,
+     "il_db": 4.4,
+     "er_db": 25.0,
+     "cel": 7.5e-14
+    }
+   },
+   "OT7": {
+    "type": "opt_term",
+    "x": 1020,
+    "y": 928,
+    "rot": 0,
+    "settings": {
+     "return_loss_db": 60.0
+    }
+   },
+   "CX6": {
+    "type": "capacitor",
+    "x": 420,
+    "y": 852,
+    "rot": 90,
+    "settings": {
+     "C": 6e-15
+    }
+   },
+   "TX8": {
+    "type": "prbs",
+    "x": 20,
+    "y": 1070,
+    "rot": 0,
+    "settings": {
+     "mode": "pam4",
+     "sequence": "prbs+oma",
+     "order": 13,
+     "ui": 1.8823529411764707e-11,
+     "v0": -0.25,
+     "v1": 0.25,
+     "tr": 8e-12,
+     "seed": 8,
+     "ffe_pre2": 0.0,
+     "ffe_pre": 0.0,
+     "ffe_post": 0.0,
+     "ffe_post2": 0.0,
+     "level1_shift": 0.0,
+     "level2_shift": 0.0
+    }
+   },
+   "GT8": {
+    "type": "ground",
+    "x": 20,
+    "y": 1140,
+    "rot": 0,
+    "settings": {}
+   },
+   "CH8": {
+    "type": "pcb_link",
+    "x": 110,
+    "y": 1050,
+    "rot": 0,
+    "settings": {
+     "loss_db": 3.5,
+     "f_nyq": 26562500000.0,
+     "direction": "host->module",
+     "r_src": 50.0,
+     "c_src": 1.5e-13,
+     "r_load": 50.0,
+     "c_load": 1e-13,
+     "polarity": 1.0,
+     "n_poles": 24
+    }
+   },
+   "DRV8": {
+    "type": "mod_driver",
+    "x": 230,
+    "y": 1040,
+    "rot": 0,
+    "settings": {
+     "peaking_db": 4.0,
+     "f_p1": 30000000000.0,
+     "fp2_mult": 2.0,
+     "pre_bw": 55000000000.0,
+     "gain": 10.0,
+     "vsat_d": 3.0,
+     "vcm": 0.0
+    }
+   },
+   "RP8": {
+    "type": "resistor",
+    "x": 350,
+    "y": 1048,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "RN8": {
+    "type": "resistor",
+    "x": 350,
+    "y": 1112,
+    "rot": 0,
+    "settings": {
+     "R": 40.0
+    }
+   },
+   "MZM8": {
+    "type": "mzm",
+    "x": 860,
+    "y": 1060,
+    "rot": 0,
+    "settings": {
+     "vpi": 5.0,
+     "vbias": 2.5,
+     "il_db": 4.4,
+     "er_db": 25.0,
+     "cel": 7.5e-14
+    }
+   },
+   "OT8": {
+    "type": "opt_term",
+    "x": 1020,
+    "y": 1078,
+    "rot": 0,
+    "settings": {
+     "return_loss_db": 60.0
+    }
+   },
+   "CX7": {
+    "type": "capacitor",
+    "x": 420,
+    "y": 1002,
+    "rot": 90,
+    "settings": {
+     "C": 6e-15
+    }
+   },
+   "LASA": {
+    "type": "cw_laser",
+    "x": 510,
+    "y": 245,
+    "rot": 0,
+    "settings": {
+     "power": 0.03,
+     "wavelength_nm": 1310.0
+    }
+   },
+   "GLA": {
+    "type": "ground",
+    "x": 530,
+    "y": 300,
+    "rot": 0,
+    "settings": {}
+   },
+   "SPA1": {
+    "type": "splitter",
+    "x": 630,
+    "y": 245,
+    "rot": 0,
+    "settings": {
+     "split_ratio": 0.5
+    }
+   },
+   "SPA2": {
+    "type": "splitter",
+    "x": 740,
+    "y": 95,
+    "rot": 0,
+    "settings": {
+     "split_ratio": 0.5
+    }
+   },
+   "SPA3": {
+    "type": "splitter",
+    "x": 740,
+    "y": 395,
+    "rot": 0,
+    "settings": {
+     "split_ratio": 0.5
+    }
+   },
+   "LASB": {
+    "type": "cw_laser",
+    "x": 510,
+    "y": 845,
+    "rot": 0,
+    "settings": {
+     "power": 0.03,
+     "wavelength_nm": 1310.0
+    }
+   },
+   "GLB": {
+    "type": "ground",
+    "x": 530,
+    "y": 900,
+    "rot": 0,
+    "settings": {}
+   },
+   "SPB1": {
+    "type": "splitter",
+    "x": 630,
+    "y": 845,
+    "rot": 0,
+    "settings": {
+     "split_ratio": 0.5
+    }
+   },
+   "SPB2": {
+    "type": "splitter",
+    "x": 740,
+    "y": 695,
+    "rot": 0,
+    "settings": {
+     "split_ratio": 0.5
+    }
+   },
+   "SPB3": {
+    "type": "splitter",
+    "x": 740,
+    "y": 995,
+    "rot": 0,
+    "settings": {
+     "split_ratio": 0.5
+    }
+   }
+  },
+  "wires": [
+   {
+    "from": "TX1,p2",
+    "to": "GT1,p1"
+   },
+   {
+    "from": "TX1,p1",
+    "to": "CH1,inp"
+   },
+   {
+    "from": "CH1,out",
+    "to": "DRV1,inp"
+   },
+   {
+    "from": "DRV1,outp",
+    "to": "RP1,p1"
+   },
+   {
+    "from": "DRV1,outn",
+    "to": "RN1,p1"
+   },
+   {
+    "from": "RP1,p2",
+    "to": "MZM1,vp"
+   },
+   {
+    "from": "RN1,p2",
+    "to": "MZM1,vn"
+   },
+   {
+    "from": "MZM1,pout",
+    "to": "OT1,p1"
+   },
+   {
+    "from": "TX2,p2",
+    "to": "GT2,p1"
+   },
+   {
+    "from": "TX2,p1",
+    "to": "CH2,inp"
+   },
+   {
+    "from": "CH2,out",
+    "to": "DRV2,inp"
+   },
+   {
+    "from": "DRV2,outp",
+    "to": "RP2,p1"
+   },
+   {
+    "from": "DRV2,outn",
+    "to": "RN2,p1"
+   },
+   {
+    "from": "RP2,p2",
+    "to": "MZM2,vp"
+   },
+   {
+    "from": "RN2,p2",
+    "to": "MZM2,vn"
+   },
+   {
+    "from": "MZM2,pout",
+    "to": "OT2,p1"
+   },
+   {
+    "from": "RN1,p2",
+    "to": "CX1,p1"
+   },
+   {
+    "from": "CX1,p2",
+    "to": "RP2,p2"
+   },
+   {
+    "from": "TX3,p2",
+    "to": "GT3,p1"
+   },
+   {
+    "from": "TX3,p1",
+    "to": "CH3,inp"
+   },
+   {
+    "from": "CH3,out",
+    "to": "DRV3,inp"
+   },
+   {
+    "from": "DRV3,outp",
+    "to": "RP3,p1"
+   },
+   {
+    "from": "DRV3,outn",
+    "to": "RN3,p1"
+   },
+   {
+    "from": "RP3,p2",
+    "to": "MZM3,vp"
+   },
+   {
+    "from": "RN3,p2",
+    "to": "MZM3,vn"
+   },
+   {
+    "from": "MZM3,pout",
+    "to": "OT3,p1"
+   },
+   {
+    "from": "RN2,p2",
+    "to": "CX2,p1"
+   },
+   {
+    "from": "CX2,p2",
+    "to": "RP3,p2"
+   },
+   {
+    "from": "TX4,p2",
+    "to": "GT4,p1"
+   },
+   {
+    "from": "TX4,p1",
+    "to": "CH4,inp"
+   },
+   {
+    "from": "CH4,out",
+    "to": "DRV4,inp"
+   },
+   {
+    "from": "DRV4,outp",
+    "to": "RP4,p1"
+   },
+   {
+    "from": "DRV4,outn",
+    "to": "RN4,p1"
+   },
+   {
+    "from": "RP4,p2",
+    "to": "MZM4,vp"
+   },
+   {
+    "from": "RN4,p2",
+    "to": "MZM4,vn"
+   },
+   {
+    "from": "MZM4,pout",
+    "to": "OT4,p1"
+   },
+   {
+    "from": "RN3,p2",
+    "to": "CX3,p1"
+   },
+   {
+    "from": "CX3,p2",
+    "to": "RP4,p2"
+   },
+   {
+    "from": "TX5,p2",
+    "to": "GT5,p1"
+   },
+   {
+    "from": "TX5,p1",
+    "to": "CH5,inp"
+   },
+   {
+    "from": "CH5,out",
+    "to": "DRV5,inp"
+   },
+   {
+    "from": "DRV5,outp",
+    "to": "RP5,p1"
+   },
+   {
+    "from": "DRV5,outn",
+    "to": "RN5,p1"
+   },
+   {
+    "from": "RP5,p2",
+    "to": "MZM5,vp"
+   },
+   {
+    "from": "RN5,p2",
+    "to": "MZM5,vn"
+   },
+   {
+    "from": "MZM5,pout",
+    "to": "OT5,p1"
+   },
+   {
+    "from": "RN4,p2",
+    "to": "CX4,p1"
+   },
+   {
+    "from": "CX4,p2",
+    "to": "RP5,p2"
+   },
+   {
+    "from": "TX6,p2",
+    "to": "GT6,p1"
+   },
+   {
+    "from": "TX6,p1",
+    "to": "CH6,inp"
+   },
+   {
+    "from": "CH6,out",
+    "to": "DRV6,inp"
+   },
+   {
+    "from": "DRV6,outp",
+    "to": "RP6,p1"
+   },
+   {
+    "from": "DRV6,outn",
+    "to": "RN6,p1"
+   },
+   {
+    "from": "RP6,p2",
+    "to": "MZM6,vp"
+   },
+   {
+    "from": "RN6,p2",
+    "to": "MZM6,vn"
+   },
+   {
+    "from": "MZM6,pout",
+    "to": "OT6,p1"
+   },
+   {
+    "from": "RN5,p2",
+    "to": "CX5,p1"
+   },
+   {
+    "from": "CX5,p2",
+    "to": "RP6,p2"
+   },
+   {
+    "from": "TX7,p2",
+    "to": "GT7,p1"
+   },
+   {
+    "from": "TX7,p1",
+    "to": "CH7,inp"
+   },
+   {
+    "from": "CH7,out",
+    "to": "DRV7,inp"
+   },
+   {
+    "from": "DRV7,outp",
+    "to": "RP7,p1"
+   },
+   {
+    "from": "DRV7,outn",
+    "to": "RN7,p1"
+   },
+   {
+    "from": "RP7,p2",
+    "to": "MZM7,vp"
+   },
+   {
+    "from": "RN7,p2",
+    "to": "MZM7,vn"
+   },
+   {
+    "from": "MZM7,pout",
+    "to": "OT7,p1"
+   },
+   {
+    "from": "RN6,p2",
+    "to": "CX6,p1"
+   },
+   {
+    "from": "CX6,p2",
+    "to": "RP7,p2"
+   },
+   {
+    "from": "TX8,p2",
+    "to": "GT8,p1"
+   },
+   {
+    "from": "TX8,p1",
+    "to": "CH8,inp"
+   },
+   {
+    "from": "CH8,out",
+    "to": "DRV8,inp"
+   },
+   {
+    "from": "DRV8,outp",
+    "to": "RP8,p1"
+   },
+   {
+    "from": "DRV8,outn",
+    "to": "RN8,p1"
+   },
+   {
+    "from": "RP8,p2",
+    "to": "MZM8,vp"
+   },
+   {
+    "from": "RN8,p2",
+    "to": "MZM8,vn"
+   },
+   {
+    "from": "MZM8,pout",
+    "to": "OT8,p1"
+   },
+   {
+    "from": "RN7,p2",
+    "to": "CX7,p1"
+   },
+   {
+    "from": "CX7,p2",
+    "to": "RP8,p2"
+   },
+   {
+    "from": "LASA,p2",
+    "to": "GLA,p1"
+   },
+   {
+    "from": "LASA,p1",
+    "to": "SPA1,p1"
+   },
+   {
+    "from": "SPA1,p2",
+    "to": "SPA2,p1"
+   },
+   {
+    "from": "SPA1,p3",
+    "to": "SPA3,p1"
+   },
+   {
+    "from": "SPA2,p2",
+    "to": "MZM1,pin"
+   },
+   {
+    "from": "SPA2,p3",
+    "to": "MZM2,pin"
+   },
+   {
+    "from": "SPA3,p2",
+    "to": "MZM3,pin"
+   },
+   {
+    "from": "SPA3,p3",
+    "to": "MZM4,pin"
+   },
+   {
+    "from": "LASB,p2",
+    "to": "GLB,p1"
+   },
+   {
+    "from": "LASB,p1",
+    "to": "SPB1,p1"
+   },
+   {
+    "from": "SPB1,p2",
+    "to": "SPB2,p1"
+   },
+   {
+    "from": "SPB1,p3",
+    "to": "SPB3,p1"
+   },
+   {
+    "from": "SPB2,p2",
+    "to": "MZM5,pin"
+   },
+   {
+    "from": "SPB2,p3",
+    "to": "MZM6,pin"
+   },
+   {
+    "from": "SPB3,p2",
+    "to": "MZM7,pin"
+   },
+   {
+    "from": "SPB3,p3",
+    "to": "MZM8,pin"
+   }
+  ],
+  "probes": [
+   {
+    "name": "tp1",
+    "at": "MZM1,pout",
+    "color": "#e6862c"
+   },
+   {
+    "name": "tp2",
+    "at": "MZM2,pout",
+    "color": "#5b8def"
+   },
+   {
+    "name": "tp3",
+    "at": "MZM3,pout",
+    "color": "#4fae62"
+   },
+   {
+    "name": "tp4",
+    "at": "MZM4,pout",
+    "color": "#c0504d"
+   },
+   {
+    "name": "tp5",
+    "at": "MZM5,pout",
+    "color": "#a78bfa"
+   },
+   {
+    "name": "tp6",
+    "at": "MZM6,pout",
+    "color": "#2aa6a6"
+   },
+   {
+    "name": "tp7",
+    "at": "MZM7,pout",
+    "color": "#c9a227"
+   },
+   {
+    "name": "tp8",
+    "at": "MZM8,pout",
+    "color": "#d96fa8"
+   }
+  ]
+ },
+ "analysis": {
+  "mode": "transient",
+  "t_stop": 1.1294117647058824e-08,
+  "points": 9600,
+  "dtmax": 3.1372549019607847e-13
+ },
+ "flow": {
+  "name": "800G-DR8: the best worst lane, 104 parameters by gradient",
+  "vars": {
+   "pA_mw": 30.0,
+   "pB_mw": 30.0,
+   "L1": 3.0,
+   "L2": 3.0,
+   "L3": 3.0,
+   "L4": 3.0,
+   "L5": 3.0,
+   "L6": 3.0,
+   "L7": 3.0,
+   "L8": 3.0
+  },
+  "set": {
+   "LASA.power": "pA_mw*1e-3",
+   "LASB.power": "pB_mw*1e-3",
+   "MZM1.vpi": "15/L1",
+   "MZM1.cel": "25e-15*L1",
+   "MZM1.il_db": "2 + 0.8*L1",
+   "MZM2.vpi": "15/L2",
+   "MZM2.cel": "25e-15*L2",
+   "MZM2.il_db": "2 + 0.8*L2",
+   "MZM3.vpi": "15/L3",
+   "MZM3.cel": "25e-15*L3",
+   "MZM3.il_db": "2 + 0.8*L3",
+   "MZM4.vpi": "15/L4",
+   "MZM4.cel": "25e-15*L4",
+   "MZM4.il_db": "2 + 0.8*L4",
+   "MZM5.vpi": "15/L5",
+   "MZM5.cel": "25e-15*L5",
+   "MZM5.il_db": "2 + 0.8*L5",
+   "MZM6.vpi": "15/L6",
+   "MZM6.cel": "25e-15*L6",
+   "MZM6.il_db": "2 + 0.8*L6",
+   "MZM7.vpi": "15/L7",
+   "MZM7.cel": "25e-15*L7",
+   "MZM7.il_db": "2 + 0.8*L7",
+   "MZM8.vpi": "15/L8",
+   "MZM8.cel": "25e-15*L8",
+   "MZM8.il_db": "2 + 0.8*L8"
+  },
+  "stateye": {
+   "rx_bw": "auto",
+   "rx_order": 4,
+   "taps": "auto",
+   "pre": "auto",
+   "dfe": "auto",
+   "method": "mmse",
+   "limits": true,
+   "use_pattern": true,
+   "s_noise": 0.0,
+   "ser": "auto",
+   "nx": 256,
+   "ny": 1024
+  },
+  "steps": [
+   {
+    "id": "eye",
+    "kind": "analysis",
+    "title": "Eight PAM4 eyes at TP2",
+    "analysis": {
+     "mode": "transient",
+     "t_stop": 1.1294117647058824e-08,
+     "points": 9600,
+     "dtmax": 3.1372549019607847e-13
+    },
+    "outputs": {
+     "m1": "oma_dbm(tp1) - tdecq(tp1)",
+     "m2": "oma_dbm(tp2) - tdecq(tp2)",
+     "m3": "oma_dbm(tp3) - tdecq(tp3)",
+     "m4": "oma_dbm(tp4) - tdecq(tp4)",
+     "m5": "oma_dbm(tp5) - tdecq(tp5)",
+     "m6": "oma_dbm(tp6) - tdecq(tp6)",
+     "m7": "oma_dbm(tp7) - tdecq(tp7)",
+     "m8": "oma_dbm(tp8) - tdecq(tp8)",
+     "rlm1": "rlm(tp1)",
+     "rlm2": "rlm(tp2)",
+     "rlm3": "rlm(tp3)",
+     "rlm4": "rlm(tp4)",
+     "rlm5": "rlm(tp5)",
+     "rlm6": "rlm(tp6)",
+     "rlm7": "rlm(tp7)",
+     "rlm8": "rlm(tp8)",
+     "worst": "min(m1, m2, m3, m4, m5, m6, m7, m8)"
+    },
+    "checks": []
+   },
+   {
+    "id": "opt",
+    "kind": "optimize",
+    "title": "Raise the worst lane",
+    "inner": [
+     "eye"
+    ],
+    "params": [
+     {
+      "inst": "TX*",
+      "param": "ffe_pre2",
+      "min": -0.1,
+      "max": 0.1
+     },
+     {
+      "inst": "TX*",
+      "param": "ffe_pre",
+      "min": -0.3,
+      "max": 0.1
+     },
+     {
+      "inst": "TX*",
+      "param": "ffe_post",
+      "min": -0.3,
+      "max": 0.1
+     },
+     {
+      "inst": "TX*",
+      "param": "ffe_post2",
+      "min": -0.1,
+      "max": 0.1
+     },
+     {
+      "inst": "TX*",
+      "param": "level1_shift",
+      "min": -0.1,
+      "max": 0.1
+     },
+     {
+      "inst": "TX*",
+      "param": "level2_shift",
+      "min": -0.1,
+      "max": 0.1
+     },
+     {
+      "inst": "DRV*",
+      "param": "peaking_db",
+      "min": 0.5,
+      "max": 10.0
+     },
+     {
+      "inst": "DRV*",
+      "param": "f_p1",
+      "min": 15000000000.0,
+      "max": 45000000000.0
+     },
+     {
+      "inst": "DRV*",
+      "param": "gain",
+      "min": 3.0,
+      "max": 30.0
+     },
+     {
+      "inst": "DRV*",
+      "param": "vsat_d",
+      "min": 1.5,
+      "max": 4.0
+     },
+     {
+      "inst": "MZM*",
+      "param": "vbias",
+      "min": "-40%",
+      "max": "40%"
+     },
+     {
+      "inst": "SP*",
+      "param": "split_ratio",
+      "min": 0.2,
+      "max": 0.8
+     },
+     {
+      "var": "L1",
+      "min": 1.0,
+      "max": 6.0
+     },
+     {
+      "var": "L2",
+      "min": 1.0,
+      "max": 6.0
+     },
+     {
+      "var": "L3",
+      "min": 1.0,
+      "max": 6.0
+     },
+     {
+      "var": "L4",
+      "min": 1.0,
+      "max": 6.0
+     },
+     {
+      "var": "L5",
+      "min": 1.0,
+      "max": 6.0
+     },
+     {
+      "var": "L6",
+      "min": 1.0,
+      "max": 6.0
+     },
+     {
+      "var": "L7",
+      "min": 1.0,
+      "max": 6.0
+     },
+     {
+      "var": "L8",
+      "min": 1.0,
+      "max": 6.0
+     },
+     {
+      "var": "pA_mw",
+      "min": 10.0,
+      "max": 50.0
+     },
+     {
+      "var": "pB_mw",
+      "min": 10.0,
+      "max": 50.0
+     }
+    ],
+    "objective": "min(m1, m2, m3, m4, m5, m6, m7, m8)",
+    "maximize": true,
+    "constraints": [
+     "pA_mw + pB_mw <= 60",
+     "rlm1 >= 0.95",
+     "rlm2 >= 0.95",
+     "rlm3 >= 0.95",
+     "rlm4 >= 0.95",
+     "rlm5 >= 0.95",
+     "rlm6 >= 0.95",
+     "rlm7 >= 0.95",
+     "rlm8 >= 0.95"
+    ],
+    "method": "gradient",
+    "iters": 100
+   }
+  ]
+ }
+}

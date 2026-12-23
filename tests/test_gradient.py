@@ -1,0 +1,360 @@
+"""Optimization by gradient: the derivatives (``photonflux.tape``, ``adjoint``,
+``smooth``, ``webapp/gradflow.py``) against finite differences and the app's own
+figures, and the search (``webapp/gradopt.py``) on problems with a known answer."""
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "webapp"), str(ROOT)]
+
+import eyemeasure  # noqa: E402
+import exprs  # noqa: E402
+import flow  # noqa: E402
+import gradflow  # noqa: E402
+import gradopt  # noqa: E402
+import simulate  # noqa: E402
+import wavesrc  # noqa: E402
+
+from photonflux import native, smooth  # noqa: E402
+from photonflux import tape as T  # noqa: E402
+from photonflux.adjoint import Adjoint  # noqa: E402
+from photonflux.engine import from_circulax  # noqa: E402
+from photonflux.tape import Var, gradient, value  # noqa: E402
+
+pytestmark = pytest.mark.skipif(native.compiler() is None, reason="no C compiler")
+
+BAUD = 53.125e9
+
+
+def _example(prefix):
+    path = next((ROOT / "webapp" / "examples").glob(f"{prefix}*.json"))
+    return json.loads(path.read_text())
+
+
+# -- the tape ------------------------------------------------------------------
+
+SOS = np.array([[0.2, 0.4, 0.2, 1.0, -0.6, 0.2], [1.0, 0.5, 0.0, 1.0, -0.3, 0.0]])
+
+
+@pytest.mark.parametrize("f, shapes", [
+    (lambda a, b: a + b * 2 - (3 - a) * b, [(3, 4), (4,)]),
+    (lambda a, b: a / b + 1.0 / b, [(3, 1), (4,)]),
+    (lambda a, b: a ** 3 + a ** b + 2.0 ** a, [(5,), (5,)]),
+    (lambda a: T.exp(-a) + T.log(a * a) + T.log10(a * a) + T.sqrt(a * a), [(4,)]),
+    (lambda a: T.sin(a) * T.cos(a) + T.absolute(a) + T.tail(a), [(6,)]),
+    (lambda a: T.total(a, 1) * T.mean(a) + T.mean(a, 1), [(3, 4)]),
+    (lambda a: T.running(a) * (T.most(a) - T.least(a)), [(7,)]),
+    (T.dot, [(3, 4), (4,)]), (T.dot, [(3, 4), (4, 2)]), (T.dot, [(4,), (4,)]),
+    (T.dot, [(3,), (3, 4)]),
+    (lambda a, b: T.solve(T.dot(a.T, a) + np.eye(4), b), [(6, 4), (4,)]),
+    (lambda a, b: T.join([a, b], 1), [(3, 2), (3, 4)]),
+    (lambda a: a[np.array([0, 2, 2])] * a[1:4], [(5,)]),
+    (lambda a: a.reshape(-1, 2) * np.array([1.0, 2.0]), [(6,)]),
+    (lambda a, b: T.lerp(a, b * 0.1 + np.array([0.2, 3.1, 1.5])), [(6,), (3,)]),
+    (lambda a: T.filtered(SOS, a), [(50,)]),
+    (lambda a: T.soft_most([a[0], a[1], a[2]], 0.3), [(3,)])])
+def test_derivatives_of_operations(f, shapes):
+    rng = np.random.default_rng(0)
+    at = [rng.normal(size=s) + 2.0 for s in shapes]
+    xs = [Var(a) for a in at]
+    y = f(*xs)
+    w = rng.normal(size=y.shape)
+    assert not isinstance(f(*at), Var)                       # plain values stay plain
+    np.testing.assert_allclose(f(*at), y.v, rtol=1e-14)
+    way = [rng.normal(size=s) for s in shapes]
+
+    def moved(h):
+        return float(np.sum(w * value(f(*(a + h * d for a, d in zip(at, way))))))
+
+    got = sum(float(np.sum(g * d)) for g, d in zip(gradient(T.total(y * w), xs), way))
+    assert got == pytest.approx((moved(1e-6) - moved(-1e-6)) / 2e-6, rel=1e-6)
+    # a derivative is linear in what it is weighted with
+    twice = gradient(T.total(y * w) * 2.0 + T.total(y * w), xs)
+    for a, b in zip(twice, gradient(T.total(y * w), xs)):
+        np.testing.assert_allclose(a, 3.0 * b, rtol=1e-12, atol=1e-300)
+
+
+# -- circuits ------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def ring():
+    """A ring modulator's transient (example 48), as a function of its parameters."""
+    circuit, meta, _ = simulate._get_circuit(
+        simulate.with_global_ui(_example("48")["schematic"]), 1e-8, None)
+    ui, steps = 1 / 106.25e9, 60 * 32
+    engine = from_circulax(circuit, tstep=ui / 32, tstop=60 * ui)
+    save, _ = engine.saved(["thru"])
+    run = Adjoint(engine, workers=4)
+    w = np.random.default_rng(0).normal(size=(steps + 1, len(save)))
+
+    def loss(params, **kw):
+        return T.total(w * run.transient(params, {}, t1=60 * ui, steps=steps, save=save, **kw))
+
+    return engine, loss
+
+
+@pytest.mark.parametrize("parts", [{}, {"parts": 3, "warm": 20 * 32}])
+def test_transient_derivatives(ring, parts):
+    engine, loss = ring
+    at = engine.params
+    theta = [Var(x) for x in at]
+    d = np.array([float(g) for g in gradient(loss(dict(enumerate(theta)), **parts), theta)])
+    size = np.abs(d * np.where(at == 0, 1.0, at))
+    for i in np.argsort(-size)[:4]:
+        h = 1e-6 * abs(at[i] or 1.0)
+        up, down = (float(loss({i: at[i] + s * h}, **parts)) for s in (1, -1))
+        assert d[i] == pytest.approx((up - down) / (2 * h), rel=1e-3)
+
+
+def test_threads_may_ask_at_once(ring):
+    engine, loss = ring
+    x = [Var(v) for v in engine.params[:6]]
+    y = loss(dict(enumerate(x)), parts=2, warm=20 * 32)
+    ways = [y * float(k + 1) for k in range(6)]
+    alone = [gradient(v, x) for v in ways]
+    with ThreadPoolExecutor(6) as pool:
+        together = list(pool.map(lambda v: gradient(v, x), ways))
+    alone = np.array(alone, float)
+    np.testing.assert_allclose(np.array(together, float), alone, atol=1e-11 * np.abs(alone).max())
+
+
+# -- eyes ----------------------------------------------------------------------
+
+def _wave(mode, bw, compression=0.0, symbols=600, **settings):
+    from scipy.signal import bessel, sosfilt
+
+    source = {"mode": mode, "order": 13, "sequence": "prbs+oma", "seed": 1, "ui": 1 / BAUD,
+              "tr": 0.3 / BAUD, "v0": 0.0, "v1": 1.0, **settings}
+    t = np.arange(symbols * 32) / 32 / BAUD
+    x = np.interp(t, *wavesrc.prbs_waveform(source, symbols / BAUD))
+    y = sosfilt(bessel(2, bw, fs=32, output="sos", norm="mag"), x - x[0]) + x[0]
+    levels = 4 if mode == "pam4" else 2
+    sent = np.rint(wavesrc._symbols(source, symbols) * (levels - 1)).astype(int)
+    return source, t, 1.0 + y - compression * (y - 0.5) ** 2, sent, levels
+
+
+def _eye(y, sent, levels):
+    return smooth.measure(y, sent, 32, levels=levels, ref=smooth.reference(BAUD, levels, {}),
+                          settle=18)
+
+
+@pytest.mark.parametrize("mode, bw, more, near", [
+    ("pam4", 0.5, {}, 0.08), ("pam4", 0.6, {"compression": 0.3}, 0.08),
+    ("nrz", 0.5, {}, 0.15)])
+def test_eye_figures_are_those_of_the_app(mode, bw, more, near):
+    source, t, y, sent, levels = _wave(mode, bw, symbols=1500, **more)
+    app = eyemeasure.measure({
+        "t": list(t), "values": list(y), "unit": "mW", "ui": 1 / BAUD, "levels": levels,
+        "skip_s": 16 / BAUD, "pattern": source, "cfg": {"nx": 256, "ny": 1024}})
+    eye = _eye(y, sent, levels)
+    assert float(eye.tdecq) == pytest.approx(app["tdecq_db" if levels == 4 else "tdec_db"], abs=near)
+    assert float(eye.oma) == pytest.approx(app["oma"], rel=0.02)
+    if levels == 4:
+        assert float(eye.rlm) == pytest.approx(flow._rlm(app["levels_raw"]), abs=0.01)
+
+
+@pytest.mark.parametrize("mode, bw", [("pam4", 0.5), ("pam4", 0.12), ("nrz", 0.5)])
+def test_derivatives_of_eye_figures(mode, bw):
+    """(at the lowest bandwidth the eye is closed: there is a figure all the same)"""
+    _, _, y, sent, levels = _wave(mode, bw, compression=0.2)
+    rng = np.random.default_rng(3)
+    way = 0.02 * np.convolve(rng.normal(size=len(y)), np.hanning(33) / 16, "same") \
+        + 0.05 * (y - y.mean()) ** 2
+    x = Var(y)
+    eye = _eye(x, sent, levels)
+    assert eye.closed == (bw == 0.12)
+    up, down = (_eye(y + s * 1e-3 * way, sent, levels) for s in (1, -1))
+    for name in ("tdecq", "oma", "er") + (("rlm",) if levels == 4 else ()):
+        change = (float(getattr(up, name)) - float(getattr(down, name))) / 2e-3
+        got, = gradient(getattr(eye, name), [x])
+        assert float(got @ way) == pytest.approx(change, rel=0.02, abs=2e-3), name
+
+
+# -- the search ----------------------------------------------------------------
+
+class Known:
+    """A problem of its own for search(): figures and constraints of numbers."""
+
+    rounded = False
+
+    def __init__(self, low, high, figures, slacks=lambda x: []):
+        self.low, self.high = np.array(low, float), np.array(high, float)
+        self.figures, self.slacks, self.rough, self.runs = figures, slacks, [], 0
+
+    def fit(self):
+        pass
+
+    def run(self, x, level):
+        self.runs += 1
+        x = x * (self.high - self.low) + self.low
+        return self.figures(x), self.slacks(x)
+
+    def solve(self, start, evals, rough=()):
+        z = (np.array(start, float) - self.low) / (self.high - self.low)
+        best, slope = gradopt.search(self, z, evals, rough=None if rough is None else list(rough))
+        return best.score(100.0), self.low + best.z * (self.high - self.low), slope
+
+
+def _suzuki(x):
+    f = (x[0] ** 2 + x[1] ** 2 + 2 * x[2] ** 2 + x[3] ** 2 - 5 * x[0] - 5 * x[1] - 21 * x[2]
+         + 7 * x[3])
+    return f, [8 - x[0] ** 2 - x[1] ** 2 - x[2] ** 2 - x[3] ** 2 - x[0] + x[1] - x[2] + x[3],
+               10 - x[0] ** 2 - 2 * x[1] ** 2 - x[2] ** 2 - 2 * x[3] ** 2 + x[0] + x[3],
+               5 - 2 * x[0] ** 2 - x[1] ** 2 - x[2] ** 2 - 2 * x[0] + x[1] + x[3]]
+
+
+@pytest.mark.parametrize("problem, start, best, evals", [
+    # Charalambous and Bandler: corners where two or three figures meet
+    (Known([-2] * 2, [3] * 2, lambda x: [x[0] ** 2 + x[1] ** 4, (2 - x[0]) ** 2 + (2 - x[1]) ** 2,
+                                         2 * T.exp(x[1] - x[0])]), [1, -0.1], 1.9522245, 20),
+    (Known([-3] * 2, [3] * 2, lambda x: [x[0] ** 4 + x[1] ** 2, (2 - x[0]) ** 2 + (2 - x[1]) ** 2,
+                                         2 * T.exp(x[1] - x[0])]), [2, 2], 2.0, 20),
+    # Rosen and Suzuki, with constraints
+    (Known([-3] * 4, [4] * 4, lambda x: [_suzuki(x)[0]], lambda x: _suzuki(x)[1]), [0] * 4,
+     -44.0, 40)])
+def test_search_finds_known_optima(problem, start, best, evals):
+    found, _, slope = problem.solve(start, evals)
+    assert found == pytest.approx(best, abs=1e-3)
+    assert problem.runs <= evals and np.abs(slope).max() < 1e-2
+
+
+def test_a_thousand_parameters():
+    """Sixteen quadratics of 1,000 parameters: the largest falls a thousandfold."""
+    rng = np.random.default_rng(0)
+    n, parts = 1000, []
+    for _ in range(16):
+        a = rng.normal(size=(20, n)) / np.sqrt(n) * 10 ** rng.uniform(-1, 1, n)
+        parts.append((a, rng.uniform(0.3, 0.7, n)))
+    problem = Known([0] * n, [1] * n, lambda x: [
+        T.total(T.dot(a, x - z) ** 2) + 0.1 * (x[k] - 0.5) ** 2 for k, (a, z) in enumerate(parts)])
+    start = rng.uniform(0.2, 0.8, n)
+    first = max(float(v) for v in problem.figures(start))
+    found, _, _ = problem.solve(start, 30)
+    assert found < 2e-3 * first
+
+
+def test_ripples_are_found_and_stepped_over():
+    """The bend is much slower than the ripple on it; its slope is no guide."""
+    problem = Known([0] * 2, [1] * 2, lambda x: [
+        (x[0] - 0.7) ** 2 + 3 * (x[1] - 0.2 * x[0]) ** 2 + 2e-3 * T.sin(2000 * x[0]),
+        0.5 * (x[1] + 0.1) ** 2])
+    found, x, _ = problem.solve([0.2, 0.9], 100, rough=None)
+    assert problem.rough == [0]
+    assert found < 0.016 and x[0] == pytest.approx(0.7, abs=0.06)
+
+
+def test_a_start_at_a_limit_and_a_design_that_fails():
+    class Half(Known):
+        def run(self, x, level):
+            out = super().run(x, level)
+            return None if float(value(x)[0]) > 0.6 else out      # no answer there
+
+    problem = Half([0] * 2, [1] * 2, lambda x: [(x[0] - 0.9) ** 2 + (x[1] - 0.5) ** 2])
+    found, x, _ = problem.solve([0.0, 1.0], 40)
+    assert x[0] == pytest.approx(0.6, abs=0.02) and x[1] == pytest.approx(0.5, abs=0.02)
+
+
+# -- flows ---------------------------------------------------------------------
+
+def _link(**step):
+    """Example 10, an MZM link, to be optimized from a poor bias."""
+    doc = _example("10")
+    doc["schematic"]["instances"]["MZM1"]["settings"]["vbias"] = 0.45
+    fl = {"name": "link", "vars": {"power_mw": 2.0},
+          "set": {"LAS1.power": "power_mw*1e-3"},
+          "steps": [{"id": "eye", "kind": "analysis", "title": "eye", "checks": [],
+                     "analysis": {**doc["analysis"], "mode": "transient", "t_stop": 80e-10},
+                     "outputs": {"swing": "pk2pk(vout)", "ripple": "std(vout)",
+                                 "both": "min(swing, 2*ripple)"}},
+                    {"id": "opt", "kind": "optimize", "title": "opt", "inner": ["eye"],
+                     "method": "gradient", "iters": 24, "maximize": True, "objective": "swing",
+                     "params": [{"var": "power_mw", "min": 1.0, "max": 3.0},
+                                {"inst": "MZM*", "param": "vbias", "min": "-50%", "max": "150%"}],
+                     **step}]}
+    return doc["schematic"], fl
+
+
+def _flow(sch, fl):
+    return simulate.run({"schematic": sch, "analysis": {"mode": "flow", "flow": fl}})
+
+
+def test_flow_optimizes_by_gradient():
+    """Variables, wildcards and shares of a value; the app has the last word."""
+    sch, fl = _link(constraints=["power_mw <= 2.5"])
+    res = _flow(sch, fl)
+    assert res["ok"], res.get("error")
+    step = res["flow"]["steps"][1]
+    assert step["status"] == "ok", step.get("error")
+    params = {p["name"]: p for p in step["params"]}
+    assert set(params) == {"power_mw", "MZM1.vbias"}
+    assert params["MZM1.vbias"]["min"] == pytest.approx(0.225)
+    assert params["power_mw"]["value"] == pytest.approx(2.5, rel=5e-3)     # at its limit
+    assert params["power_mw"]["value"] <= 2.5
+    history = [h["obj"] for h in step["history"] if h.get("obj") is not None]
+    assert history[-1] > 1.3 * history[0] and len(history) <= 24
+    # what is reported is what the app's own solver finds
+    sch["instances"]["MZM1"]["settings"]["vbias"] = params["MZM1.vbias"]["value"]
+    fl["vars"]["power_mw"] = params["power_mw"]["value"]
+    fl["steps"] = fl["steps"][:1]
+    again = _flow(sch, fl)["flow"]["vars"]["swing"]
+    assert again == pytest.approx(res["flow"]["vars"]["swing"], rel=1e-6)
+
+
+def test_derivatives_through_a_flow():
+    sch, fl = _link()
+    fl["vars"]["load"] = 1000.0
+    fl["set"]["RL1.R"] = "load"
+    runner = flow._Runner(sch, fl, [])
+    at = {k: float(v) for k, v in fl["vars"].items()}
+    chain = gradflow.Chain(runner, ["eye"], at, {}, workers=2)
+    x = {k: Var(v) for k, v in at.items()}
+    out = chain(x, {})
+    for name in ("swing", "ripple", "both"):
+        assert float(out[name]) > 0
+        for k, d in zip(x, gradient(out[name], list(x.values()))):
+            h = 1e-4 * at[k]
+            up, down = (float(value(chain({**at, k: at[k] + s * h}, {})[name])) for s in (1, -1))
+            assert float(d) == pytest.approx((up - down) / (2 * h), rel=1e-3), (name, k)
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"objective": "loudest"}, "loudest"), ({"constraints": ["swing == 1"]}, "constraint")])
+def test_mistakes_in_a_gradient_step_are_named(change, message):
+    res = _flow(*_link(**change))
+    assert message in json.dumps(res["flow"]["steps"][1]) or message in str(res.get("error"))
+
+
+def test_what_has_no_derivative_is_said():
+    sch, fl = _link()
+    fl["steps"][0]["analysis"]["noise"] = {"seeds": 1}
+    step = _flow(sch, fl)["flow"]["steps"][1]
+    assert step["status"] == "failed" and "transient noise" in step["error"]
+    assert "Bayesian or Nelder-Mead" in step["error"]
+
+
+def test_minimum_of_several_outputs():
+    """min(a, b) compares values; min(trace) is over time."""
+    x = np.linspace(0.0, 1.0, 5)
+    funcs = exprs._make_funcs(x)
+    assert funcs["min"](x) == 0.0 and funcs["max"](3.0, 1.0, 2.0) == 3.0
+    np.testing.assert_array_equal(funcs["min"](x, 1.0 - x), np.minimum(x, 1.0 - x))
+
+
+def test_optimize_mode_by_gradient():
+    """A ring modulator's TDECQ, in the panel that has no flow."""
+    doc = _example("46")
+    analysis = {**doc["analysis"], "mode": "optimize", "optimize": {
+        "params": [{"inst": "RING1", "param": "lambda_res_nm", "min": 1309.98, "max": 1310.06},
+                   {"inst": "RING*", "param": "kappa2", "min": "-60%", "max": "120%"}],
+        "objective": "tdecq:popt", "maximize": False, "iters": 30, "method": "gradient"}}
+    analysis.pop("link", None)
+    res = simulate.run({"schematic": doc["schematic"], "analysis": analysis})
+    assert res["ok"], res.get("error")
+    found = res["optim"]
+    assert found["best_obj"] < 0.5 * found["history"][0] and found["evals"] <= 30
+    json.dumps(res)

@@ -39,7 +39,7 @@ native = ["ziglang"]
 photonflux = "photonflux.cli:main"
 
 [tool.setuptools]
-packages = ["photonflux", "photonflux.engine"]
+packages = ["photonflux", "photonflux.engine", "photonflux.nojax"]
 
 [tool.setuptools.package-data]
 photonflux = ["pdk_sources.json"]

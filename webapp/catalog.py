@@ -2576,6 +2576,7 @@ def _waveform_source(wt, wv):
         constraint = (signals.p1 - signals.p2) - v_val
         return {"p1": s.i_src, "p2": -s.i_src, "i_src": constraint}, {}
 
+    WaveformSource._pf_table = (wt, wv)     # for photonflux.engine
     return WaveformSource
 
 
@@ -3207,24 +3208,10 @@ def _fiber_nl_field(poles, res, d, gamma: float, dz: float, n_seg: int):
 # low frequency, rolling off as sinc^4 above (see wavesrc.noise_bank).
 # ---------------------------------------------------------------------------
 
-def _noise_reader(bank, dt_n):
-    import jax.numpy as jnp
-
-    # No variance "restoration" for the interpolation: the 1/3 of the sample
-    # variance it removes is the sinc^4 roll-off of the PSD across the band,
-    # whose low-frequency level is already exactly S -- scaling by sqrt(3/2)
-    # lifted that flat part, where a receiver integrates, by 1.5x.
-    bank_c = jnp.asarray(bank)
-    tn = jnp.arange(bank.shape[1]) * dt_n
-
-    def nval(t, seed_idx):
-        row = jnp.take(bank_c,
-                       jnp.clip(jnp.asarray(seed_idx).astype(jnp.int32),
-                                0, bank_c.shape[0] - 1), axis=0)
-        return jnp.interp(t, tn, row)
-
-    return nval
-
+# No variance "restoration" for the interpolation: the 1/3 of the sample
+# variance it removes is the sinc^4 roll-off of the PSD across the band, whose
+# low-frequency level is already exactly S -- scaling by sqrt(3/2) lifted that
+# flat part, where a receiver integrates, by 1.5x.
 
 def _cw_laser_noisy(bank, dt_n):
     """CW laser with RIN (amplitude) and/or linewidth (phase) noise.
@@ -3242,11 +3229,12 @@ def _cw_laser_noisy(bank, dt_n):
     import jax.numpy as jnp
     from circulax.components.base_component import Signals, States, source
 
+    from photonflux.tables import lookup
+
     # two rows per seed (RIN even, phase odd) — _make_noisy allocates seeds*2
     assert bank.shape[0] % 2 == 0, "cwn noise bank must have an even row count"
     n_seeds = max(bank.shape[0] // 2, 1)
-    tn = jnp.arange(bank.shape[1]) * dt_n
-    # RIN: white samples, linearly interpolated (see _noise_reader)
+    # RIN: white samples, linearly interpolated
     rin_c = jnp.asarray(bank)
     # Phase walk: cumulative sum of the *raw* unit-variance increments — the
     # sampled walk points are exact, so no interp-variance restoration is
@@ -3267,18 +3255,19 @@ def _cw_laser_noisy(bank, dt_n):
         linewidth_hz: float = 0.0,
         ref_wavelength_nm: float = 0.0,
         seed_idx: float = 0.0,
+        dt_noise: float = dt_n,
     ) -> tuple[dict, dict]:
-        k = jnp.clip(jnp.asarray(seed_idx).astype(jnp.int32), 0, n_seeds - 1)
+        k = jnp.clip(seed_idx, 0, n_seeds - 1)
         # RIN amplitude noise on the even row
         sigma = jnp.where(rin_db < 0.0,
-                          jnp.sqrt(10.0 ** (rin_db / 10.0) / (2.0 * dt_n)),
+                          jnp.sqrt(10.0 ** (rin_db / 10.0) / (2.0 * dt_noise)),
                           0.0)
-        n_rin = jnp.interp(t, tn, jnp.take(rin_c, 2 * k, axis=0))
+        n_rin = lookup(t, dt_noise, rin_c, 2 * k)
         rel = jnp.maximum(1.0 + sigma * n_rin, 1e-6)
         # Phase noise (Wiener walk) on the odd row; step std sqrt(2*pi*dnu*dt_n)
         phi_scale = jnp.sqrt(2.0 * jnp.pi * jnp.maximum(linewidth_hz, 0.0)
-                             * dt_n)
-        phi_n = phi_scale * jnp.interp(t, tn, jnp.take(walk, 2 * k + 1, axis=0))
+                             * dt_noise)
+        phi_n = phi_scale * lookup(t, dt_noise, walk, 2 * k + 1)
         # WDM carrier offset in the shared baseband frame (see cx.cw_laser);
         # select the never-zero reference before dividing
         ref_safe = jnp.where(ref_wavelength_nm > 0.0,
@@ -3298,7 +3287,9 @@ def _photodiode_noisy(bank, dt_n):
     import jax.numpy as jnp
     from circulax.components.base_component import Signals, States, source
 
-    nval = _noise_reader(bank, dt_n)
+    from photonflux.tables import lookup
+
+    bank_c = jnp.asarray(bank)
     q_e = 1.602176634e-19
 
     @source(ports=("po_p", "po_n", "an", "cat"), states=("x1", "x2"))
@@ -3313,6 +3304,7 @@ def _photodiode_noisy(bank, dt_n):
         isat: float = 0.0,
         Yopt: float = 1.0,
         seed_idx: float = 0.0,
+        dt_noise: float = dt_n,
     ) -> tuple[dict, dict]:
         e = signals.po_p - signals.po_n
         i_opt = Yopt * e
@@ -3328,7 +3320,8 @@ def _photodiode_noisy(bank, dt_n):
         # knocks Newton over, while physically the noise amplitude is
         # quasi-static within a step.
         i_qs = jax.lax.stop_gradient(jnp.maximum(iph.real, 0.0))
-        i_shot = jnp.sqrt(q_e * i_qs / dt_n) * nval(t, seed_idx)
+        i_shot = (jnp.sqrt(q_e * i_qs / dt_noise)
+                  * lookup(t, dt_noise, bank_c, seed_idx))
         f_x1 = s.x1 - (iph + i_shot)
         f_x2 = s.x2 - s.x1
         i_bw = s.x2.real
@@ -3352,7 +3345,9 @@ def _apd_noisy(bank, dt_n):
     import jax.numpy as jnp
     from circulax.components.base_component import Signals, States, source
 
-    nval = _noise_reader(bank, dt_n)
+    from photonflux.tables import lookup
+
+    bank_c = jnp.asarray(bank)
     q_e = 1.602176634e-19
 
     @source(ports=("po_p", "po_n", "an", "cat"), states=("x1", "x2"))
@@ -3371,6 +3366,7 @@ def _apd_noisy(bank, dt_n):
         isat: float = 0.0,
         Yopt: float = 1.0,
         seed_idx: float = 0.0,
+        dt_noise: float = dt_n,
     ) -> tuple[dict, dict]:
         e = signals.po_p - signals.po_n
         i_opt = Yopt * e
@@ -3390,7 +3386,8 @@ def _apd_noisy(bank, dt_n):
         F = k_ion * Mc + (2.0 - 1.0 / Mc) * (1.0 - k_ion)
         i_prim_qs = jax.lax.stop_gradient(jnp.maximum(i_prim, 0.0))
         s_over_2q = i_prim_qs * Mc * Mc * F + jnp.maximum(Idk_surf, 0.0)
-        i_shot = jnp.sqrt(q_e * s_over_2q / dt_n) * nval(t, seed_idx)
+        i_shot = (jnp.sqrt(q_e * s_over_2q / dt_noise)
+                  * lookup(t, dt_noise, bank_c, seed_idx))
         f_x1 = s.x1 - (i_mult + i_shot)
         f_x2 = s.x2 - s.x1
         i_bw = s.x2.real
@@ -3413,7 +3410,9 @@ def _tia_noisy(bank, dt_n):
     import jax.numpy as jnp
     from circulax.components.base_component import Signals, States, source
 
-    nval = _noise_reader(bank, dt_n)
+    from photonflux.tables import lookup
+
+    bank_c = jnp.asarray(bank)
 
     @source(ports=("inp", "out"), states=("i_vg", "x1", "x2", "i_out"))
     def TIAMacroNoisy(
@@ -3425,9 +3424,11 @@ def _tia_noisy(bank, dt_n):
         vmax: float = 0.0,
         in_noise: float = 0.0,
         seed_idx: float = 0.0,
+        dt_noise: float = dt_n,
     ) -> tuple[dict, dict]:
         tau = 0.6436 / (2.0 * jnp.pi * jnp.maximum(f3db, 1.0))
-        i_n = in_noise * jnp.sqrt(1.0 / (2.0 * dt_n)) * nval(t, seed_idx)
+        i_n = (in_noise * jnp.sqrt(1.0 / (2.0 * dt_noise))
+               * lookup(t, dt_noise, bank_c, seed_idx))
         v_tgt = -gain_ohm * (s.i_vg + i_n)
         f_x1 = s.x1 - v_tgt
         f_x2 = s.x2 - s.x1
@@ -3476,8 +3477,9 @@ def _ase_src_noisy(bank, dt_n):
     import jax.numpy as jnp
     from circulax.components.base_component import Signals, States, source
 
+    from photonflux.tables import lookup
+
     bank_c = jnp.asarray(bank)
-    tn = jnp.arange(bank.shape[1]) * dt_n
     n_seeds = max(bank.shape[0] // 2, 1)
 
     @source(ports=("pin", "pout"), states=("i_out",))
@@ -3487,11 +3489,13 @@ def _ase_src_noisy(bank, dt_n):
         t: float,
         s_ase_dbm_hz: float = -135.0,
         seed_idx: float = 0.0,
+        dt_noise: float = dt_n,
     ) -> tuple[dict, dict]:
-        sigma = jnp.sqrt(10.0 ** (s_ase_dbm_hz / 10.0) * 1e-3 / (2.0 * dt_n))
-        k = jnp.clip(jnp.asarray(seed_idx).astype(jnp.int32), 0, n_seeds - 1)
-        nr = jnp.interp(t, tn, jnp.take(bank_c, 2 * k, axis=0))
-        ni = jnp.interp(t, tn, jnp.take(bank_c, 2 * k + 1, axis=0))
+        sigma = jnp.sqrt(10.0 ** (s_ase_dbm_hz / 10.0) * 1e-3
+                         / (2.0 * dt_noise))
+        k = jnp.clip(seed_idx, 0, n_seeds - 1)
+        nr = lookup(t, dt_noise, bank_c, 2 * k)
+        ni = lookup(t, dt_noise, bank_c, 2 * k + 1)
         nval = sigma * (nr + 1j * ni)
         return {"pin": signals.pin, "pout": s.i_out,     # matched input
                 "i_out": signals.pout - (signals.pin + nval)}, {}

@@ -128,6 +128,8 @@ class _Scalars:
             return b if ka == 1 else a
         if ka == -1 or kb == -1:
             return self.neg(b if ka == -1 else a)
+        if a == b and self.nodes[a][0] == "sqrt({})":     # |E|^2
+            return self.nodes[a][1]
         return self.op("{} * {}", a, b)
 
     def over(self, a: int, b: int) -> int:
@@ -164,6 +166,8 @@ class _Writer:
 
     def __init__(self) -> None:
         self.s = _Scalars()
+        # functions handled as a whole, by name (jnp.linalg.solve: LAPACK)
+        self.calls: dict[str, Any] = {"solve": self.solve}
 
     def literal(self, x: Any, dtype: Any) -> tuple:
         x = np.asarray(x)
@@ -201,6 +205,9 @@ class _Writer:
         name, p, s = eqn.primitive.name, eqn.params, self.s
         out = eqn.outvars[0].aval
         if name in CALLS and CALLS[name] in p:
+            special = self.calls.get(p.get("name"))
+            if special is not None:
+                return special(*args)
             inner = p[CALLS[name]]
             return self.run(getattr(inner, "jaxpr", inner), args,
                             getattr(inner, "consts", ()))
@@ -297,16 +304,7 @@ class _Writer:
                 out[(0, *i)], out[(1, *i)] = fn(*(int(a[i]) for a in parts))
             return out[0], out[1]
 
-        def mul(a, b, c, d):
-            return (s.minus(s.times(a, c), s.times(b, d)),
-                    s.plus(s.times(a, d), s.times(b, c)))
-
-        def div(a, b, c, d):
-            if s.known(d) == 0:
-                return s.over(a, c), s.over(b, c)
-            norm = s.plus(s.times(c, c), s.times(d, d))
-            x, y = mul(a, b, c, s.neg(d))
-            return s.over(x, norm), s.over(y, norm)
+        mul, div = self.cmul, self.cdiv
 
         def exp(a, b):
             size = s.op("exp({})", a)
@@ -319,6 +317,28 @@ class _Writer:
             for _ in range(abs(n)):
                 x, y = mul(x, y, a, b)
             return (x, y) if n >= 0 else div(s.one, s.zero, x, y)
+
+        def tanh(a, b):
+            x, y = s.op("tanh({})", a), s.op("tan({})", b)
+            return div(x, y, s.one, s.times(x, y))
+
+        def root(a, b):
+            """The principal root."""
+            size = s.op("sqrt({})", s.plus(s.times(a, a), s.times(b, b)))
+            big = s.op("sqrt({})", s.times(s.const(0.5),
+                                           s.plus(size, s.op("fabs({})", a))))
+            small = s.select(s.op("(double)({} > {})", big, s.zero),
+                             s.over(s.times(s.const(0.5), b), big), s.zero)
+            right = s.op("(double)({} >= {})", a, s.zero)
+            sign = s.select(s.op("(double)({} < {})", b, s.zero), s.const(-1.0), s.one)
+            return (s.select(right, big, s.times(sign, small)),
+                    s.select(right, small, s.times(sign, big)))
+
+        def extreme(a, b, c, d):                   # by real part, then imaginary
+            than = _COMPARE["gt" if name == "max" else "lt"]
+            more = [s.op(f"(double)({{}} {than} {{}})", *x) for x in ((a, c), (b, d))]
+            first = s.select(s.op("(double)({} == {})", a, c), more[1], more[0])
+            return s.select(first, a, c), s.select(first, b, d)
 
         if name == "abs":
             return _each(lambda a, b: s.op("sqrt({})", s.plus(
@@ -334,13 +354,72 @@ class _Writer:
               "add_any": lambda a, b, c, d: (s.plus(a, c), s.plus(b, d)),
               "sub": lambda a, b, c, d: (s.minus(a, c), s.minus(b, d)),
               "neg": lambda a, b: (s.neg(a), s.neg(b)), "mul": mul, "div": div,
-              "exp": exp, "integer_pow": power,
+              "exp": exp, "integer_pow": power, "tanh": tanh, "sqrt": root,
+              "max": extreme, "min": extreme,
+              "sin": lambda a, b: (
+                  s.times(s.op("sin({})", a), s.op("cosh({})", b)),
+                  s.times(s.op("cos({})", a), s.op("sinh({})", b))),
+              "cos": lambda a, b: (
+                  s.times(s.op("cos({})", a), s.op("cosh({})", b)),
+                  s.neg(s.times(s.op("sin({})", a), s.op("sinh({})", b)))),
               "log": lambda a, b: (
                   s.op("0.5 * log({})", s.plus(s.times(a, a), s.times(b, b))),
                   s.op("atan2({}, {})", b, a))}.get(name)
         if fn is None:
             raise Unavailable(f"complex primitive {name}")
         return pair(fn)
+
+    def cmul(self, a: int, b: int, c: int, d: int) -> tuple[int, int]:
+        s = self.s
+        return (s.minus(s.times(a, c), s.times(b, d)),
+                s.plus(s.times(a, d), s.times(b, c)))
+
+    def cdiv(self, a: int, b: int, c: int, d: int) -> tuple[int, int]:
+        s = self.s
+        if s.known(d) == 0:
+            return s.over(a, c), s.over(b, c)
+        norm = s.plus(s.times(c, c), s.times(d, d))
+        x, y = self.cmul(a, b, c, s.neg(d))
+        return s.over(x, norm), s.over(y, norm)
+
+    def solve(self, a: tuple, b: tuple) -> list:
+        """x of a x = b, one matrix: elimination with partial pivoting, whose
+        row exchanges are selections."""
+        s = self.s
+        n = a[0].shape[-1]
+        if a[0].ndim != 2:
+            raise Unavailable("a batch of linear systems")
+        shape, cplx = b[0].shape, a[1] is not None or b[1] is not None
+        parts = [[np.full(x[0].shape, s.zero) if i is None else i for i in x]
+                 for x in (a, b)]
+        rows = [[(int(re[i, j]), int(im[i, j])) for re, im in
+                 ((r.reshape(n, -1), i_.reshape(n, -1)) for r, i_ in parts)
+                 for j in range(re.shape[1])] for i in range(n)]
+        for k in range(n):
+            def size(i):
+                x, y = rows[i][k]
+                return s.plus(s.op("fabs({})", x), s.op("fabs({})", y))
+
+            for i in range(k + 1, n):
+                swap = s.op("(double)({} > {})", size(i), size(k))
+                rows[k], rows[i] = (
+                    [tuple(s.select(swap, u, v) for u, v in zip(x, y))
+                     for x, y in zip(*pair)]
+                    for pair in ((rows[i], rows[k]), (rows[k], rows[i])))
+            for i in range(k + 1, n):
+                f = self.cdiv(*rows[i][k], *rows[k][k])
+                rows[i] = [x if j <= k else tuple(
+                    s.minus(u, v) for u, v in zip(x, self.cmul(*f, *rows[k][j])))
+                    for j, x in enumerate(rows[i])]
+        out = np.empty((2, n, len(rows[0]) - n), np.int64)
+        for j in range(out.shape[2]):
+            for i in reversed(range(n)):
+                x = rows[i][n + j]
+                for k in range(i + 1, n):
+                    x = tuple(s.minus(u, v) for u, v in
+                              zip(x, self.cmul(*rows[i][k], *map(int, out[:, k, j]))))
+                out[:, i, j] = self.cdiv(*x, *rows[i][i])
+        return [(out[0].reshape(shape), out[1].reshape(shape) if cplx else None)]
 
     def power(self, a: int, n: int) -> int:
         s = self.s
@@ -853,6 +932,11 @@ def compiler() -> tuple[str, ...] | None:
                 return (path,)
         except (OSError, subprocess.TimeoutExpired):
             pass
+    return zig()
+
+
+def zig() -> tuple[str, ...] | None:
+    """The ``ziglang`` package's C compiler, which targets any platform."""
     if importlib.util.find_spec("ziglang"):
         return (sys.executable, "-m", "ziglang", "cc")
     return None

@@ -18,6 +18,7 @@ examples: [examples/ibis_ami/README.md](../examples/ibis_ami/README.md).
 | [`photonflux/rfnet.py`](../photonflux/rfnet.py) | analog channels as ABCD cascades: causal RLGC lines, pads, bumps, vias, stubs; terminated transfer V(load)/V(source) with every re-reflection, S-parameters, causal impulse |
 | [`models/ibis_ami/`](../models/ibis_ami/) | photonflux's own models (`pf_tx`, `pf_rx`) and `ami_host` |
 | [`webapp/amilink.py`](../webapp/amilink.py) | the web app's IBIS-AMI Tx source and Rx report |
+| [`photonflux/ami_export.py`](../photonflux/ami_export.py), [`webapp/amiexport.py`](../webapp/amiexport.py) | [writing a circuit out as a model](#exporting-a-circuit-as-a-model) |
 
 ### What PyAMI does, and what photonflux does itself
 
@@ -290,6 +291,66 @@ What did it: a 5 V driver swing limit with high gain (57) and little CTLE
 old −0.25 bound. Pulling both inner levels slightly inward (−0.301 /
 +0.296) lifts RLM from ~0.93 to 0.97. The swing limit ends at its bound,
 so the driver's linear range remains the binding resource.
+
+## Exporting a circuit as a model
+
+photonflux also writes models: any link on the canvas, optics included, becomes
+an IBIS-AMI model that other people can open in their signal-integrity tool.
+
+* App: **Export as IBIS-AMI model…** in the main menu (or the command
+  palette). Pick the source the tool takes over, the probe that is the output,
+  the kind of model and the parameters to offer; the download is a zip.
+* Command line: `python -m photonflux ami export link.json --out my_model`,
+  with `--input PAT1 --output vout --output-n voutn --kind rx|tx|redriver
+  --param MZM1.length=0.5:3 --platform linux-x86_64` as needed.
+* Python: `photonflux.ami_export.export(circuit, folder, ...)` on an engine
+  circuit ([`photonflux/engine`](../photonflux/engine)).
+
+**What is in the model.** The circuit itself. The same device equations the app
+solves are written out as C, with a sparse solver and no other dependencies, and
+`AMI_GetWave` steps them with the tool's waveform in place of the chosen source.
+A waveform of ±0.5 V swings the source over the levels it has in the schematic.
+The circuit starts settled at the waveform's first value.
+
+`AMI_Init` returns a linear model of the circuit for statistical analysis. It is
+the average response to a rising and a falling edge between the two rails,
+corrected by least squares on 768 random symbols. It is exact for linear
+circuits. For nonlinear ones no linear model is close: on example 12's dispersive
+link with square-law detection it misses 33 % of the signal's rms, and the best
+possible linear fit misses 25–31 %. Use the time-domain flow for those.
+
+**Kinds.** `rx` takes the channel's waveform. `tx` takes the tool's ideal
+stimulus. `redriver` is a receiver followed by a pass-through transmitter
+(`<name>_out`), for an optical link in the middle of an electrical one; its
+`.ibs` has a `[Repeater Pin]`.
+
+**Platforms.** With `pip install photonflux[native]` (zig) one export contains
+libraries for Linux x86-64 and arm64, Windows x86-64 and macOS arm64 and x86-64.
+With only the system's C compiler it contains the one for this machine. The C
+source is always included. Only the library for this machine is run and checked.
+
+**Time step.** The step is halved until halving it once more changes the output
+by less than 0.5 %. A sample interval longer than the step is divided.
+
+**The check.** Every export runs the compiled model over 400 UI of the source's
+own pattern and compares it with the app's transient at half the time step:
+
+| example | source → output | rms difference | speed |
+|---|---|---|---|
+| 02 MZM link with NMOS driver | VIN1 → vout | 0.28 % | 54 µs/UI |
+| 10 PRBS NRZ MZM eye | PAT1 → vout | 0.04 % | 72 µs/UI |
+| 12 C-band fiber link | PAT1 → vout | 0.34 % | 309 µs/UI |
+| 13 CTLE copper channel | PAT1 → vout | 0.30 % | 17 µs/UI |
+| 43 WDM through an SOA | PAT3 → vout3 | 0.45 % | 1.65 ms/UI |
+| 54 near-package optics | TX1 → vrx | 0.50 % | 833 µs/UI |
+
+(Apple M-series, one core.) The result is in the dialog and in the model's `README.txt`.
+
+**Limits.** SKY130 and other PDK transistors are not in the engine yet. The
+model returns no clock times: clock recovery and equalization belong to the
+tool or to another model in the chain. Noise of the circuit is reported as
+`Rx_Noise` and not added to the waveform. Other sources of the schematic keep
+their own patterns, repeated.
 
 ## Building
 

@@ -397,7 +397,7 @@ class Handler(BaseHTTPRequestHandler):
             progress.PROGRESS.request_cancel()
             self._json({"ok": True})
             return
-        if route not in ("/api/run", "/api/upload", "/api/upload_va",
+        if route not in ("/api/run", "/api/upload", "/api/upload_va", "/api/ami_export",
                          "/api/schematic", "/api/eyemeasure", "/api/tutorials"):
             self._json({"error": "not found"}, 404)
             return
@@ -476,21 +476,29 @@ class Handler(BaseHTTPRequestHandler):
             with _RUN_LOCK:
                 self._json(self._upload_va(payload))
             return
-        result = self._run(payload)
+        work = None
+        if route == "/api/ami_export":
+            import amiexport
+            if "export" not in payload:         # what the dialog can offer
+                self._json(amiexport.offer(payload))
+                return
+            work = amiexport.run
+        result = self._run(payload, work)
         self._json(result, 200 if result.get("ok") else
                    (503 if result.get("_timeout") else 422))
 
     @staticmethod
-    def _run(payload: dict) -> dict:
-        """Run one simulation, serialized by _RUN_LOCK. When a wall-clock
+    def _run(payload: dict, work=None) -> dict:
+        """Run one simulation (or ``work``), serialized by _RUN_LOCK. When a wall-clock
         limit is set, the solve runs in a worker that keeps holding the lock
         until it finishes, so a timed-out run never corrupts the shared
         circuit caches — the next request queues behind it. A timed-out run
         is asked to stop the way the Stop button does (it ends at its next
         transient save point or flow step); one still queued never starts."""
+        work = work or simulate.run
         if _RUN_TIMEOUT_S <= 0:
             with _RUN_LOCK:
-                return simulate.run(payload)
+                return work(payload)
         box: dict = {}
         gate = threading.Lock()   # orders the worker's start/finish vs timeout
 
@@ -501,7 +509,7 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     box["started"] = True
                 try:
-                    box["result"] = simulate.run(payload)
+                    box["result"] = work(payload)
                 except Exception as exc:  # defensive: worker must not vanish
                     box["result"] = {"ok": False,
                                      "error": f"{type(exc).__name__}: {exc}"}

@@ -436,6 +436,16 @@ class _CtypesExecutor:
             self.lib.AMI_Close(self.handle)
             self.handle = ctypes.c_void_p()
 
+    def unload(self) -> None:
+        """Close, and give the library back: Windows does not delete its file
+        while it is loaded."""
+        import _ctypes
+
+        self.close()
+        free = getattr(_ctypes, "FreeLibrary", None) or _ctypes.dlclose
+        free(self.lib._handle)
+        self.lib = self._gw = None
+
 
 def _clock_list(clk: np.ndarray) -> np.ndarray:
     end = np.flatnonzero(clk == -1.0)
@@ -665,6 +675,13 @@ class AmiModel:
             self._exec.close()
             self._exec = None
 
+    def unload(self) -> None:
+        """Close, and unload a library that ran in this process."""
+        if isinstance(self._exec, _CtypesExecutor):
+            self._exec.unload()
+            self._exec = None
+        self.close()
+
     def __enter__(self) -> "AmiModel":
         return self
 
@@ -789,7 +806,9 @@ class LibraryEntry:
 
 
 def _ibis_entries(ibs: Path, source: str, prefix: str = "") -> list[LibraryEntry]:
-    """Every [Algorithmic Model] executable of an .ibs file that exists."""
+    """Every [Algorithmic Model] executable of an .ibs file that exists, after
+    this machine's build if one lies beside it (``<ibs name>-<os-arch>.so``,
+    as photonflux.ami_export writes: IBIS has no name for a Mac library)."""
     import logging
 
     from pyibisami.ibis.parser import parse_ibis_file
@@ -799,7 +818,9 @@ def _ibis_entries(ibs: Path, source: str, prefix: str = "") -> list[LibraryEntry
     out = []
     for mname, model in (d.get("models") or {}).items():
         kind = "tx" if str(model.mtype).lower() in ("output", "i/o") else "rx"
-        for (_os, _bits), files in model.executables:
+        files_ = [files for _platform, files in model.executables]
+        files_[:0] = [(f"{ibs.stem}-{host_platform().tag}.so", f[1]) for f in files_[:1]]
+        for files in files_:
             dll, ami = ibs.parent / files[0], ibs.parent / files[1]
             if not dll.exists() or not ami.exists():
                 continue

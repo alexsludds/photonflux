@@ -991,6 +991,7 @@ Signals, waveforms & link post-processing
   linkpost.py        BER/Q/bathtub link report, RX LS-EQ, pulse/COM, eye metric
   amilink.py         the IBIS-AMI Tx source and Rx report
   amiexport.py       a schematic as an IBIS-AMI model (/api/ami_export)
+  layouts.py         a schematic's photonic layout and back (/api/layout)
   exprs.py           derived-trace expression engine (whitelisted AST)
   optimize.py        the Optimize mode: Nelder-Mead + FD sensitivities, or gradient
   bayesopt.py        BoTorch Bayesian optimizer (flow Optimize, method bayes)

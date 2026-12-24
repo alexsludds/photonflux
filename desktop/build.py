@@ -114,11 +114,17 @@ def build(work):
     next(installs.glob("cpython-3.12.13-*")).rename(runtime)
     python = runtime / "bin/python3"
     run("uv", "pip", "install", "--python", python, "--break-system-packages",
-        "--link-mode", "copy", ".[eye,bo]")
+        "--link-mode", "copy", ".[eye,bo,layout]")
     # bosdi 0.1.11's wheel searches the producer's Pixi environment for libc++.
-    shim = next((runtime / "lib/python3.12/site-packages").glob("osdi_shim_nb*.so"))
+    site = runtime / "lib/python3.12/site-packages"
+    shim = next(site.glob("osdi_shim_nb*.so"))
     run("install_name_tool", "-change", "@rpath/libc++.1.dylib", "/usr/lib/libc++.1.dylib", shim)
     run("codesign", "--force", "--sign", "-", shim)
+    # KLayout's file format plugins look for its libraries in their own folder, not
+    # in the one above. (It loads those first, which hides that.)
+    for plugin in (site / "klayout/db_plugins").glob("*.dylib"):
+        run("install_name_tool", "-add_rpath", "@loader_path/..", plugin)
+        run("codesign", "--force", "--sign", "-", plugin)
     run(python, "-B", "-X", "utf8", "-c",
         "from photonflux import ami_build; step = ami_build.build_photonflux(); assert step.ok, step",
         cwd=root, env=dict(os.environ, CC="clang",
@@ -129,7 +135,6 @@ def build(work):
     subprocess.run([python, "-m", "compileall", "-q", "-j", "0", "--invalidation-mode",
                     "unchecked-hash", runtime, root / "photonflux", root / "webapp"],
                    check=False, stdout=subprocess.DEVNULL)
-    site = runtime / "lib/python3.12/site-packages"
     shutil.rmtree(site / "torch/include")      # C++ headers; the deepest paths
     check_mac_linkage(app)
     # Ad-hoc signature (no Developer ID): Apple Silicon expects a sealed bundle,

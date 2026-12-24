@@ -676,3 +676,17 @@ pre.modal-body { margin: 0; font: 12px/1.6 var(--mono); tab-size: 4; padding-top
   .link-grid, .keys { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition: none !important; } }
+
+/* Layout tab */
+.lay { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); height: 100%; }
+#tab-layout.active { height: 100%; }
+.lay-stage { position: relative; min-height: 220px; overflow: hidden; border-right: 1px solid var(--line); }
+.lay-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.lay-stage canvas:active { cursor: grabbing; }
+.lay-size { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--ink-3); pointer-events: none; }
+.lay-side { overflow: auto; padding: 14px 16px; }
+.lay-side h3 { margin: 16px 0 4px; font-size: 13px; }
+.lay-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.lay-ok { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; }
+.lay-list { margin: 4px 0 0; padding-left: 18px; }
+@media (max-width: 760px) { .lay { grid-template-columns: 1fr; height: auto; } .lay-stage { height: 300px; border-right: 0; } }

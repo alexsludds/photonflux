@@ -10,6 +10,8 @@
               this machine, `list` every model and where it can run, `info`
               one model's parameters, `host-image` a Linux container host,
               `export` a schematic as a model
+  layout      `draw` a testbench's photonic devices with gdsfactory, `read` a
+              layout back: lengths, parasitics and what is joined to what
 """
 from __future__ import annotations
 
@@ -202,6 +204,48 @@ def cmd_ami(args) -> int:
     return 2
 
 
+def cmd_layout(args) -> int:
+    """Draw a testbench's photonic part, or measure a layout of it."""
+    import json
+    from pathlib import Path
+
+    if not _webapp("layout"):
+        return 2
+    try:
+        import layouts
+        from photonflux.layout import LayoutError
+
+        doc = json.loads(Path(args.testbench).read_text())
+        sch = doc.get("schematic") or doc
+        out = layouts.process(sch, Path(args.gds).read_bytes() if args.layout_cmd == "read" else None)
+    except (ImportError, LayoutError, OSError, ValueError) as exc:
+        print(f"layout {args.layout_cmd}: {exc}", file=sys.stderr)
+        return 2
+    if args.layout_cmd == "draw":
+        path = Path(args.out or f"{Path(args.testbench).stem}.gds")
+        path.write_bytes(out["gds"])
+        print(f"wrote {path}")
+    if args.after:
+        after = {**doc, "schematic": out["schematic"]} if "schematic" in doc else out["schematic"]
+        Path(args.after).write_text(json.dumps(after, indent=1))
+        print(f"wrote {args.after}")
+    r = out["report"]
+    print(f"{r['size_um'][0]:g} x {r['size_um'][1]:g} um, {r['band']} band")
+    for w in r["waveguides"]:
+        drawn = f"{w['schematic_um']:.3f} um" if w["through"] else "direct"
+        now = f"{w['length_um']:.3f} um" if w.get("length_um") is not None else "missing"
+        print(f"  {w['from']} to {w['to']}: {now} ({drawn} in the schematic)")
+    for n in r["nets"]:
+        for b in n["branches"]:
+            print(f"  {b['pin']}: {_fmt(b['ohm'])} Ohm, {_fmt(b['pH'])} pH, "
+                  f"{_fmt(n['pad_fF'] + n['pin_fF'])} fF")
+    for note in r["notes"]:
+        print(f"  note: {note}")
+    for p in r["problems"]:
+        print(f"  PROBLEM: {p}")
+    return 1 if r["problems"] else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="photonflux")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -243,9 +287,22 @@ def main(argv: list[str] | None = None) -> int:
                         "(default: all this machine can)")
     h = asub.add_parser("host-image", help="build the Docker host for Linux models")
     h.add_argument("platform", choices=["linux/amd64", "linux/386", "linux/arm64"])
+    lay = sub.add_parser("layout", help="photonic layouts: draw one, or read one back")
+    lsub = lay.add_subparsers(dest="layout_cmd", required=True)
+    for name, about in (("draw", "lay out a testbench's photonic devices as GDS"),
+                        ("read", "measure a layout and compare it with its testbench; "
+                                 "exits 1 if they are not joined alike")):
+        d = lsub.add_parser(name, help=about)
+        d.add_argument("testbench", help="testbench JSON saved by the web app")
+        if name == "read":
+            d.add_argument("gds", help="GDS file, edited or not")
+        else:
+            d.add_argument("-o", "--out", metavar="GDS", help="file to write (default: ./NAME.gds)")
+        d.add_argument("--after", metavar="JSON",
+                       help="write the testbench with the layout's lengths and parasitics here")
     args = ap.parse_args(argv)
     return {"doctor": cmd_doctor, "flow": cmd_flow, "ami": cmd_ami,
-            "pdk": cmd_pdk}[args.cmd](args)
+            "pdk": cmd_pdk, "layout": cmd_layout}[args.cmd](args)
 
 
 if __name__ == "__main__":

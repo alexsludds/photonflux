@@ -157,6 +157,9 @@ volts).
 - **A version without a server:** `python webapp/browser/build.py site` writes static
   files that simulate, edited circuits too, in the visitor's browser
   ([The browser version](docs/browser.md)).
+- **Layouts:** the photonic part of a schematic as a gdsfactory layout, read back with
+  its waveguide lengths, couplings, pads and wires, edited or not, and put into the
+  schematic to simulate again ([From schematic to layout and back](docs/layout.md)).
 - **Sweeps on any analysis** — turn on **Sweep** in the Simulate view: sweep one or two parameters over any plot-producing analysis and
   overlay the runs (shaded by step, or a distinct hue per run). The legacy fast
   DC-sweep and AC parameter-sweep paths are absorbed into it.
@@ -309,6 +312,7 @@ photonflux/       Python package — the circulax bridge (the only simulator)
   ami_export.py   writes a circuit out as an IBIS-AMI model
   adjoint.py, tape.py, smooth.py   derivatives of a transient, of numpy code
                   and of the eye's figures of merit
+  layout/         schematic to photonic layout and back (gdsfactory, KLayout)
   cli.py          `python -m photonflux doctor` / `flow <testbench.json>` / `ami ...`
 webapp/           browser schematic editor + stdlib simulation server
   server.py       serves the static UI and POST /api/run (single origin)

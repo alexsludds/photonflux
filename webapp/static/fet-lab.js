@@ -81,7 +81,7 @@ const fetTables = (() => {               // the four tables side by side, for sp
 //   free    names of the nodes to solve; every other node is a source
 //   source  { name: volts, or Float64Array of volts per step }
 //   fets    [{ kind, w, d, g, s, b }]   w in microns
-//   parts   [{ c or r, a, b }]
+//   parts   [{ c or r, a, b }], or [{ l, rs, a, b }]: an inductor with its series resistance, which must not be zero
 //   start   { node: volts }             a guess for the operating point
 // Returns the voltages of all nodes, per step, and `flow(name)`, the current out of a source.
 function fetTransient({ free, source, fets, parts = [], start = {}, h, steps }) {
@@ -89,7 +89,9 @@ function fetTransient({ free, source, fets, parts = [], start = {}, h, steps }) 
   const wave = names.map(() => new Float64Array(steps)), given = names.map(k => source[k]), max = Math.max, abs = Math.abs;
   const V = new Float64Array(N), I = new Float64Array(N), Q = new Float64Array(N), G = new Float64Array(N * N), C = new Float64Array(N * N);
   const Q0 = new Float64Array(N), I0 = new Float64Array(N), J = new Float64Array(n * n), r = new Float64Array(n), o = new Float64Array(16);
-  const F = fets.map(f => ({ ...f, d: at[f.d], g: at[f.g], s: at[f.s], b: at[f.b], sign: f.kind === "p" ? -1 : 1 })), P = parts.map(p => ({ ...p, a: at[p.a], b: at[p.b] }));
+  const F = fets.map(f => ({ ...f, d: at[f.d], g: at[f.g], s: at[f.s], b: at[f.b], sign: f.kind === "p" ? -1 : 1 })), P = parts.filter(p => p.l === undefined).map(p => ({ ...p, a: at[p.a], b: at[p.b] }));
+  const coils = parts.filter(p => p.l !== undefined).map(p => ({ ...p, a: at[p.a], b: at[p.b], amps: 0, volts: 0, y: 0, kept: 0 }));   // a conductance y and a kept current per step
+  const wind = (rate, lag) => { for (const c of coils) { c.y = 1 / (c.rs + rate * c.l); c.kept = c.y * (c.amps * (rate * c.l - (lag ? c.rs : 0)) + (lag ? c.volts : 0)); } };
   function load() {
     I.fill(0); Q.fill(0); G.fill(0); C.fill(0);
     for (const { kind, w, d: dd, g, s: ss, b, sign } of F) {
@@ -110,10 +112,16 @@ function fetTransient({ free, source, fets, parts = [], start = {}, h, steps }) 
       K[a] += y; K[b] -= y;
       M[a * N + a] += x; M[b * N + b] += x; M[a * N + b] -= x; M[b * N + a] -= x;
     }
+    for (const { a, b, y, kept } of coils) {
+      const amps = (V[a] - V[b]) * y + kept;
+      I[a] += amps; I[b] -= amps;
+      G[a * N + a] += y; G[b * N + b] += y; G[a * N + b] -= y; G[b * N + a] -= y;
+    }
     for (let i = 0; i < n; i++) { I[i] += 1e-9 * V[i]; G[i * N + i] += 1e-9; }
   }
   // Newton on I + (Q - Q0) * rate + lag = 0
   function solve(rate, lag) {
+    wind(rate, lag);
     for (let turn = 0; turn < 60; turn++) {
       load();
       for (let i = 0; i < n; i++) {
@@ -141,11 +149,12 @@ function fetTransient({ free, source, fets, parts = [], start = {}, h, steps }) 
     }
     return false;
   }
+  const settle = () => { for (const c of coils) { c.volts = V[c.a] - V[c.b]; c.amps = c.volts * c.y + c.kept; } };
   const flows = names.slice(n).map(() => new Float64Array(steps));
   let good = true;
   for (let i = 0; i < N; i++) V[i] = i < n ? start[names[i]] ?? .9 : given[i].length ? given[i][0] : given[i];
   good = solve(0) && good;
-  load(); Q0.set(Q); I0.fill(0);
+  load(); Q0.set(Q); I0.fill(0); settle();
   for (let k = 0; k < steps; k++) {
     if (k) {
       for (let i = n; i < N; i++) if (given[i].length) V[i] = given[i][k];
@@ -157,6 +166,7 @@ function fetTransient({ free, source, fets, parts = [], start = {}, h, steps }) 
         if (i >= n) flows[i - n][k] = I[i] + dq;
         I0[i] = i < n ? I[i] : dq;
       }
+      settle();
       for (let i = 0; i < N; i++) Q0[i] = Q[i];
     } else for (let i = n; i < N; i++) flows[i - n][k] = I[i];
     for (let i = 0; i < N; i++) wave[i][k] = V[i];
@@ -188,7 +198,8 @@ function fetBody(vgs, vds, vsb = 0) {
 //   fets    [{ w, d, g, s, m }]     m from fetBody or fetAt (then the source must be ac ground)
 //   noisy   leave a resistor out of the noise with quiet: true
 // `at(f, inject)` gives node voltages for currents { node: amps } into nodes; `back(f, node)` gives the
-// transfer from a current into each node to the voltage of `node`; both read by re[i], im[i], i = index(name).
+// transfer from a current into each node to the voltage of `node`, or to a sum [[node, re, im]] of voltages
+// with those weights; both read by re[i], im[i], i = index(name).
 function fetAc({ nodes, parts, fets = [] }) {
   const n = nodes.length, at = new Map(nodes.map((k, i) => [k, i])), of = k => at.has(k) ? at.get(k) : -1;
   const G = new Float64Array(n * n), C = new Float64Array(n * n), coils = [], sources = [];
@@ -216,7 +227,7 @@ function fetAc({ nodes, parts, fets = [] }) {
     if (ready === f) return;
     ready = f;
     const w = 2 * Math.PI * f;
-    for (let k = 0; k < n * n; k++) { R[k] = G[k]; X[k] = w * C[k]; }
+    for (let i = 0; i < n; i++) for (let j = Math.max(0, i - band), end = Math.min(n, i + band + 1); j < end; j++) { const k = i * n + j; R[k] = G[k]; X[k] = w * C[k]; }
     for (const [a, b, l, rs] of coils) {
       const q = 1 / (rs * rs + w * w * l * l || 1e-18), x = rs * q, y = -w * l * q;
       pair(R, a, b, x); pair(X, a, b, y);
@@ -246,7 +257,7 @@ function fetAc({ nodes, parts, fets = [] }) {
   out.back = (f, node) => {
     factor(f);
     re.fill(0); im.fill(0);
-    re[of(node)] = 1;
+    if (typeof node === "string") re[of(node)] = 1; else for (const [k, a, b] of node) { re[of(k)] += a; im[of(k)] += b; }
     for (let i = 0; i < n; i++) { for (let j = Math.max(0, i - band); j < i; j++) take(i, j * n + i, j); divide(i); }
     for (let i = n - 1; i >= 0; i--) for (let j = i + 1; j < Math.min(n, i + band + 1); j++) take(i, j * n + i, j);
     return out;

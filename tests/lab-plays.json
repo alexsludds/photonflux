@@ -221,7 +221,22 @@
       [{"n": 12}, {"n": 8}],
       [{"casc": true}, {"n": 10}],
       [{"n": 10}],
-      [{"n": 6, "w": 60}, {"vgs": 0.9}, {"pad": 1.25}, {"lift": 1.4}]
+      [{"n": 6, "w": 60}, {"vgs": 0.9}, {"pad": 1.25}, {"lift": 1.4}],
+   [{"rd": 40}, {"rd": 30}, {"cells": 1}, {"cells": 4}, {"rd": 35}]
+    ]
+  },
+  "dm": {
+    "card": "A driver inside the modulator",
+    "needs": ["fet", "amp", "tw"],
+    "names": ["DM_CHAPTERS", "dmRun", "DM_KNOBS", "dmStats"],
+    "moves": [
+      [{"w": 80}, {"w": 120}],
+      [{"n": 2}, {"n": 6}],
+      [{"zg": 60}, {"zg": 90}],
+      [{"rh": 25}, {"rh": 15}],
+      [{"taper": -0.5}, {"taper": 0.5}],
+      [{"steer": 2}, {"steer": 3}, {"rh": 25}], [{"dope": 2}, {"dope": 3}, {"zd": 105}],
+      [{"n": 8, "w": 240}, {"len": 3, "zg": 90}, {"taper": 0.5}, {"steer": 3, "rh": 20}, {"dope": 3, "zd": 105}]
     ]
   },
   "lc": {

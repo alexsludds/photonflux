@@ -20,6 +20,7 @@ literals evaluated as floats, ``__builtins__`` emptied.
 from __future__ import annotations
 
 import ast
+import functools
 import re as _re
 
 import numpy as np
@@ -65,13 +66,18 @@ def _make_funcs(x: np.ndarray) -> dict:
         p = (np.abs(np.fft.rfft(yu - yu.mean())) ** 2) * 2.0 * dt / n
         return _Spectrum(f[1:], p[1:])
 
+    def extreme(of_one, of_two):
+        """min(), max(): of a trace, or point by point of several values."""
+        return lambda *a: of_one(a[0]) if len(a) == 1 else functools.reduce(of_two, a)
+
     return {
         "db": lambda y: 20.0 * np.log10(np.maximum(np.abs(y), 1e-300)),
         "dbp": lambda y: 10.0 * np.log10(np.maximum(np.abs(y), 1e-300)),
         "abs": np.abs, "mag": np.abs, "abs2": lambda y: np.abs(y) ** 2,
         "sqrt": np.sqrt, "log10": np.log10, "log": np.log, "exp": np.exp,
         "sin": np.sin, "cos": np.cos, "tan": np.tan,
-        "min": np.min, "max": np.max, "mean": np.mean, "std": np.std,
+        "min": extreme(np.min, np.minimum), "max": extreme(np.max, np.maximum),
+        "mean": np.mean, "std": np.std,
         "rms": lambda y: float(np.sqrt(np.mean(np.square(y)))),
         "pk2pk": lambda y: float(np.max(y) - np.min(y)),
         "deriv": lambda y: np.gradient(np.asarray(y, float), x),

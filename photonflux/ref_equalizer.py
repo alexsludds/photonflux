@@ -594,7 +594,7 @@ def ffe_lms(wvf, samples_per_symbol: float, n_taps: int = 5, n_pre: int = 1,
                     dfe_b=[float(v / a0) for v in g], decisions=d, span=a0)
 
 
-def _known_oma(eye, wvf, samples_per_symbol: float, symbols) -> None:
+def _known_oma(eye, wvf, samples_per_symbol: float, symbols, dfe: bool = False) -> None:
     """Measure the OMAs of stateye's ``eye`` again, on the ``symbols`` sent.
 
     802.3 takes OMA_outer in the middle 2 UI of runs of 7 threes and 6 zeros.
@@ -602,6 +602,9 @@ def _known_oma(eye, wvf, samples_per_symbol: float, symbols) -> None:
     eye holds false runs that have not settled, and its OMA reads low (7 % on
     a 19 GHz driver at 53 GBd, or 0.3 dB of TDECQ). Here stateye gets the
     pattern instead. Its slicing stays if ``wvf`` does not follow the pattern.
+
+    The levels "xp" are read between two equal symbols. That is right where a DFE's
+    feedback switches, so with ``dfe`` they are read in the middle of the second.
     """
     from stateye.measurements.waveform_analysis import (
         compute_oma_outer, compute_value_at_crossing)
@@ -624,7 +627,7 @@ def _known_oma(eye, wvf, samples_per_symbol: float, symbols) -> None:
         compute_oma_outer(s, d, x, at, samples_per_symbol, m, counts,
                           three_run_length=three, zero_run_length=zero,
                           suffix=suffix)
-    between = np.interp((at[1:] + at[:-1]) / 2, np.arange(x.size), x)
+    between = s[1:] if dfe else np.interp((at[1:] + at[:-1]) / 2, np.arange(x.size), x)
     for level, name in enumerate(("zero", "one", "two", "three")):
         compute_value_at_crossing(between, d, level, f"{name}_level_xp", m, counts)
     top, bottom = m["three_level_xp"], m["zero_level_xp"]
@@ -639,7 +642,8 @@ def _known_oma(eye, wvf, samples_per_symbol: float, symbols) -> None:
 
 def eye_tdecq(wvf, dt_sec: float, datarate_gbps: float, *, nx: int = 512,
               ny: int = 2048, s_noise: float = 0.0, ser: float = 4.56e-4,
-              ceq: float = 1.0, symbols=None, oma_reference=None):
+              ceq: float = 1.0, symbols=None, oma_reference=None,
+              dfe: bool = False):
     """stateye's PAM-4 analysis of ``wvf`` [mW] -> ``(eye, measurements)``.
 
     stateye puts the OMA of the eye it is given into the TDECQ formula.
@@ -649,7 +653,8 @@ def eye_tdecq(wvf, dt_sec: float, datarate_gbps: float, *, nx: int = 512,
 
     With the transmitted ``symbols`` (as :func:`ffe_mmse` takes them) the OMA
     is measured on the runs that were sent; without them, on the runs stateye
-    decides, which a closed eye gets wrong.
+    decides, which a closed eye gets wrong. ``dfe`` says that ``wvf`` holds a
+    DFE's feedback.
     """
     from stateye import IdealEye
 
@@ -661,7 +666,7 @@ def eye_tdecq(wvf, dt_sec: float, datarate_gbps: float, *, nx: int = 512,
     eye.set_tdecq_ser(ser)
     eye.add_data(wvf, "mW")
     if symbols is not None:
-        _known_oma(eye, wvf, 1.0 / (datarate_gbps * 1e9 * dt_sec), symbols)
+        _known_oma(eye, wvf, 1.0 / (datarate_gbps * 1e9 * dt_sec), symbols, dfe)
     m = dict(eye.get_measurements())
     for family, oma in (oma_reference or {}).items():
         m[f"tdecq_{family}"] += 10 * np.log10(oma / m[f"oma_{family}"])
@@ -770,7 +775,7 @@ def ffe_tdecq_optimal(wvf, dt_sec: float, datarate_gbps: float,
                     dt_sec, datarate_gbps, nx=nx, ny=ny,
                     s_noise=tdecq_s_noise, ser=tdecq_ser,
                     ceq=noise_enhancement(c), symbols=symbols,
-                    oma_reference=oma_reference)
+                    oma_reference=oma_reference, dfe=bool(n_dfe))
                 if evals["oma"] == "auto":
                     evals["oma"] = common_family(
                         {"oma_outer": oma_reference["outer"]}, m)

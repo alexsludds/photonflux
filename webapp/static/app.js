@@ -2703,10 +2703,10 @@ function collectAnalysisBase() {
     const params = $("an-op-params").value.split(",")
       .map((s) => s.trim()).filter(Boolean)
       .map((tok) => {
-        const mm = tok.match(/^(\w+)\.(\w+)\s*=\s*([^:]+):(.+)$/);
-        return mm && { inst: mm[1], param: mm[2],
-                       min: parseSI(mm[3].trim()), max: parseSI(mm[4].trim()) };
-      }).filter((p) => p && !isNaN(p.min) && !isNaN(p.max));
+        const mm = tok.match(/^([\w*?]+)\.(\w+)\s*=\s*([^:]+):(.+)$/);
+        // (a range that makes no sense goes along: the server says what is wrong)
+        return mm && { inst: mm[1], param: mm[2], min: flowBound(mm[3]), max: flowBound(mm[4]) };
+      }).filter(Boolean);
     const obj = $("an-op-obj").value.trim();
     return {
       mode: "optimize",
@@ -2718,6 +2718,7 @@ function collectAnalysisBase() {
         // omatdec included, is a quantity to maximize. NB "omatdec" must not
         // match the "tdec" test — OMA - TDEC is maximized.
         maximize: !(obj.startsWith("ber") || obj.startsWith("tdec")),
+        method: $("an-op-method").value,
         iters: parseInt($("an-op-iters").value) || 30,
         aggregate: $("an-op-agg").value,
       },
@@ -2815,10 +2816,12 @@ function applyAnalysis(a) {
     if (a.points) $("an-op-points").value = a.points;
     const o = a.optimize || {};
     $("an-op-obj").value = o.objective || "";
+    $("an-op-method").value = o.method || "nelder-mead";
     $("an-op-iters").value = o.iters || 30;
     $("an-op-agg").value = o.aggregate || "worst";
     $("an-op-params").value = (o.params || []).map((p) =>
-      `${p.inst}.${p.param}=${analysisNumber(p.min)}:${analysisNumber(p.max)}`).join(", ");
+      `${p.inst}.${p.param}=${[p.min, p.max].map((v) =>
+        (typeof v === "string" ? v : analysisNumber(v))).join(":")}`).join(", ");
   } else if (a.mode === "noise") {
     if (a.f_start) $("an-nq-fstart").value = analysisNumber(a.f_start);
     if (a.f_stop) $("an-nq-fstop").value = analysisNumber(a.f_stop);
@@ -4094,8 +4097,8 @@ function renderLink() {
     link: lastResult?.link, pulse: lastResult?.pulse });
   if (opt) {
     const rows = opt.best.map((b, i) =>
-      `<tr><th>${b.inst}.${b.param}</th><td>${fmtSI(b.value)}</td>
-       <td class="num">${isFinite(opt.sens[i]) ? opt.sens[i].toExponential(2) : "—"}</td></tr>`)
+      `<tr><th>${b.inst}.${b.param}</th><td>${flowParamFmt(b.value)}</td>
+       <td class="num">${Number.isFinite(opt.sens[i]) ? opt.sens[i].toExponential(2) : "—"}</td></tr>`)
       .join("");
     const div = document.createElement("div");
     div.className = "link-grid";
@@ -4103,7 +4106,7 @@ function renderLink() {
       <table class="kv">
         <tr><th>Objective</th><td colspan="2">${opt.objective},
           ${opt.maximize ? "maximized" : "minimized"}</td></tr>
-        <tr><th>Best value</th><td colspan="2"><b>${fmtSI(opt.best_obj)}</b>
+        <tr><th>Best value</th><td colspan="2"><b>${flowParamFmt(opt.best_obj)}</b>
           after ${opt.evals} ${opt.corners
             ? `points &times; ${opt.evals_per_point} corners` : "runs"}</td></tr>
         ${opt.corners ? `<tr><th>${opt.aggregate} of</th><td colspan="2">${

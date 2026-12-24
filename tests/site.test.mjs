@@ -41,6 +41,30 @@ for (const { id, group } of examples) {
   });
 }
 
+test("an uploaded S-parameter file is a channel", { skip }, () => {
+  // a 50 ohm line that loses 6 dB at 20 GHz
+  const rows = Array.from({ length: 81 }, (_, k) => {
+    const f = k * 0.5, s21 = -6 * f / 20, turn = ((-360 * f * 0.05 + 180) % 360) - 180;
+    return `${f} -60 0 ${s21} ${turn} ${s21} ${turn} -60 0`;
+  });
+  const [, reply] = app.answer("POST", "/api/upload", JSON.stringify(
+    { name: "line.s2p", content: `# GHz S DB R 50\n${rows.join("\n")}\n` }));
+  const { id } = JSON.parse(reply);
+  const part = (type, settings = {}) => ({ type, settings });
+  const answer = run({
+    schematic: {
+      instances: { V: part("vdc", { V: 1 }), R1: part("resistor", { R: 50 }), R2: part("resistor", { R: 50 }),
+        CH: part("s2p_channel", { file: id }), G: part("ground") },
+      wires: [["V,p1", "R1,p1"], ["R1,p2", "CH,inp"], ["CH,out", "R2,p1"], ["R2,p2", "G,p1"], ["V,p2", "G,p1"]],
+      probes: [{ name: "in_v", at: "V,p1" }, { name: "out_v", at: "CH,out" }] },
+    analysis: { mode: "ac", f_start: 1e9, f_stop: 4e10, points: 60 } });
+  assert.ok(answer.ok, answer.error);
+  // its loss, half of it left by the source's divider, and half by the block's S21/2
+  const gain = answer.traces.find((t) => t.name.startsWith("gain"));
+  const at = answer.x.findIndex((f) => f >= 2e10);
+  assert.ok(Math.abs(gain.values[at] - (-6 * answer.x[at] / 2e10 - 12.04)) < 0.2, `${gain.values[at]} dB`);
+});
+
 test("a flow searches by gradient", { skip }, () => {
   const { schematic, flow } = load(find("48_").id);
   const search = flow.steps.find((s) => s.kind === "optimize");

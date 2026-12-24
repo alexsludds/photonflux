@@ -455,7 +455,7 @@ brings the tab's own analysis back. Steps share **flow variables**:
     `max(...)` objective and each constraint slack gets its own GP, and the
     acquisition samples the min/max of those -- the worst-margin objective is
     kinked, its terms are smooth. Needs `pip install -e '.[bo]'`.
-  * `gradient` (example 65: 104 parameters): follows the derivatives by every
+  * `gradient` (example 66: 104 parameters): follows the derivatives by every
     parameter, which cost about one more run however many there are, up to
     1,000. It runs on the C engine and improves the design it starts from; the
     app's own solver checks the result. See [Optimizing by gradient](../docs/gradients.md).

@@ -34,14 +34,15 @@ stops where it cannot help:
 
 ## Measured
 
-On a 12-core M-series laptop, with other work running:
+On a 12-core M-series laptop with more or less other work running, which the times
+depend on. *Found* is what the app's own solver says of the best design:
 
 | Flow | Parameters | Objective at the start | Found | Evaluations | Time |
 |---|---|---|---|---|---|
-| Example 65, eight DR8 lanes: worst OMA − TDECQ | 104 | −4.65 dBm, seven RLM limits missed | +1.10 dBm, all met | 55 | 4 min |
-| Example 48, 106 GBd ring: worst of four margins | 5 | −1.68 | −1.17 | 69 | 34 s |
+| Example 66, eight DR8 lanes: worst OMA − TDECQ | 104 | −4.65 dBm, seven RLM limits missed | +1.09 dBm, all met | 57 | 2.5 to 4.5 min |
+| Example 48, 106 GBd ring: worst of four margins | 5 | −1.68 | −1.19 | 56 | 28 to 42 s |
 | the same with Bayesian optimization | 5 | −1.68 | −1.55 | 50 | 99 s |
-| Example 49, the same with traveling-wave arms | 8 | −2.43 | −1.13 | 80 | 4 min |
+| Example 49, the same with traveling-wave arms | 8 | −2.43 | −1.09 | 64 | 3 to 5 min |
 
 ## How it works
 
@@ -53,8 +54,8 @@ On a 12-core M-series laptop, with other work running:
    limits), the threshold trims and the noise a receiver may add. The levels are read
    at the instants stateye reads them, so OMA, extinction ratio and RLM agree with the
    app's to four digits. TDECQ and TDEC are computed from the samples and not from a
-   histogram: they are within 0.05 dB of the app's for open eyes, and 0.1 dB off for one
-   that is nearly closed (example 52, 4.5 dB).
+   histogram: they are within 0.05 dB of the app's for open eyes, and up to 0.1 dB off
+   for poor ones (above 3 dB).
 3. **The search** (`webapp/gradopt.py`) linearizes every figure and constraint that is
    close to deciding the score, and moves to the best point of that model within a
    trust region, with a curvature learnt from the last twelve moves.

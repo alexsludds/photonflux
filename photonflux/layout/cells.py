@@ -23,7 +23,7 @@ SPREAD, BENDS = 3.0, 12.0       # um, from a coupler's middle to its ports: asid
 STEP = 0.5                      # degrees, of a drawn circle
 TIGHTEST = 4.0                  # um, a strip's smallest radius
 PIN = 10.0                      # um, the side of a ring's metal pins
-MZM_LENGTH, SHIFTER_LENGTH = 2000.0, 500.0      # um, of models without a length
+MZM_LENGTH, SHIFTER_LENGTH = 2000.0, 500.0      # um, of models that have no length
 
 # what is measured on a device, by catalog type. Everything else is off the chip.
 FAMILY = {
@@ -147,13 +147,13 @@ def _ring(kind: str, s: dict, band: tech.Band) -> Cell:
     import gdsfactory as gf
 
     c, w = gf.Component(), band.width
-    R = float(s.get("radius_um", 10.0))
+    R = float(s["radius_um"])
     if R < TIGHTEST:
         raise ValueError(f"radius_um = {R:g}: a strip ring needs at least {TIGHTEST:g} um")
     active = kind in ("ring_mod", "ring_mod_inj", "ring_mod_thermal")
     drop = kind in ("ring_comb", "ring_kerr")
     first, second = ("kappa2_in", "kappa2_drop") if drop else ("kappa2", None)
-    gap, straight = ring_shape(float(s.get(first, 0.05)), R, band)
+    gap, straight = ring_shape(float(s[first]), R, band)
     r = R - straight / math.pi
     track = _Track(c, r, straight)
     track.draw(tech.CORE, -w / 2, w / 2)
@@ -199,7 +199,7 @@ def _ring(kind: str, s: dict, band: tech.Band) -> Cell:
     ports["thru" if drop else "pout"] = (reach, y, EAST)
     if drop:
         # light goes round against the clock and leaves at the top to the west
-        y = r + w + _gap_beside(float(s.get(second, 0.05)), track, band)
+        y = r + w + _gap_beside(float(s[second]), track, band)
         _rect(c, tech.CORE, -reach, y - w / 2, reach - 3.0, y + w / 2)
         c.add_polygon([(reach - 3.0, y - w / 2), (reach, y - 0.05), (reach, y + 0.05),
                        (reach - 3.0, y + w / 2)], layer=tech.CORE)          # the unused end
@@ -235,8 +235,7 @@ def _coupler(kind: str, s: dict, band: tech.Band) -> Cell:
     splitter is one with p2 closed: its outputs are 90 degrees apart, as here."""
     import gdsfactory as gf
 
-    coupling = float(s.get("coupling", 0.5)) if kind == "dir_coupler" \
-        else 1.0 - float(s.get("split_ratio", 0.5))
+    coupling = float(s["coupling"]) if kind == "dir_coupler" else 1.0 - float(s["split_ratio"])
     turn = math.asin(math.sqrt(min(max(coupling, 0.0), 1.0))) - _coupler_bends(band)
     length = turn / float(band.kappa(GAP))
     if length < 0.0:
@@ -283,7 +282,7 @@ def _shifter(length: float, band: tech.Band):
 
 
 def _junction(kind: str, s: dict, band: tech.Band) -> Cell:
-    length = float(s["length_m"]) * 1e6 if "length_m" in s else SHIFTER_LENGTH
+    length = SHIFTER_LENGTH if kind == "phase_shifter" else float(s["length_m"]) * 1e6
     if length < 5.0:
         raise ValueError(f"a junction of {length:g} um is too short to draw")
     c = _shifter(round(length, 3), band)
@@ -307,7 +306,7 @@ def _modulator(kind: str, s: dict, band: tech.Band) -> Cell:
     cathodes are the electrical inputs, the anodes share the bias."""
     import gdsfactory as gf
 
-    length = float(s.get("len_mm", 4.0)) * 1e3 if kind == "mzm_tw" else MZM_LENGTH
+    length = float(s["len_mm"]) * 1e3 if kind == "mzm_tw" else MZM_LENGTH
     c, w, half = gf.Component(), band.width, 20.0
     strip = gf.cross_section.strip(width=w)
     scale = 1.55 / band.wavelength
@@ -360,7 +359,7 @@ def _end(kind: str, s: dict, band: tech.Band) -> Cell:
     if kind == "grating":
         c = gf.Component()
         body = c << gf.components.grating_coupler_elliptical(
-            wavelength=float(s.get("center_wavelength_nm", band.wavelength * 1e3)) * 1e-3,
+            wavelength=float(s["center_wavelength_nm"]) * 1e-3,
             cross_section=strip)
         return Cell(c, {"waveguide": (*body.ports["o1"].center, WEST)})
     c = gf.Component()
@@ -392,9 +391,12 @@ def draw(name: str, kind: str, settings: dict, band: tech.Band) -> Cell:
 
     try:
         body = _DRAW[FAMILY[kind]](kind, settings, band)
+    except KeyError as exc:
+        raise ValueError(f"{name} has no setting {exc}") from None
     except ValueError as exc:
         raise ValueError(f"{name}: {exc}") from None
-    c = gf.Component(name=name.replace(".", "_"))
+    # (one name for one instance: neither character is in a schematic's names)
+    c = gf.Component(name=name.replace("$", "$$").replace(".", "$"))
     c << body.component
     b = c.dbbox()
     _rect(c, tech.DEVICE, b.left, b.bottom, b.right, b.top)

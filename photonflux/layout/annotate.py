@@ -33,67 +33,70 @@ def annotate(schematic: dict, chip: Chip, found: Found, sizes: dict | None = Non
     edit = _Edit(out, sizes or {})
     changes: list[dict] = []
 
-    def set_(name, key, value, unit=""):
-        settings = out["instances"][name].setdefault("settings", {})
-        before = settings.get(key)
-        settings[key] = value
-        changes.append({"instance": name, "setting": key, "before": before, "after": value,
+    def set_(name, was, key, value, unit=""):
+        i = out["instances"][name]
+        i["settings"] = {**(i.get("settings") or {}), key: value}
+        changes.append({"instance": name, "setting": key, "before": was.get(key), "after": value,
                         "unit": unit})
 
-    for name, (kind, _) in chip.devices.items():
+    for name, (kind, was) in chip.devices.items():
         if name in chip.added or name not in found.devices:
             continue
         measured = found.devices[name].params
         for key, (setting, scale) in SETTINGS.get(kind, {}).items():
             if key in measured:
-                set_(name, setting, float(f"{measured[key] * scale:.7g}"))
+                set_(name, was, setting, float(f"{measured[key] * scale:.7g}"))
         if kind == "splitter" and "coupling" in measured:
-            set_(name, "split_ratio", float(f"{1.0 - measured['coupling']:.7g}"))
+            set_(name, was, "split_ratio", float(f"{1.0 - measured['coupling']:.7g}"))
         if kind == "mzm_tw" and "length_um" in measured:
-            set_(name, "len_mm", float(f"{measured['length_um'] * 1e-3:.7g}"))
+            set_(name, was, "len_mm", float(f"{measured['length_um'] * 1e-3:.7g}"))
     lights = {frozenset((x.a, x.b)): x for x in found.lights if x.b is not None}
     like = _like(schematic, chip)
     for path in chip.paths:
         light = lights.get(frozenset((path.a, path.b)))
         if light is None:
             continue
-        extra = light.bends * chip.band.bend_loss + light.crossings * chip.band.crossing_loss
-        names = [n for n, _ in path.through]
-        if not names:
+        drawn = {n: chip.guides[n] for n, _ in path.through}
+        if not drawn:
             if light.length <= 0.0:
                 continue
-            a, b = (chip.added.get(e.rpartition(".")[0]) or e.replace(".", ",")
-                    for e in (path.a, path.b))
+            a, b = (chip.added.get(e.rpartition(".")[0]) or _pin(e) for e in (path.a, path.b))
             name = edit.between(a, b, "waveguide", dict(like))
-            names, share = [name], [1.0]
             changes.append({"instance": name, "added": "waveguide"})
-        else:
-            each = [float(out["instances"][n]["settings"].get("length_m", 0.0)) for n in names]
-            share = [v / sum(each) for v in each] if sum(each) > 0 else [1.0 / len(each)] * len(each)
-        for n, part in zip(names, share):
-            loss = float(out["instances"][n]["settings"].get("loss_dB_cm", chip.band.loss))
-            set_(n, "length_m", float(f"{light.length * part * 1e-6:.10g}"), "m")
-            if extra and light.length:
-                set_(n, "loss_dB_cm", float(f"{loss + extra / (light.length * 1e-4):.6g}"), "dB/cm")
+            drawn = {name: {**like, "length_m": 0.0}}
+        extra = light.bends * chip.band.bend_loss + light.crossings * chip.band.crossing_loss
+        whole = sum(float(s["length_m"]) for s in drawn.values()) * 1e6
+        for n, was in drawn.items():
+            um, loss = float(was["length_m"]) * 1e6, float(was["loss_dB_cm"])
+            part = um / whole if whole > 0.0 else 1.0 / len(drawn)
+            now = light.length * part
+            set_(n, was, "length_m", float(f"{now * 1e-6:.10g}"), "m")
+            if now > 0.0:
+                # its own loss as far as it was drawn, the process's for what comes to it
+                dB = (loss * min(now, um) + chip.band.loss * max(now - um, 0.0)) * 1e-4 + extra * part
+                set_(n, was, "loss_dB_cm", float(f"{dB / (now * 1e-4):.6g}"), "dB/cm")
     wires = {w.name: w for w in chip.wires}
     for net in found.nets:
         wire = next((wires[p] for p in net.pads if p in wires), None)
         if wire is None or set(wire.pins) != set(net.pins) or len(net.pads) != 1:
             continue
-        pins = [p.replace(".", ",") for p in wire.pins]
-        added = edit.metal(pins, net)
+        added = edit.metal([_pin(p) for p in wire.pins], net)
         changes += [{"instance": n, "added": out["instances"][n]["type"],
                      "after": v} for n, v in added]
     return out, changes
 
 
+def _pin(end: str) -> str:
+    """A port of the layout, "INSTANCE.port", as the schematic's wires have it."""
+    name, _, port = end.rpartition(".")
+    return f"{name},{port}"
+
+
 def _like(schematic: dict, chip: Chip) -> dict:
     """Settings of an added waveguide: the indices of the schematic's own ones, so that
     light keeps one phase velocity."""
-    for i in schematic["instances"].values():
-        if i["type"] == "waveguide":
-            s = dict(i.get("settings") or {})
-            break
+    if chip.guides:
+        s = next(iter(chip.guides.values()))
     else:
         nm = chip.band.wavelength * 1e3
         laser = next((i["settings"].get("wavelength_nm") for i in schematic["instances"].values()

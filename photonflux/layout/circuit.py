@@ -78,14 +78,25 @@ class Wire:
 class Chip:
     band: tech.Band
     devices: dict                       # {name: (type, settings)}, grating couplers added
-    paths: list
-    wires: list
-    added: dict                         # {grating coupler: the pin outside}
+    guides: dict                        # {name: settings} of the schematic's waveguides
     outside: list                       # instances that are not on the chip
+    paths: list = field(default_factory=list)
+    wires: list = field(default_factory=list)
+    added: dict = field(default_factory=dict)       # {grating coupler: the pin outside}
+    beyond: dict = field(default_factory=dict)      # {grating coupler: what its light meets}
     notes: list = field(default_factory=list)
 
+    def meets(self, end: str) -> str:
+        """Where a path's end "INSTANCE.port" leads: the device, or for a grating coupler
+        whatever its light meets outside. Paths that end at one place may interfere."""
+        name = end.rpartition(".")[0]
+        return self.beyond.get(name, name)
 
-def read(schematic: dict) -> Chip:
+
+def read(schematic: dict, optical: dict | None = None) -> Chip:
+    """What of a schematic goes on the chip. Its parts need all of their settings
+    (webapp/layouts.complete puts the defaults in). ``optical`` {type: its optical ports}
+    of the parts outside tells which of those light joins there."""
     instances = schematic["instances"]
     known = {n: i for n, i in instances.items() if i["type"] in FAMILY}
     guides = {n: i for n, i in instances.items() if i["type"] in WAVEGUIDES}
@@ -105,8 +116,12 @@ def read(schematic: dict) -> Chip:
                           "(couplers, rings, modulators, photodiodes, waveguides)")
     band = tech.band(_wavelength(instances))
     chip = Chip(band, {n: (i["type"], dict(i.get("settings") or {})) for n, i in known.items()},
-                [], [], {}, sorted(n for n, i in instances.items() if i["type"] != "ground"
-                                   and n not in known and n not in guides))
+                {n: dict(i.get("settings") or {}) for n, i in guides.items()},
+                sorted(n for n, i in instances.items() if i["type"] != "ground"
+                       and n not in known and n not in guides))
+    group = _together(instances, every, {**(optical or {}), "grating": ("grating",)},
+                      [*chip.outside, *(n for n, i in known.items() if i["type"] == "grating")])
+    chip.beyond = {n: group[n] for n, i in known.items() if i["type"] == "grating"}
     optical = _optical_ports()
     join: dict[str, str] = {}
     for pins in every:
@@ -140,8 +155,21 @@ def read(schematic: dict) -> Chip:
                 chip.wires.append(Wire(names[0], names, bool(other)))
             else:
                 chip.notes.append(f"{names[0]} is not connected")
-    _trace(chip, guides, optical, join)
+    _trace(chip, optical, join, group)
     return chip
+
+
+def _together(instances: dict, every: list, optical: dict, parts: list) -> dict:
+    """{part: the place its light goes to}, one for all that light joins off the chip."""
+    group = {n: f"beyond {n}" for n in parts}       # (no instance has such a name)
+    for pins in every:
+        ends = [_split(p) for p in pins]
+        if any(instances.get(n, {}).get("type") == "ground" for n, _ in ends):
+            continue
+        lit = [group[n] for n, port in ends
+               if n in group and port in optical.get(instances[n]["type"], ())]
+        group = {n: lit[0] if g in lit else g for n, g in group.items()}
+    return group
 
 
 def _optical_ports() -> dict:
@@ -163,9 +191,9 @@ def _wavelength(instances: dict) -> float:
     return 1310.0
 
 
-def _trace(chip: Chip, guides: dict, optical: dict, join: dict) -> None:
+def _trace(chip: Chip, optical: dict, join: dict, group: dict) -> None:
     """Follow the light from every port through the waveguides to the next device."""
-    done = set()
+    guides, done = chip.guides, set()
 
     def follow(pin):
         """(the device port, pin outside or None at the end, waveguides on the way)"""
@@ -184,17 +212,16 @@ def _trace(chip: Chip, guides: dict, optical: dict, join: dict) -> None:
             pin = f"{name},{'p2' if port == 'p1' else 'p1'}"
 
     def length(through):
-        return sum(float((guides[n].get("settings") or {}).get("length_m", 0.0)) * 1e6
-                   for n, _ in through)
+        return sum(float(guides[n]["length_m"]) * 1e6 for n, _ in through)
 
     def end(pin):
         """The pin's name in the layout; a grating coupler where light leaves the chip."""
         name, port = _split(pin)
         if name in chip.devices:
             return f"{name}.{port}"
-        new = f"IO_{name}_{port}"
+        new = f"IO${name}.{port}"           # ($ is in no name of a schematic)
         chip.devices[new] = ("grating", {"center_wavelength_nm": chip.band.wavelength * 1e3})
-        chip.added[new] = pin
+        chip.added[new], chip.beyond[new] = pin, group.get(name, new)
         return f"{new}.waveguide"
 
     seen = set()

@@ -58,16 +58,36 @@ def _phases(chip: Chip, lights: dict) -> list[str]:
             if p.b is not None and frozenset((p.a, p.b)) in lights}
     if len(have) < sum(p.b is not None for p in chip.paths):
         return []                               # (something is missing: said elsewhere)
-    out = []
+    out, back = [], closing(chip)
+    ends = {p.name: (p.a, p.b) for p in chip.paths}
+
+    def say(um):
+        return f"{abs(um):.4g} um" if abs(um) >= 1.0 else f"{abs(um) * 1e3:.0f} nm"
+
     for name, m in match(chip, have, {}, {}).items():
-        if abs(m.off) > 0.01:
-            size = f"{abs(m.off):.4g} um" if abs(m.off) >= 1.0 else f"{abs(m.off) * 1e3:.0f} nm"
-            way = f"The way from {name.replace('-', ' to ')}"
-            out.append(f"{way} makes its ring {size} longer than in the schematic: the devices "
-                       "leave no shorter one." if name in closing(chip) and m.off > 0 else
-                       f"{way} is {size} too {'long' if m.off > 0 else 'short'} for the "
+        (a, b), more = ends[name], have[name] - m.wanted
+        way = f"The way from {a} to {b}"
+        outside = sum(e.rpartition(".")[0] in chip.beyond for e in (a, b))
+        if abs(m.off) > 0.01 and outside:
+            out.append(f"{way} is {say(m.off)} too {'long' if m.off > 0 else 'short'} if light "
+                       "interferes by way of parts off the chip.")
+        elif abs(m.off) > 0.01:
+            out.append(f"{way} makes its ring {say(m.off)} longer than in the schematic: the devices "
+                       "leave no shorter one." if name in back and m.off > 0 else
+                       f"{way} is {say(m.off)} too {'long' if m.off > 0 else 'short'} for the "
                        "interference in the schematic.")
+        elif abs(more) > 0.01 and outside == 2:
+            out.append(f"{way} is {say(more)} {'longer' if more > 0 else 'shorter'} than in the "
+                       "schematic. That matters if the parts at its ends reflect light.")
     return out
+
+
+def _plainly(text: str, chip: Chip) -> str:
+    """A message with the schematic's names for the grating couplers added to it."""
+    for name, pin in sorted(chip.added.items(), reverse=True):      # (one may begin another)
+        pin = pin.replace(",", ".")
+        text = text.replace(f"{name}.waveguide", pin).replace(name, f"the grating coupler of {pin}")
+    return text
 
 
 def report(chip: Chip, found: Found) -> dict:
@@ -88,7 +108,8 @@ def report(chip: Chip, found: Found) -> dict:
                     "radius_um": number(x.radius), "crossings": x.crossings})})
     return {
         "band": chip.band.name, "size_um": [round(v, 1) for v in found.size],
-        "problems": found.problems, "notes": [*chip.notes, *_phases(chip, lights)],
+        "problems": [_plainly(p, chip) for p in found.problems],
+        "notes": [_plainly(n, chip) for n in (*chip.notes, *_phases(chip, lights))],
         "off_chip": chip.outside,
         "added": chip.added,
         "devices": [{"name": n, "kind": found.kinds[n],

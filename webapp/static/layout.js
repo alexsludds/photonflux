@@ -46,7 +46,7 @@ function layoutTables(r) {
       <ul class="lay-list">${r.problems.map((p) => `<li>${uiEsc(p)}</li>`).join("")}</ul>`
     : `<p class="lay-ok">${icon("check")} Joined as in the schematic</p>`;
   const added = Object.entries(r.added);
-  const end = (p) => uiEsc(r.added[p.split(".")[0]]?.replace(",", ".") ?? p);
+  const end = (p) => uiEsc(r.added[p.slice(0, p.lastIndexOf("."))]?.replace(",", ".") ?? p);
   const notes = [...r.notes.map(uiEsc), ...(added.length ? [`${added.map(([, pin]) => uiEsc(pin.replace(",", ".")))
     .join(", ")}: light comes through a grating coupler that the schematic does not have. Its loss is not simulated.`] : [])];
   return problems
@@ -103,7 +103,7 @@ function layoutRender() {
 
 /* The picture: drag to pan, wheel to zoom, double-click to fit. */
 function layoutStage(canvas, lay) {
-  const { view } = lay.res, [x0, y0, x1, y1] = view.size;
+  const { view, report } = lay.res, [x0, y0, x1, y1] = view.size;
   const paths = view.layers.map(({ name, shapes }) => {
     const p = new Path2D();
     for (const rings of shapes) for (const r of rings) {
@@ -142,7 +142,8 @@ function layoutStage(canvas, lay) {
       const [a, b, e, f] = d.box, w = (e - a) * k, h = (f - b) * k;
       if (d.kind === "crossing") continue;
       c.strokeRect(x + a * k, y - f * k, w, h);
-      if (w > 24 || h > 24) c.fillText(d.name, x + a * k, y - f * k - 4);
+      const name = report.added[d.name]?.replace(",", ".") ?? d.name;
+      if (w > 24 || h > 24) c.fillText(name, x + a * k, y - f * k - 4);
     }
     c.textAlign = "center";
     for (const p of view.pads) {

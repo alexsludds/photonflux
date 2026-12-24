@@ -18,13 +18,15 @@ PAD, PITCH = 100.0, 150.0       # um
 WIRE, SPACE = 10.0, 6.0         # um
 CROSSING = 4.0                  # um from the middle of a crossing to its ports
 ROOMS = (0.0, 25.0, 60.0)       # um more between devices, when wires find no way
+TRIES = 6                       # orders in which the wires look for one
 _LOCK = threading.Lock()        # gdsfactory keeps one layout for the whole process
 
 
-def make(schematic: dict, positions: dict | None = None) -> tuple[bytes, Plan]:
+def make(schematic: dict, positions: dict | None = None, optical: dict | None = None
+         ) -> tuple[bytes, Plan]:
     """(a GDS file, how it was planned) of the photonic part of a circuit. ``positions``
     gives where the editor draws each instance and pin ({"R1": (x, y), "R1,p1": ...}, y
-    down); without them the instances' own coordinates are taken."""
+    down); without them the instances' own coordinates are taken. The rest as in read()."""
     if positions is None:
         positions = {n: (i.get("x", 0.0), i.get("y", 0.0))
                      for n, i in schematic["instances"].items()}
@@ -32,7 +34,7 @@ def make(schematic: dict, positions: dict | None = None) -> tuple[bytes, Plan]:
         tech.pdk()
         import gdsfactory as gf
 
-        chip = read(schematic)
+        chip = read(schematic, optical)
         try:
             for loose in ROOMS:
                 gf.clear_cache()
@@ -66,7 +68,7 @@ def _draw(planned: Plan) -> bytes:
             x, y = planned.ways[path.name][len(planned.ways[path.name]) // 2]
             top.add_label("+".join(n for n, _ in path.through), position=(x, y), layer=(66, 0))
     for k, (x, y) in enumerate(planned.crossings, 1):
-        ref = top << _crossing(f"X{k}", chip.band)
+        ref = top << _crossing(f"X${k}", chip.band)
         ref.move((x, y))
     _metal(top, planned)
     b = top.dbbox()
@@ -190,10 +192,20 @@ def _metal(top, planned: Plan) -> None:
             ends[w.name].append(("pad", rect))
             wires.metal.append((w.name, 0, rect))
     # short ones first
-    for w in sorted(chip.wires, key=lambda w: _reach([r for _, r in ends[w.name]])):
-        first, *rest = [(w.name, 0 if kind == "pad" else None, r) for kind, r in ends[w.name]]
-        if rest:
-            wires.connect(w.name, first, rest)
+    order = sorted(chip.wires, key=lambda w: _reach([r for _, r in ends[w.name]]))
+    there = list(wires.metal)
+    for attempt in range(TRIES):
+        wires.metal, wires.runs, wires.vias = list(there), {}, []
+        try:
+            for w in order:
+                first, *rest = [(w.name, 0 if kind == "pad" else None, r) for kind, r in ends[w.name]]
+                if rest:
+                    wires.connect(w.name, first, rest)
+            break
+        except NoWay:
+            if attempt == TRIES - 1:
+                raise
+            order = [w, *(o for o in order if o is not w)]      # it goes before the others
     via = gf.components.via_stack(size=(WIRE, WIRE), layers=("M2", "M3"), vias=("via2", None))
     h = WIRE / 2
     for runs in wires.runs.values():

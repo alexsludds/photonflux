@@ -93,7 +93,7 @@ class Exchange:
 
     @property
     def power(self) -> float:
-        return math.sin(min(self.angle, math.pi / 2)) ** 2
+        return math.sin(self.angle) ** 2
 
 
 def exchange(one, other, band: tech.Band) -> Exchange:
@@ -157,15 +157,28 @@ def _touching(polygons, at, tolerance=0.02):
     return None
 
 
+def _whole(ports: dict) -> tuple:
+    """The pairs of a device's ports that one waveguide joins inside of it."""
+    if "pin" in ports:
+        return (("pin", "thru" if "thru" in ports else "pout"),)
+    if "p4" in ports:
+        return ("p1", "p3"), ("p2", "p4")
+    return (("p1", "p2"),) if "p2" in ports else ()
+
+
 def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
     """Measure a device of family ``kind`` (see cells.FAMILY). ``shapes(layer)`` is
-    the merged region of a layer within it, ``ports`` {name: (x, y)}."""
+    the merged region of a layer within it, ``ports`` {name: (x, y)} all of its optical ones."""
     out = Device()
     core = list(shapes(tech.CORE).each())
     at = {name: _touching(core, xy) for name, xy in ports.items()}
     lost = [name for name, p in at.items() if p is None]
     if lost:
         out.notes.append(f"no waveguide at port {', '.join(lost)}")
+        return out
+    cut = [f"its waveguide from {a} to {b} is cut" for a, b in _whole(at) if at[a] is not at[b]]
+    if cut:
+        out.notes += cut
         return out
     if kind == "coupler":
         arms = list({id(p): p for p in at.values()}.values())
@@ -193,6 +206,9 @@ def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
                 for n in names:
                     out.inside[n] = _from_port(at[n], ports[n], crossing, band.width)
     elif kind in ("junction", "modulator"):
+        if kind == "modulator" and at["pin"].holes() != 1:
+            out.notes.append("a modulator has two arms from pin to pout")
+            return out
         doped = shapes(tech.N_CONTACT).bbox()
         length = out.params["length_um"] = max(doped.width(), doped.height()) * NM
         # (a modulator's model has all of the way through it)

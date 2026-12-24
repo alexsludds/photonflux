@@ -7,9 +7,9 @@ folds are as deep as its length asks for.
 A schematic's couplers are points; on the chip light takes some way through them and
 between them, so its waveguides cannot simply be as long as drawn. What interferes is
 kept instead: the difference between any two ways from one coupler to another, and the
-round trip of every ring. Moving a device along the light by some length, longer before
-it and shorter after it, changes neither, which leaves the freedom that
-:func:`match` uses.
+round trip of every ring, also where parts off the chip close it. Moving a device along
+the light by some length, longer before it and shorter after it, changes neither, which
+leaves the freedom that :func:`match` uses.
 """
 from __future__ import annotations
 
@@ -304,9 +304,11 @@ class Floor:
                 stretches.append(((path.name, k), p.port(a), q.port(b)))
         # near ones first; then each again, knowing the others
         stretches.sort(key=lambda s: abs(s[1][0] - s[2][0]) + abs(s[1][1] - s[2][1]))
-        self.guides = guides
+        self.guides, least = guides, guides.reach
         for attempt in range(TRIES):
             guides.paths.clear()
+            # ahead of ports there should be room to cross what passes by, if there is any
+            guides.reach = least if attempt % 2 else 2 * least + 2.0
             try:
                 for key, a, b in stretches * 2:
                     guides.paths.pop(key, None)
@@ -366,24 +368,26 @@ def match(chip: Chip, fixed: dict, least: dict, give: dict) -> dict[str, Match]:
     paths = [p for p in chip.paths if p.b is not None]
     graph = nx.MultiGraph()
     for k, p in enumerate(paths):
-        graph.add_edge(*(e.rpartition(".")[0] for e in (p.a, p.b)), key=k)
+        graph.add_edge(chip.meets(p.a), chip.meets(p.b), key=k)
     simple = nx.Graph(graph)
     alone = {frozenset(e) for e in nx.bridges(simple)} if simple.number_of_edges() else set()
     out, loops = {}, []
     for p in paths:
-        ends = tuple(e.rpartition(".")[0] for e in (p.a, p.b))
+        ends = chip.meets(p.a), chip.meets(p.b)
         if ends[0] == ends[1] or frozenset(ends) not in alone or graph.number_of_edges(*ends) > 1:
             loops.append(p)
             continue
         # nothing interferes with it: as long as drawn, or a little longer
         add, (low, high) = p.length - fixed[p.name], give.get(p.name, (0.0, 0.0))
         moving = min(max(add, low), high)
-        folding = add if p.through and add - moving > 1.0 and add >= least[p.name] else 0.0
+        folding = add if p.through and add - moving > 1.0 \
+            and add >= least.get(p.name, math.inf) else 0.0
         moving = 0.0 if folding else moving
         out[p.name] = Match(p.length, fixed[p.name] + moving + folding, moving, folding)
     if not loops:
         return out
-    devices = sorted({e.rpartition(".")[0] for p in loops for e in (p.a, p.b)})
+    # (what is off the chip stays as it is)
+    devices = sorted({chip.meets(e) for p in loops for e in (p.a, p.b)} & set(chip.devices))
     n, m = len(devices), len(loops)
     # unknown: how far devices move with the light and against it; then for each path
     # what moving and folding add, how much it is too long and too short, if it is folded
@@ -398,6 +402,8 @@ def match(chip: Chip, fixed: dict, least: dict, give: dict) -> dict[str, Match]:
     for k, p in enumerate(loops):
         for end in (p.a, p.b):
             name, _, port = end.rpartition(".")
+            if name not in devices:
+                continue
             sign = _way_of(chip.devices[name][0], port)
             A[k, onwards.start + devices.index(name)] -= sign
             A[k, back.start + devices.index(name)] += sign
@@ -443,13 +449,18 @@ def closing(chip: Chip) -> set:
                 (p.name, to, _way_of(chip.devices[to][0], into)))
     out, done = set(), set()
 
+    def beyond(name):
+        """light that left the chip here comes back at every other place it can"""
+        return [n for n, place in chip.beyond.items() if n != name and place == chip.beyond[name]]
+
     def follow(name, side, behind):
         """light that went into a device on one side leaves it on the other"""
         for path, to, into in at.get((name, -side), ()):
-            if (to, into) in behind:
-                out.add(path)
-            elif (to, into) not in done:
-                follow(to, into, {*behind, (to, into)})
+            for state in [(n, -1) for n in beyond(to)] if to in chip.beyond else [(to, into)]:
+                if state in behind:
+                    out.add(path)
+                elif state not in done:
+                    follow(*state, {*behind, state})
         done.add((name, side))
 
     kinds = {n: k for n, (k, _) in chip.devices.items()}

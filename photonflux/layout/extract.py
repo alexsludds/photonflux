@@ -164,8 +164,11 @@ def _devices(shapes: _Shapes, chip: Chip, found: Found):
             continue
         area = kdb.Region(outline)
         mine = {p.rpartition(".")[2]: at for p, at in ports.items() if p.rpartition(".")[0] == name}
-        found.devices[name] = measure.device(
-            FAMILY[kind], lambda layer: (shapes.region(layer) & area).merged(), mine, chip.band)
+        missing = [p for p in optical[kind] if p not in mine]
+        found.devices[name] = measure.Device(
+            notes=[f"no label on layer 1/10 says where {', '.join(missing)} is"]) if missing else \
+            measure.device(FAMILY[kind], lambda layer: (shapes.region(layer) & area).merged(),
+                           mine, chip.band)
         found.problems += [f"{name}: {n}" for n in found.devices[name].notes]
     return ports, pins, pads, boxes
 

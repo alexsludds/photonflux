@@ -62,15 +62,37 @@ def flat(schematic: dict) -> dict:
     return {**rest, "instances": out, "wires": wires, "probes": probes}
 
 
+def complete(schematic: dict) -> dict:
+    """The schematic with the catalog's defaults for every setting that it leaves out."""
+    from catalog import CATALOG
+
+    def settings(i):
+        known = {p["name"]: p["default"] for p in CATALOG.get(i["type"], {}).get("params", ())}
+        return {**known, **{k: v for k, v in (i.get("settings") or {}).items() if v is not None}}
+
+    return {**schematic, "instances": {n: {**i, "settings": settings(i)}
+                                       for n, i in schematic["instances"].items()}}
+
+
+@functools.lru_cache(maxsize=1)
+def optical() -> dict:
+    """{type: its optical ports} of the catalog."""
+    from catalog import CATALOG
+
+    return {k: tuple(p["name"] for p in c["ports"] if p["domain"] == "optical")
+            for k, c in CATALOG.items()}
+
+
 def process(schematic: dict, gds: bytes | None = None) -> dict:
     """Lay a schematic out, or read ``gds`` as its layout: the file, a picture of it,
     what was measured, and the schematic with that put in."""
     from photonflux import layout
 
     sch = flat(schematic)
-    chip = layout.read(sch)
+    whole = complete(sch)
+    chip = layout.read(whole, optical())
     if gds is None:
-        gds, _ = layout.make(sch, positions(sch))
+        gds, _ = layout.make(whole, positions(sch), optical())
     else:
         layout.tech.pdk()
     found = layout.extract(gds, chip)

@@ -27,21 +27,33 @@ def _example(prefix):
     return json.loads(path.read_text())["schematic"]
 
 
+def _part(kind, x, y, **settings):
+    return {"type": kind, "x": x, "y": y, "settings": settings}
+
+
+def _lay(sch):
+    """(chip, gds, plan, found) of a schematic. What is read back has to be what was
+    drawn, whatever else a test looks at."""
+    whole = layouts.complete(sch)
+    chip = layout.read(whole, layouts.optical())
+    gds, plan = layout.make(whole, layouts.positions(sch), layouts.optical())
+    found = layout.extract(gds, chip)
+    for x in found.lights:
+        drawn = [plan.drawn[p.name] for p in chip.paths if {p.a, p.b} == {x.a, x.b}]
+        # (the grid takes up to 0.3 nm from each bend)
+        assert drawn == [pytest.approx(x.length, abs=0.003 + 0.0003 * x.bends)], x
+    return chip, gds, plan, found
+
+
 @pytest.fixture(scope="module")
 def made():
-    """Layouts of examples, each drawn once: {prefix: (schematic, chip, gds, found)}. What
-    is read back has to be what was drawn, whatever else a test looks at."""
+    """Layouts of examples, each drawn once: {prefix: (schematic, chip, gds, found)}."""
     done = {}
 
     def make(prefix):
         if prefix not in done:
             sch = _example(prefix)
-            chip = layout.read(sch)
-            gds, plan = layout.make(sch, layouts.positions(sch))
-            found = layout.extract(gds, chip)
-            for x in found.lights:
-                drawn = [plan.drawn[p.name] for p in chip.paths if {p.a, p.b} == {x.a, x.b}]
-                assert drawn == [pytest.approx(x.length, abs=0.004)], (prefix, x)
+            chip, gds, _, found = _lay(sch)
             done[prefix] = sch, chip, gds, found
         return done[prefix]
     return make
@@ -63,6 +75,13 @@ def _box(x0, y0, x1, y1):
     import klayout.db as kdb
 
     return kdb.DBox(x0, y0, x1, y1)
+
+
+def _joined(*names, **parts):
+    """A schematic of ``parts``; each of ``names`` is a chain of pins to join in pairs."""
+    pins = [chain.split() for chain in names]
+    return {"instances": parts, "wires": [w for chain in pins for w in zip(chain[::2], chain[1::2])],
+            "probes": []}
 
 
 def _device(found, name):
@@ -102,6 +121,34 @@ def test_coupling_follows_the_mode_solver():
                          (tech.O_BAND, {0.1: 0.03641, 0.2: 0.01128, 0.4: 0.00123})):
         for gap, split in points.items():
             assert float(band.kappa(gap)) == pytest.approx(math.pi * split / band.wavelength, rel=0.015)
+
+
+def test_too_long_a_coupler_gives_light_back():
+    """Half as long again as full transfer needs: half of the light is back."""
+    import gdsfactory as gf
+
+    from photonflux.layout.measure import exchange
+
+    tech.pdk()
+    gf.clear_cache()
+    band = tech.C_BAND
+    length = (0.75 * math.pi - cells._coupler_bends(band)) / float(band.kappa(cells.GAP))
+    body, _ = cells._coupler_body(round(length, 3), band)
+    assert exchange(*cells._region(body, CORE).each(), band).power == pytest.approx(0.5, abs=0.01)
+
+
+def test_settings_left_out_are_the_catalogs():
+    """A schematic need not give every setting: the simulation has its defaults, and
+    so has the layout."""
+    sch = _joined("L,p1 R,pin R,pout S,p1 S,p2 T1,p1 S,p3 T2,p1", L=_part("cw_laser", 0, 0),
+                  R=_part("ring_nl", 200, 0), S={"type": "splitter", "x": 400, "y": 0},
+                  T1=_part("opt_term", 600, -40), T2=_part("opt_term", 600, 40))
+    out = layouts.process(sch)
+    assert out["report"]["problems"] == []
+    change = {(c["instance"], c.get("setting")): (c.get("before"), c.get("after")) for c in out["changes"]}
+    assert change["R", "kappa2"] == (6e-4, pytest.approx(6e-4, rel=0.06))
+    assert change["R", "radius_um"] == (10.0, pytest.approx(10.0, rel=1e-3))
+    assert change["S", "split_ratio"] == (0.5, pytest.approx(0.5, rel=1e-3))
 
 
 # -- lengths -------------------------------------------------------------------
@@ -147,6 +194,136 @@ def test_the_layout_interferes_like_the_schematic(made):
     assert np.abs(before - now).max() < 0.02 and before.min() < 0.02
 
 
+def test_a_waveguide_keeps_its_own_loss(made):
+    """Example 35 has a pad of 20 dB in 1 um. What the layout adds to it loses as much as
+    the process's waveguides do, not as much as the pad."""
+    sch, chip, _, found = made("35")
+    after, _ = layout.annotate(sch, chip, found)
+    s = after["instances"]["PAD"]["settings"]
+    light = next(x for x in found.lights if "IO$LAS.p1.waveguide" in (x.a, x.b))
+    more = 2.0 * (light.length - 1.0) * 1e-4 + 0.01 * light.bends + 0.1 * light.crossings
+    assert s["loss_dB_cm"] * s["length_m"] * 100 == pytest.approx(20.0 + more, abs=1e-3)
+    notes = layout.report(chip, found)["notes"]
+    assert sum("if the parts at its ends reflect light" in n for n in notes) == 2
+
+
+def test_an_arm_through_a_part_off_the_chip_keeps_its_length():
+    """An interferometer with an attenuator in one arm, which cannot be drawn."""
+    guide = {"neff": 2.4, "n_group": 4.0}
+    sch = _joined("L,p1 A,p1 A,p2 G1,p1 G1,p2 OUT,p1 OUT,p2 G2,p1 G2,p2 B,p1 A,p3 G3,p1 G3,p2 B,p2 "
+                  "B,p3 T1,p1 B,p4 T2,p1",
+                  L=_part("cw_laser", 0, 100), A=_part("splitter", 200, 100), OUT=_part("opt_atten", 600, 0),
+                  G1=_part("waveguide", 400, 0, length_m=9e-4, **guide),
+                  G2=_part("waveguide", 800, 0, length_m=8e-4, **guide),
+                  G3=_part("waveguide", 600, 200, length_m=1.5e-3, **guide),
+                  B=_part("dir_coupler", 1000, 100), T1=_part("opt_term", 1200, 60), T2=_part("opt_term", 1200, 160))
+    chip, _, _, found = _lay(sch)
+    assert found.problems == [] and layout.report(chip, found)["notes"] == []
+    arm = _length(found, "A.p2", "IO$OUT.p1.waveguide") + _length(found, "IO$OUT.p2.waveguide", "B.p1")
+    assert arm - _length(found, "A.p3", "B.p2") == pytest.approx(200.0, abs=0.01)
+
+
+# -- random circuits: what interferes before a layout does so after it -------------
+
+SEEDS = 0, 3, 4, 7, 9, 12, 16, 18, 19         # (quick ones, with crossings, rings and arms)
+IN = {"dir_coupler": ("p1", "p2"), "splitter": ("p1",), "ring_nl": ("pin",), "ring_comb": ("pin",),
+      "pn_phase_shifter": ("p1",), "opt_atten": ("p1",)}
+OUT = {"dir_coupler": ("p3", "p4"), "splitter": ("p2", "p3"), "ring_nl": ("pout",),
+       "ring_comb": ("thru", "drop"), "pn_phase_shifter": ("p2",), "opt_atten": ("p2",)}
+
+
+def _random_circuit(rng):
+    """Two to five devices, their ports joined at random, most of the way from left to
+    right; a laser at every free input and an end at every output."""
+    kinds = [str(rng.choice([*IN, "dir_coupler", "dir_coupler"])) for _ in range(rng.integers(2, 6))]
+    settings = {"splitter": lambda: {"split_ratio": rng.uniform(0.2, 0.8)},
+                "dir_coupler": lambda: {"coupling": rng.uniform(0.1, 0.9)},
+                "ring_comb": lambda: {"radius_um": 12.0}, "pn_phase_shifter": lambda: {"length_m": 6e-5}}
+    parts = {f"D{k}": _part(kind, 160 * k, 120 * int(rng.integers(4)), **settings.get(kind, dict)())
+             for k, kind in enumerate(kinds)}
+    wires = []
+
+    def join(a, b, x, y):
+        if rng.random() < 0.6:
+            name = f"W{len(parts)}"
+            parts[name] = _part("waveguide", x, y, length_m=round(10 ** rng.uniform(-4.6, -3), 9))
+            wires.extend([(a, f"{name},p1"), (f"{name},p2", b)])
+        else:
+            wires.append((a, b))
+
+    into = [(k, f"D{k},{p}") for k, kind in enumerate(kinds) for p in IN[kind]]
+    ends = [(k, f"D{k},{p}") for k, kind in enumerate(kinds) for p in OUT[kind]]
+    for k, pin in [ends[i] for i in rng.permutation(len(ends))]:
+        ahead = [e for e in into if e[0] > k] or [e for e in into if e[0] != k and rng.random() < 0.25]
+        if ahead and rng.random() < 0.85:
+            j, to = ahead[int(rng.integers(len(ahead)))]
+            into.remove((j, to))
+            ends.remove((k, pin))
+            join(pin, to, 80 * (k + j) + 40, 100 * int(rng.integers(5)) + 30)
+    for n, (k, pin) in enumerate([*into, *ends]):
+        first, y = n < len(into), parts[f"D{k}"]["y"] + 20 * n
+        parts[f"E{n}"] = _part("cw_laser" if first else "opt_term", 160 * k + (-200 if first else 200), y)
+        join(*((f"E{n},p1", pin) if first else (pin, f"E{n},p1")), 160 * k + (-100 if first else 100), y + 30)
+    return {"instances": parts, "wires": wires, "probes": []}
+
+
+def _powers(sch, lengths, wavelength):
+    """The power from every laser at every end, as a scattering matrix has it: a solver of
+    its own, which knows only the devices and how long the ways between them are."""
+    through = {"ring_nl": [("pin", "pout", 0.97)], "ring_comb": [("pin", "thru", 0.9), ("pin", "drop", 0.3j)],
+               "pn_phase_shifter": [("p1", "p2", 0.97)], "opt_atten": [("p1", "p2", 0.9)]}
+    pairs = {}
+    for name, i in sch["instances"].items():
+        kind, s = i["type"], i["settings"]
+        if kind == "dir_coupler":
+            t, k = math.sqrt(1 - s["coupling"]), 1j * math.sqrt(s["coupling"])
+            some = [("p1", "p3", t), ("p2", "p4", t), ("p1", "p4", k), ("p2", "p3", k)]
+        elif kind == "splitter":
+            some = [("p1", "p2", math.sqrt(s["split_ratio"])), ("p1", "p3", 1j * math.sqrt(1 - s["split_ratio"]))]
+        else:
+            some = through.get(kind, [])
+        pairs |= {(f"{name},{p}", f"{name},{q}"): v for p, q, v in some}
+    at = {p: k for k, p in enumerate(sorted({p for pair in pairs for p in pair}))}
+    S, way = np.zeros((2, len(at), len(at)), complex)
+    for (p, q), v in pairs.items():
+        S[at[p], at[q]] = S[at[q], at[p]] = v
+    index, ends = 2.4 - 1.6 * (wavelength / 1.31 - 1), {}
+    for ports, um in lengths.items():
+        a, b = sorted(ports, key=lambda p: p not in at)
+        turn = np.exp(-2j * math.pi * index * um / wavelength)
+        if b in at:
+            way[at[a], at[b]] = way[at[b], at[a]] = turn
+        else:
+            ends[b] = at[a]
+    inside = np.linalg.solve(np.eye(len(at)) - S @ way, S)
+    return np.array([[abs(inside[ends[q], ends[p]]) ** 2 for q in sorted(ends)] for p in sorted(ends)])
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_random_circuits_interfere_as_before(seed):
+    from photonflux.layout.place import match
+
+    sch = layouts.complete(_random_circuit(np.random.default_rng(seed)))
+    chip, _, plan, found = _lay(sch)
+    assert found.problems == []
+    # crossings are whole: their cells do not overlap
+    for k, (x, y) in enumerate(plan.crossings):
+        assert all(max(abs(x - u), abs(y - v)) >= 8.0 for u, v in plan.crossings[:k])
+
+    def pins(path):
+        ends = (e.rpartition(".") for e in (path.a, path.b))
+        return frozenset(chip.added.get(name) or f"{name},{port}" for name, _, port in ends)
+
+    now = {pins(x): x.length for x in found.lights if x.b}
+    # a ring that cannot be as short as in the schematic is longer by what the report says
+    off = match(chip, {p.name: now[pins(p)] for p in chip.paths}, {}, {})
+    want = {pins(p): p.length + off[p.name].off for p in chip.paths}
+    assert want.keys() == now.keys()
+    for wavelength in np.linspace(1.3075, 1.3125, 7):
+        before, after = (_powers(sch, lengths, wavelength) for lengths in (want, now))
+        assert np.abs(before - after).max() < 0.1
+
+
 # -- what is joined to what ------------------------------------------------------
 
 @pytest.mark.parametrize("prefix", ["10", "19", "46", "49", "58"])
@@ -175,8 +352,28 @@ def test_edits_are_read_as_they_are(made):
     assert _device(found, "RING1")["radius_um"] == pytest.approx(7.5, abs=0.01)
 
 
+def test_names_do_not_meet():
+    """Instances named like what the layout adds, or alike but for a dot or an underscore."""
+    names = ["X1", "IO_X1_pin", "A_B", "A.B"]
+    parts = {n: _part("ring_nl", 200, 200 * k) for k, n in enumerate(names)}
+    lasers = {f"L{k}": _part("cw_laser", 0, 200 * k + 30) for k in range(4)}
+    chain = " ".join(f"L{k},p1 {n},pin {n},pout T{k},p1" for k, n in enumerate(names))
+    sch = _joined(chain, **parts, **lasers, **{f"T{k}": _part("opt_term", 400, 200 * k) for k in range(4)})
+    chip, _, _, found = _lay(sch)
+    assert found.problems == []
+    after, changes = layout.annotate(sch, chip, found)
+    from photonflux.layout.circuit import nets
+
+    assert set(names) <= {c["instance"] for c in changes}
+    joined = [p.split(",") for net in nets(after) for p in net]
+    assert all(len(p) == 2 and p[0] in after["instances"] for p in joined)
+    assert {f"{n},pin" for n in names} <= {",".join(p) for p in joined}
+
+
 @pytest.mark.parametrize("change, message", [
     (lambda lay, top: _cut(lay, top, CORE, _between(lay, top)), "the waveguide from"),
+    (lambda lay, top: _cut(lay, top, CORE, _under_the_ring(lay, top)), "RING1: its waveguide from pin to pout is cut"),
+    (lambda lay, top: _unlabel(lay, "RING1.pin"), "RING1: no label on layer 1/10 says where pin is"),
     (lambda lay, top: top.shapes(lay.find_layer(*M3)).insert(_box(-500, 180, 1500, 190)), "short: "),
     (lambda lay, top: [i.delete() for i in list(top.each_inst()) if i.cell.name == "OT1"],
      "OT1 (opt_term) is missing"),
@@ -199,6 +396,25 @@ def _between(lay, top):
     return _box(x - 2, y - 2, x + 2, y + 2)
 
 
+def _under_the_ring(lay, top):
+    """A place on the ring's straight waveguide."""
+    box = lay.cell("RING1").dbbox()
+    at = next(i for i in top.each_inst() if i.cell.name == "RING1").dcplx_trans
+    middle = at * box.center()
+    bus = next(at * it.shape().dtext.trans.disp.to_p() for it in
+               lay.cell("RING1").begin_shapes_rec(lay.find_layer(*tech.PORTS)).each()
+               if it.shape().dtext.string == "RING1.pin")
+    x, y = (middle.x, bus.y) if abs(bus.x - middle.x) > abs(bus.y - middle.y) else (bus.x, middle.y)
+    return _box(x - 1, y - 1, x + 1, y + 1)
+
+
+def _unlabel(lay, text):
+    index = lay.find_layer(*tech.PORTS)
+    for cell in lay.each_cell():
+        for shape in [s for s in cell.shapes(index).each() if s.is_text() and s.text_string == text]:
+            shape.delete()
+
+
 def _cut(lay, top, layer, box):
     import klayout.db as kdb
 
@@ -214,19 +430,14 @@ def test_crossings_are_drawn_and_read(monkeypatch):
 
     monkeypatch.setattr(Guides, "CROSSING", 1.0)
 
-    def part(kind, x, y, **settings):
-        return {"type": kind, "x": x, "y": y, "settings": settings}
-
     sch = {"instances": {
-        "L1": part("cw_laser", 0, 0, wavelength_nm=1550.0), "L2": part("cw_laser", 0, 200, wavelength_nm=1550.0),
-        "R1": part("ring_nl", 200, -32), "R2": part("ring_nl", 200, 168),
-        "T1": part("opt_term", 400, 8), "T2": part("opt_term", 400, 208)},
+        "L1": _part("cw_laser", 0, 0, wavelength_nm=1550.0), "L2": _part("cw_laser", 0, 200, wavelength_nm=1550.0),
+        "R1": _part("ring_nl", 200, -32), "R2": _part("ring_nl", 200, 168),
+        "T1": _part("opt_term", 400, 8), "T2": _part("opt_term", 400, 208)},
         "wires": [["L1,p1", "R1,pin"], ["L2,p1", "R2,pin"], ["R1,pout", "T2,p1"], ["R2,pout", "T1,p1"]],
         "probes": []}
-    chip = layout.read(sch)
+    chip, _, plan, found = _lay(sch)
     assert chip.band.name == "C"
-    gds, plan = layout.make(sch, layouts.positions(sch))
-    found = layout.extract(gds, chip)
     assert found.problems == [] and len(plan.crossings) == 1
     crossed = [x for x in found.lights if x.crossings]
     assert {frozenset((x.a, x.b)) for x in crossed} == {frozenset(("R1.pout", "T2.p1")),

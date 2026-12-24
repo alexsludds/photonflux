@@ -35,9 +35,9 @@ python -m photonflux layout read link.json chip.gds       # after editing it, in
 A schematic's couplers are points. On the chip light needs some way through and between
 them, so a waveguide can rarely be exactly as long as drawn. What interferes is kept
 instead: **the difference between two arms, and the round trip of a ring, to a few
-nanometres.** Short corrections move a waveguide sideways, long ones fold it. The tab
-notes a ring that cannot be drawn as short as the schematic wants it, with the
-difference.
+nanometres**, also where an arm leads through a part off the chip. Short corrections move a
+waveguide sideways, long ones fold it. The tab notes a ring that cannot be drawn as short as
+the schematic wants it, with the difference.
 
 ## What is read back
 
@@ -51,9 +51,13 @@ difference.
 | Wire inductance | of each wire by itself |
 | What is joined to what | shapes that touch, through vias; compared with the schematic |
 
+A waveguide keeps the loss that the schematic gives it for the length that it has there.
+What the layout adds to it loses 2 dB/cm.
+
 Reading uses the shapes and a few labels, not what the generator had in mind, so an edited
 file is measured as it is. Keep the labels on layers 1/10 and 206/0 and the boxes on 68/0:
-they name the devices and their ports, and move with them.
+they name the devices and their ports, and move with them. `IO$LAS.p1` is the grating
+coupler that was added for port `p1` of `LAS`.
 
 ## Limits
 
@@ -62,6 +66,8 @@ they name the devices and their ports, and move with them.
   check beyond the distances the generator keeps.
 - Not included: coupling between wires, the return path of the current, crosstalk between
   waveguides that only run side by side, and the loss of the added grating couplers.
-- Bends count 0.01 dB for 90°, crossings 0.1 dB, waveguides 2 dB/cm unless the schematic
-  says otherwise.
-- A circuit with many wires in little space may find no way for them (example 65).
+- Bends count 0.01 dB for 90°, crossings 0.1 dB.
+- A cavity between mirrors off the chip gets longer: its waveguide has to reach the grating
+  couplers. The tab says by how much.
+- A dense circuit may find no room for its waveguides or wires. Drawing the devices farther
+  apart in the schematic helps.

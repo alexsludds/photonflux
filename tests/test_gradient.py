@@ -126,7 +126,7 @@ def test_threads_may_ask_at_once(ring):
 
 # -- eyes ----------------------------------------------------------------------
 
-def _wave(mode, bw, compression=0.0, symbols=600, **settings):
+def _wave(mode, bw, compression=0.0, symbols=600, upside_down=False, **settings):
     from scipy.signal import bessel, sosfilt
 
     source = {"mode": mode, "order": 13, "sequence": "prbs+oma", "seed": 1, "ui": 1 / BAUD,
@@ -134,25 +134,34 @@ def _wave(mode, bw, compression=0.0, symbols=600, **settings):
     t = np.arange(symbols * 32) / 32 / BAUD
     x = np.interp(t, *wavesrc.prbs_waveform(source, symbols / BAUD))
     y = sosfilt(bessel(2, bw, fs=32, output="sos", norm="mag"), x - x[0]) + x[0]
+    y = 1.0 - y if upside_down else y
     levels = 4 if mode == "pam4" else 2
     sent = np.rint(wavesrc._symbols(source, symbols) * (levels - 1)).astype(int)
     return source, t, 1.0 + y - compression * (y - 0.5) ** 2, sent, levels
 
 
-def _eye(y, sent, levels):
-    return smooth.measure(y, sent, 32, levels=levels, ref=smooth.reference(BAUD, levels, {}),
+def _eye(y, sent, levels, **cfg):
+    return smooth.measure(y, sent, 32, levels=levels, ref=smooth.reference(BAUD, levels, cfg),
                           settle=18)
 
 
-@pytest.mark.parametrize("mode, bw, more", [
-    ("pam4", 0.5, {}), ("pam4", 0.6, {"compression": 0.3}),
-    ("pam4", 0.4, {"sequence": "prbs", "compression": 0.2}), ("nrz", 0.5, {}), ("nrz", 0.35, {})])
-def test_eye_figures_are_those_of_the_app(mode, bw, more):
+MANUAL = {"method": "manual", "manual": "-0.05 1.1 -0.05", "manual_dfe": "0.1"}
+
+
+@pytest.mark.parametrize("mode, bw, more, cfg", [
+    ("pam4", 0.5, {}, {}), ("pam4", 0.6, {"compression": 0.3}, {}),
+    ("pam4", 0.4, {"sequence": "prbs", "compression": 0.2}, {}), ("nrz", 0.5, {}, {}),
+    ("nrz", 0.35, {}, {}), ("pam4", 0.3, {}, {}), ("pam4", 0.5, {"upside_down": True}, {}),
+    ("pam4", 0.4, {"upside_down": True, "compression": 0.3}, {}), ("nrz", 0.4, {"upside_down": True}, {}),
+    ("pam4", 0.5, {}, {"dfe": 1}), ("pam4", 0.5, {}, {"taps": 0, "dfe": 1}), ("pam4", 0.6, {}, {"taps": 0}),
+    ("pam4", 0.5, {}, MANUAL)])
+def test_eye_figures_are_those_of_the_app(mode, bw, more, cfg):
     source, t, y, sent, levels = _wave(mode, bw, symbols=1500, **more)
     app = eyemeasure.measure({
         "t": list(t), "values": list(y), "unit": "mW", "ui": 1 / BAUD, "levels": levels,
-        "skip_s": 16 / BAUD, "pattern": source, "cfg": {"nx": 256, "ny": 1024}})
-    eye = _eye(y, sent, levels)
+        "skip_s": 16 / BAUD, "pattern": source, "cfg": {"nx": 256, "ny": 1024, **cfg}})
+    eye = _eye(y, sent, levels, **cfg)
+    assert eye.inverted == ("upside_down" in more)
     assert float(eye.tdecq) == pytest.approx(app["tdecq_db" if levels == 4 else "tdec_db"], abs=0.05)
     assert float(eye.oma) == pytest.approx(app["oma"], rel=2e-4)
     assert float(eye.er) == pytest.approx(app["er_db"], abs=2e-3)
@@ -160,17 +169,26 @@ def test_eye_figures_are_those_of_the_app(mode, bw, more):
         assert float(eye.rlm) == pytest.approx(flow._rlm(app["levels_raw"]), abs=2e-4)
 
 
-@pytest.mark.parametrize("mode, bw", [("pam4", 0.5), ("pam4", 0.12), ("nrz", 0.5)])
-def test_derivatives_of_eye_figures(mode, bw):
+@pytest.mark.parametrize("cfg, message", [
+    ({"method": "lms"}, "adapted by 'lms' has no derivative"), ({"method": "optimal"}, "no derivative"),
+    ({"method": "manual"}, "enter FFE taps"), ({"method": "manual", "manual": "1 -1"}, "enter FFE taps")])
+def test_equalizers_without_a_derivative_are_refused(cfg, message):
+    with pytest.raises(ValueError, match=message):
+        smooth.reference(BAUD, 4, cfg)
+
+
+@pytest.mark.parametrize("mode, bw, cfg", [
+    ("pam4", 0.5, {}), ("pam4", 0.12, {}), ("nrz", 0.5, {}), ("pam4", 0.5, {"dfe": 1}), ("pam4", 0.5, MANUAL)])
+def test_derivatives_of_eye_figures(mode, bw, cfg):
     """(at the lowest bandwidth the eye is closed: there is a figure all the same)"""
     _, _, y, sent, levels = _wave(mode, bw, compression=0.2)
     rng = np.random.default_rng(3)
     way = 0.02 * np.convolve(rng.normal(size=len(y)), np.hanning(33) / 16, "same") \
         + 0.05 * (y - y.mean()) ** 2
     x = Var(y)
-    eye = _eye(x, sent, levels)
+    eye = _eye(x, sent, levels, **cfg)
     assert eye.closed == (bw == 0.12)
-    up, down = (_eye(y + s * 1e-3 * way, sent, levels) for s in (1, -1))
+    up, down = (_eye(y + s * 1e-3 * way, sent, levels, **cfg) for s in (1, -1))
     for name in ("tdecq", "oma", "er") + (("rlm",) if levels == 4 else ()):
         change = (float(getattr(up, name)) - float(getattr(down, name))) / 2e-3
         got, = gradient(getattr(eye, name), [x])

@@ -660,9 +660,13 @@ class Step:
             levels = 4 if str(p.get("mode")) == "pam4" else 2
             symbols = wavesrc._symbols(p, (len(self.even) - 1) // self.sps + 1)
             cfg = {**fl.STATEYE_DEFAULTS, **(self.chain.runner.flow.get("stateye") or {})}
+            try:
+                ref = smooth.reference(1.0 / p["ui"], levels, cfg)
+            except ValueError as exc:
+                raise FlowError(f"{exc}, or use Bayesian or Nelder-Mead") from None
             self.eyes.append({
                 "levels": levels, "symbols": np.rint(symbols * (levels - 1)).astype(np.int8),
-                "ref": smooth.reference(1.0 / p["ui"], levels, cfg),
+                "ref": ref,
                 "settle": fl.SETTLE_UI + int(cfg.get("settle_ui", 2)), "scored": None})
         return self.eyes[k]
 

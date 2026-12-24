@@ -30,6 +30,7 @@ stops where it cannot help:
   number of sections of a traveling-wave device, a source's symbol time or pattern;
 - settings that take only certain values (an AMI transmitter's preset), and
   comparisons, `%` and `//` in an expression;
+- an equalizer adapted by LMS or searched for the lowest TDECQ: MMSE and manual taps work;
 - figures of merit in a circuit whose sources have different symbol times.
 
 ## Measured
@@ -54,8 +55,8 @@ depend on. *Found* is what the app's own solver says of the best design:
    limits), the threshold trims and the noise a receiver may add. The levels are read
    at the instants stateye reads them, so OMA, extinction ratio and RLM agree with the
    app's to four digits. TDECQ and TDEC are computed from the samples and not from a
-   histogram: they are within 0.05 dB of the app's for open eyes, and up to 0.1 dB off
-   for poor ones (above 3 dB).
+   histogram: they are mostly within 0.03 dB of the app's, and 0.1 to 0.2 dB off for some
+   poor eyes (above 3 dB).
 3. **The search** (`webapp/gradopt.py`) linearizes every figure and constraint that is
    close to deciding the score, and moves to the best point of that model within a
    trust region, with a curvature learnt from the last twelve moves.

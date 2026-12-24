@@ -151,8 +151,8 @@ volts).
   runs a saved flow headless (exit 1 on a failed check).
 - **Optimization of hundreds of parameters:** the gradient method goes back
   through the circuit's transient and the eye's figures of merit, so all
-  derivatives together cost about one more run. Example 65 raises the worst lane
-  of an 800G-DR8 transmitter over 104 parameters in 55 runs
+  derivatives together cost about one more run. Example 66 raises the worst lane
+  of an 800G-DR8 transmitter over 104 parameters in 57 runs
   ([Optimizing by gradient](docs/gradients.md)).
 - **A version without a server:** `python webapp/browser/build.py site` writes static
   files that simulate, edited circuits too, in the visitor's browser

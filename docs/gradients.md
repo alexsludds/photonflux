@@ -40,10 +40,10 @@ depend on. *Found* is what the app's own solver says of the best design:
 
 | Flow | Parameters | Objective at the start | Found | Evaluations | Time |
 |---|---|---|---|---|---|
-| Example 66, eight DR8 lanes: worst OMA − TDECQ | 104 | −4.65 dBm, seven RLM limits missed | +1.09 dBm, all met | 57 | 2.5 to 4.5 min |
-| Example 48, 106 GBd ring: worst of four margins | 5 | −1.68 | −1.19 | 56 | 28 to 42 s |
+| Example 66, eight DR8 lanes: worst OMA − TDECQ | 104 | −4.65 dBm, seven RLM limits missed | +1.12 dBm, all met | 57 | 2.5 to 4.5 min |
+| Example 48, 106 GBd ring: worst of four margins | 5 | −1.68 | −1.14 | 54 | 28 to 42 s |
 | the same with Bayesian optimization | 5 | −1.68 | −1.55 | 50 | 99 s |
-| Example 49, the same with traveling-wave arms | 8 | −2.43 | −1.09 | 64 | 3 to 5 min |
+| Example 49, the same with traveling-wave arms | 8 | −2.43 | −1.06 | 77 | 4 to 5 min |
 
 ## How it works
 

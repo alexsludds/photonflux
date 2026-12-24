@@ -21,7 +21,14 @@ CORE, SLAB, HEATER, GERMANIUM = (1, 0), (3, 0), (47, 0), (5, 0)
 METALS = {"M1": (41, 0), "M2": (45, 0), "M3": (49, 0)}
 VIAS = {("M1", "M2"): (44, 0), ("M2", "M3"): (43, 0)}
 N_CONTACT, P_CONTACT = (24, 0), (25, 0)
+N_DOPING, P_DOPING = (20, 0), (21, 0)
 DEVICE, PORTS, LABELS = (68, 0), (1, 10), (206, 0)
+# what the picture of a layout shows, from the bottom up: (name, layers)
+SHOWN = (("slab", [SLAB, (2, 0)]), ("n", [N_DOPING, (22, 0), N_CONTACT]),
+         ("p", [P_DOPING, (23, 0), P_CONTACT]), ("silicon", [CORE]), ("germanium", [GERMANIUM]),
+         ("heater", [HEATER]), *((name, [layer]) for name, layer in METALS.items()))
+# all that is read from a file
+READ = [DEVICE, PORTS, LABELS, *VIAS.values(), *(layer for _, layers in SHOWN for layer in layers)]
 
 
 @dataclass(frozen=True)

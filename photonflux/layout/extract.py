@@ -20,7 +20,8 @@ THROUGH = {"w": "e", "e": "w", "s": "n", "n": "s"}
 ON = 0.005                      # um: a port's waveguide starts this near to it
 GDS = b"\x00\x06\x00\x02"         # how a GDS file begins
 TOP = "chip$"                   # the top cell (no instance can have this name)
-MOST = 1_000_000                # shapes in a layout, each copy of a cell counted
+MOST = 5_000_000                # corners of all shapes in a layout, each copy of a cell counted
+LABELS = 5_000                  # shapes on each of the layers that say what is where
 
 
 @dataclass
@@ -76,7 +77,7 @@ def read(gds: bytes):
         raise LayoutError("not a layout file: it needs to be GDS, not compressed")
     layout = kdb.Layout()
     try:
-        layout.read_bytes(gds, kdb.LoadLayoutOptions())
+        layout.read_bytes(gds, _options())
     except RuntimeError as exc:
         raise LayoutError(f"not a layout file: {str(exc).splitlines()[0]}") from None
     tops = layout.top_cells()
@@ -85,20 +86,43 @@ def read(gds: bytes):
     if len(tops) != 1:
         raise LayoutError(f"the layout has {len(tops)} top cells ("
                           f"{', '.join(c.name for c in tops[:5])}); it needs one")
-    if _size(layout, tops[0]) > MOST:
-        raise LayoutError(f"the layout has more than {MOST:,} shapes")
+    corners = _count(layout, tops[0], range(layout.layers()), _corners, 1)
+    if corners > MOST:
+        raise LayoutError(f"the shapes of the layout have more than {MOST:,} corners")
+    for layer in (tech.DEVICE, tech.PORTS, tech.LABELS):
+        if _count(layout, tops[0], [layout.layer(*layer)], lambda s: 1) > LABELS:
+            raise LayoutError(f"layer {layer[0]}/{layer[1]} has more than {LABELS:,} shapes")
     if abs(layout.dbu - NM) > 1e-9:
         layout.transform(kdb.ICplxTrans(layout.dbu / NM))
         layout.dbu = NM
     return layout, tops[0]
 
 
-def _size(layout, top) -> int:
-    """The shapes and cells of a layout with every copy counted, without making them."""
+def _options():
+    """Only the layers that are looked at."""
+    import klayout.db as kdb
+
+    options = kdb.LoadLayoutOptions()
+    options.layer_map = kdb.LayerMap()
+    for k, layer in enumerate(tech.READ):
+        options.layer_map.map(kdb.LayerInfo(*layer), k, kdb.LayerInfo(*layer))
+    options.create_other_layers = False
+    return options
+
+
+def _corners(shape) -> int:
+    if shape.is_path():
+        return 2 * shape.path.num_points()
+    return shape.polygon.num_points() if shape.is_polygon() else 4
+
+
+def _count(layout, top, layers, of, cells: int = 0) -> int:
+    """The sum of ``of(shape)`` with every copy of a cell counted, without making them;
+    a cell itself counts as ``cells``."""
     size: dict = {}
     for index in layout.each_cell_bottom_up():
         cell = layout.cell(index)
-        size[index] = 1 + sum(cell.shapes(k).size() for k in layout.layer_indexes()) \
+        size[index] = cells + sum(of(s) for k in layers for s in cell.shapes(k).each()) \
             + sum(i.size() * size[i.cell_index] for i in cell.each_inst())
     return size[top.cell_index()]
 
@@ -170,11 +194,13 @@ def _devices(shapes: _Shapes, chip: Chip, found: Found):
             boxes[name] = min(around, key=lambda p: p.area())
             found.kinds[name] = kind
     optical, ports, pins = _optical_ports(), {}, {}
+    labels: dict = {}
+    for text in places:
+        labels.setdefault(text.rpartition(".")[0], []).append(text)
     for name, kind in found.kinds.items():
         lights = THROUGH if kind == "crossing" else optical[kind]
-        for text, at in places.items():
-            if text.rpartition(".")[0] == name:
-                (ports if text.rpartition(".")[2] in lights else pins)[text] = at[0]
+        for text in labels.get(name, ()):
+            (ports if text.rpartition(".")[2] in lights else pins)[text] = places[text][0]
     pads = {t[4:]: at[0] for t, at in places.items() if t.startswith("pad:")}
     for name, outline in boxes.items():
         kind = found.kinds[name]
@@ -339,10 +365,16 @@ def _metal(shapes: _Shapes, chip: Chip, found: Found, pins: dict, pads: dict, bo
                 found.problems.append(f"no metal at {'the pad of ' if kind == 'pad' else ''}{name}")
             else:
                 groups.setdefault(net, {"pin": [], "pad": []})[kind].append(name)
+    loose: dict = {}
     for name, at in open_pins.items():
-        if (members := groups.get(net_of(at))) is not None:
-            found.problems.append(f"{name} is joined to {', '.join(members['pin'] + members['pad'])}, "
-                                  "in the schematic to nothing")
+        if (net := net_of(at)) is None:
+            continue
+        others = [n for names in groups[net].values() for n in names] if net in groups \
+            else loose.setdefault(net, [])
+        if others:
+            found.problems.append(f"{name} is joined to {', '.join(others)}, in the schematic to nothing")
+        if net in loose:
+            loose[net].append(name)
     inside = kdb.Region(list(boxes.values()))
     for net, members in groups.items():
         region = {k: kdb.Region([p for i, p in enumerate(layers[k]) if find((k, i)) == net])
@@ -389,7 +421,9 @@ def _parasitics(members: dict, region: dict, inside, places: list, shapes: _Shap
     # as wide as the wires are on average, a wire of this resistance is so long
     area, edge = outline.area() * NM * NM, outline.perimeter() * NM
     width = edge / 4 - math.sqrt(max((edge / 4) ** 2 - area, 0.0)) if area else 10.0
-    for name, r in zip(ends[1:], ohms):
+    for name, r, spot in zip(ends[1:], ohms, spots[1:]):
+        if spot == spots[0]:                    # one piece of metal: nothing in between
+            continue
         length = r / metals["M3"].sheet * width if math.isfinite(r) else 0.0
         length = min(length, area / width if width else 0.0)
         out.branches.append(Branch(name, r, metals["M3"].inductance(length, width)))

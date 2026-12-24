@@ -552,13 +552,13 @@ def test_a_small_file_with_many_shapes_is_refused(made):
         top.insert(kdb.DCellInstArray(cell.cell_index(), kdb.DTrans(), kdb.DVector(1, 0), kdb.DVector(0, 1), 30000, 30000))
 
     _, chip, gds, _ = made("46")
-    with pytest.raises(LayoutError, match="more than 1,000,000 shapes"):
+    with pytest.raises(LayoutError, match="more than 5,000,000 corners"):
         layout.extract(_edited(gds, many), chip)
 
 
 def _one(kind, **settings):
     """A device by itself, with a laser at its input: (chip, gds, its symbol's name)."""
-    into = {"photodiode": "po_p", "splitter": "p1", "dir_coupler": "p1", "grating": "waveguide"}.get(kind, "pin")
+    into = {"photodiode": "po_p", "splitter": "p1", "pn_phase_shifter": "p1", "dir_coupler": "p1", "grating": "waveguide"}.get(kind, "pin")
     chip, gds, _, found = _lay(_joined(f"L,p1 D,{into}", L=_part("cw_laser", 0, 0), D=_part(kind, 200, 0, **settings)))
     assert found.problems == []
     return chip, gds
@@ -595,6 +595,8 @@ def _bridge(region, at):
 
 @pytest.mark.parametrize("kind, settings, layer, change, message", [
     ("ring_mod", {}, CORE, _bridge, "touches a waveguide|pieces of waveguide"),
+    ("ring_mod", {}, tech.METALS["M2"], lambda r, at: r - r, "its M2 is missing"),
+    ("pn_phase_shifter", {}, tech.N_DOPING, lambda r, at: r - r, "its n doping is missing"),
     ("ring_mod", {}, tech.N_CONTACT, lambda r, at: r - r, "its n contact is missing"),
     ("ring_comb", {"radius_um": 12.0}, tech.HEATER, lambda r, at: r - r, "its heater is missing"),
     ("ring_comb", {"radius_um": 12.0}, CORE, lambda r, at: r - _hole(at["D.drop"], 3), "pieces of waveguide"),
@@ -730,3 +732,50 @@ def test_names_and_lengths_that_are_odd():
     for length in (-1e-4, math.nan):
         sch["instances"]["W"]["settings"]["length_m"] = length
         assert "cannot be drawn" in layouts.run({"schematic": sch})["error"]
+
+
+def test_a_gap_in_the_contacts_makes_a_junction_shorter():
+    import klayout.db as kdb
+
+    def gap(region, at):
+        c = region.bbox().center()
+        return region - kdb.Region(kdb.Box(c.x - 50000, c.y - 50000, c.x + 50000, c.y + 50000))
+
+    chip, gds = _one("pn_phase_shifter", length_m=3e-4)
+    found = layout.extract(_edited(gds, _in_device(tech.N_CONTACT, gap)), chip)
+    assert found.devices["D"].params["length_um"] == pytest.approx(200.0, abs=0.5)
+
+
+def test_layers_that_mean_nothing_are_left_out(made):
+    from photonflux.layout.extract import read
+
+    def many(lay, top):
+        for k in range(400):
+            top.shapes(lay.layer(300 + k, 0)).insert(_box(0, 0, 1, 1))
+
+    _, chip, gds, found = made("46")
+    more = _edited(gds, many)
+    assert read(more)[0].layers() < 30
+    assert layout.extract(more, chip).nets == found.nets
+
+
+def test_a_large_chip_is_read():
+    parts, wires = {}, []
+    for k in range(6):
+        parts |= {f"L{k}": _part("cw_laser", 0, 200 * k), f"M{k}": _part("mzm_tw", 300, 200 * k, len_mm=5.5)}
+        wires.append(f"L{k},p1 M{k},pin")
+    assert _lay(_joined(" ".join(wires), **parts))[3].problems == []
+
+
+def test_metal_between_two_open_pins_is_noticed():
+    chip, gds = _one("photodiode")
+
+    def join(lay, top):
+        at = {}
+        for it in top.begin_shapes_rec(lay.find_layer(*tech.PORTS)).each():
+            at[it.shape().text_string] = it.dtrans() * it.shape().dtext.trans.disp.to_p()
+        a, b = at["D.an"], at["D.cat"]
+        top.shapes(lay.find_layer(*M3)).insert(
+            _box(min(a.x, b.x) - 1, min(a.y, b.y) - 1, max(a.x, b.x) + 1, max(a.y, b.y) + 1))
+
+    assert any("is joined to D." in p for p in layout.extract(_edited(gds, join), chip).problems)

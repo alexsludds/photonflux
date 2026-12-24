@@ -41,12 +41,14 @@ NO_METAL = {("ring_mod", "gnd"), ("ring_mod_inj", "gnd"), ("ring_mod_thermal", "
             ("ring_kerr", "gnd"), ("ring_comb", "gnd"), ("mzm_tw", "gnd"),
             ("phase_shifter", "gnd")}
 # what a device does not work without: {type: {name: layer}}
-_JUNCTION = {"n contact": tech.N_CONTACT, "p contact": tech.P_CONTACT}
+_WIRED = {"M1": tech.METALS["M1"], "M2": tech.METALS["M2"]}
+_JUNCTION = {"n doping": tech.N_DOPING, "p doping": tech.P_DOPING, "n contact": tech.N_CONTACT,
+             "p contact": tech.P_CONTACT, **_WIRED}
 NEEDS = {
     **dict.fromkeys(("ring_mod", "ring_mod_inj", "ring_mod_thermal", "pn_phase_shifter",
                      "pn_phase_shifter_tw", "phase_shifter", "mzm", "mzm_tw"), _JUNCTION),
     **dict.fromkeys(("photodiode", "apd"), {**_JUNCTION, "germanium": tech.GERMANIUM}),
-    "ring_comb": {"heater": tech.HEATER},
+    "ring_comb": {"heater": tech.HEATER, "M2": tech.METALS["M2"]},
 }
 # optical ports with nothing to connect: the return of a photodiode's field
 UNUSED = {("photodiode", "po_n"), ("apd", "po_n")}

@@ -62,7 +62,8 @@ coupler that was added for port `p1` of `LAS`.
 Lengths that the layout adds have the index of the schematic's first waveguide in every arm,
 so arms of different indices keep their difference in phase.
 
-A file to read back has to be uncompressed GDS.
+A file to read back has to be uncompressed GDS. Very large ones are refused, but one made to
+keep the reader busy can still do that: open layouts from people you trust.
 
 ## Limits
 
@@ -75,6 +76,9 @@ A file to read back has to be uncompressed GDS.
   that they share counts in each.
 - The way through a Mach-Zehnder modulator is not in its model. The tab says so where it lies
   in one of several arms.
+- Inside a device the reader checks its waveguides and that every layer is there. It does not
+  notice a cut through a device's own metal or doping; a gap in the contacts makes a junction
+  shorter.
 - Bends count 0.01 dB for 90°, crossings 0.1 dB.
 - A cavity between mirrors off the chip gets longer: its waveguide has to reach the grating
   couplers. The tab says by how much.

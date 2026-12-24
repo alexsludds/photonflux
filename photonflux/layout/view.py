@@ -8,12 +8,6 @@ from .circuit import Chip
 from .extract import Found, _Shapes, read
 from .place import closing, interfering, match
 
-# what the picture shows, from the bottom up: (name, layers)
-LAYERS = (("slab", [tech.SLAB, (2, 0)]), ("n", [(20, 0), (22, 0), tech.N_CONTACT]),
-          ("p", [(21, 0), (23, 0), tech.P_CONTACT]), ("silicon", [tech.CORE]), ("germanium", [(5, 0)]),
-          ("heater", [tech.HEATER]), ("M1", [tech.METALS["M1"]]), ("M2", [tech.METALS["M2"]]),
-          ("M3", [tech.METALS["M3"]]))
-
 
 def polygons(gds: bytes) -> dict:
     """{"size": [x0, y0, x1, y1], "layers": [{"name", "shapes": [[ring, ...], ...]}],
@@ -28,7 +22,7 @@ def polygons(gds: bytes) -> dict:
     def ring(points):
         return [round(v * 1e-3, 3) for p in points for v in (p.x, p.y)]
 
-    for name, layers in LAYERS:
+    for name, layers in tech.SHOWN:
         region = kdb.Region()
         for layer in layers:
             region += shapes.region(layer)

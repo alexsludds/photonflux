@@ -166,6 +166,17 @@ def _whole(ports: dict) -> tuple:
     return (("p1", "p2"),) if "p2" in ports else ()
 
 
+def _extent(region) -> float:
+    """How far a region goes along its longer side [um], without the gaps in it."""
+    box, total, end = region.bbox(), 0, -math.inf
+    flat = box.width() >= box.height()
+    for a, b in sorted((b.left, b.right) if flat else (b.bottom, b.top)
+                       for b in (p.bbox() for p in region.each())):
+        total += max(b - max(a, end), 0)
+        end = max(end, b)
+    return total * NM
+
+
 def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
     """Measure a device of family ``kind`` (see cells.FAMILY). ``shapes(layer)`` is
     the merged region of a layer within it, ``ports`` {name: (x, y)} all of its optical ones."""
@@ -231,8 +242,7 @@ def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
         if kind == "modulator" and at["pin"].holes() != 1:
             out.notes.append("a modulator has two arms from pin to pout")
             return out
-        doped = shapes(tech.N_CONTACT).bbox()
-        length = out.params["length_um"] = max(doped.width(), doped.height()) * NM
+        length = out.params["length_um"] = min(_extent(shapes(k)) for k in (tech.N_CONTACT, tech.P_CONTACT))
         # a modulator's model has all of the way through it, a phase shifter's no length
         around = 0.0 if kind == "modulator" else \
             strip(next(iter(at.values())), 2 * band.width)[0] - (0.0 if "pin" in at else length)

@@ -1,8 +1,10 @@
 # Local Python venv (706 MB, Mac-native)
 .venv-circulax/
 
-# Generated plots / scratch
+# Generated plots / scratch, and the browser version with its downloads
 out/
+/site/
+/build/pyodide/
 
 # Mac-native binary — the image rebuilds openvaf-ir for Linux from source
 bin/openvaf-ir

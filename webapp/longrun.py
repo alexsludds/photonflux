@@ -97,6 +97,8 @@ def _kernels():
     import jax
     import jax.numpy as jnp
 
+    from photonflux import nojax
+
     def between(table, cell, node):
         lo = jnp.clip(node.astype(jnp.int32), 0, table.shape[1] - 2)
         w = (node - lo)[..., None].astype(table.real.dtype)
@@ -113,12 +115,22 @@ def _kernels():
 
         return jax.lax.scan(symbol, (a0.real, a0.imag, temp0), cell)[1]
 
+    def thermal_c(cell, table, a0, temp0, per_k, heat, relax):
+        """The same by the engine: that loop is too long for Python."""
+        from photonflux.engine.library import library
+
+        out = np.empty((len(cell), 3))
+        library([]).call("pf_symbols", len(cell), cell, np.ascontiguousarray(table),
+                         table.shape[1],
+                         np.array([a0.real, a0.imag, temp0, per_k, heat, relax]), out)
+        return out.T
+
     @jax.jit
     def samples(cell, p, q, a, node, s_in):
         field = between(p, cell, node) * a[:, None] + between(q, cell, node)
         return 1e3 * ((s_in - field.imag) ** 2 + field.real ** 2)
 
-    return thermal, samples
+    return (thermal_c if nojax.active() else thermal), samples
 
 
 def locked_idle(ring: dict, p_in: float, v: float):

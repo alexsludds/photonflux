@@ -249,7 +249,7 @@ def _kind(fn, unknowns):
     model = SimpleNamespace(
         params=Params(jnp.array([2.0])), var_indices=np.zeros((1, unknowns), int),
         physics_func=lambda y, args, t: (fn(y), jnp.zeros(unknowns)))
-    return kinds.Kind(kinds.Model(model, False), tuple(range(unknowns)), "test")
+    return kinds.Kind(kinds.Model.of(model, False), tuple(range(unknowns)), "test")
 
 
 def test_unknowns_whose_value_matters_and_slope_does_not():

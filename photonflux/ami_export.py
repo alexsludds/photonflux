@@ -294,7 +294,8 @@ def export(circuit: Circuit, folder: str | Path, *, name: str, source: str,
     src = folder / "src"
     src.mkdir(exist_ok=True)
     for part, body in core_files().items():
-        (src / part).write_text(body)
+        if part != "ring.c":
+            (src / part).write_text(body)
     (src / "model.c").write_text(_program(model, name, fed, where, dt, gain, warm,
                                           start, knobs, kind == "tx"))
     done = Export(folder, name, folder / f"{name}.ami", folder / f"{name}.ibs")

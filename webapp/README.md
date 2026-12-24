@@ -1011,6 +1011,8 @@ Tools (standalone, not part of the server)
   tools/wdm_spectrum.py   run example 18 and plot its optical spectra
 
 Frontend & data
+  browser/           the version without a server (docs/browser.md): build.py, page.js,
+                     worker.js, runtime.js, engine.js, host.py
   static/            index.html, theme.js, ui.js (theme, dialogs, search, Library),
                      app.js (editor + results), flow.js (flow editor +
                      results), symbols.js (glyphs), style.css, learn.js (Learn

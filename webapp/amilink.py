@@ -24,6 +24,8 @@ Two schematic blocks wrap ``photonflux.ibisami`` models:
 """
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 
 NSPUI = 32
@@ -88,6 +90,9 @@ BLOCK_SET = ("Modulation",)
 def _model(name: str, kind: str, overrides: dict):
     """A fresh instance per run (sweep points may run concurrently, and a
     model instance is stateful); the caller closes it."""
+    if sys.platform == "emscripten":
+        raise ValueError("IBIS-AMI models are compiled libraries, which a browser "
+                         "cannot load: this circuit needs the desktop app")
     from photonflux import ibisami
 
     m = ibisami.load(name)

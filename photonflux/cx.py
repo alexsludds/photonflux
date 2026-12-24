@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -888,9 +889,19 @@ def _lower_cached(
     import os
     from importlib.metadata import version
 
+    from . import nojax
+
+    va_text = va_path.read_text()
+    if nojax.active():                   # (no compiler there: made beforehand)
+        cache = CACHE_DIR / lowered_name(va_text, class_name, static_params,
+                                         differentiable_params)
+        if not cache.exists() and cache not in _LOADED:
+            raise NotImplementedError(
+                f"{va_path.name}: Verilog-A is compiled on a computer; this copy "
+                "of photonflux only has the models it was built with")
+        return _load(cache, class_name)
     # bosdi's front end runs $OPENVAF_IR; point it at ours unless the user did
     binary = Path(os.environ.setdefault("OPENVAF_IR", str(openvaf_ir_path())))
-    va_text = va_path.read_text()
     literal_defaults = _va_literal_defaults(va_text)
     key = _hash(
         va_text,
@@ -903,6 +914,7 @@ def _lower_cached(
         str(binary.stat().st_mtime_ns) if binary.exists() else "",
     )
     cache = CACHE_DIR / f"{class_name.lower()}_{key}.py"
+    _PORTABLE[cache] = lowered_name(va_text, class_name, static_params, differentiable_params)
     if cache in _LOADED:
         return _LOADED[cache]
     if not cache.exists():
@@ -925,11 +937,36 @@ def _lower_cached(
         )
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         cache.write_text(emit_source([dev]))
+    return _load(cache, class_name)
 
+
+def lowered_name(va_text: str, class_name: str, static_params: dict[str, float],
+                 differentiable_params: tuple[str, ...] | None) -> str:
+    """The file a model's Python is looked up as where it cannot be compiled."""
+    key = _hash(va_text, class_name, json.dumps(static_params, sort_keys=True),
+                repr(differentiable_params))
+    return f"{class_name.lower()}_{key}.py"
+
+
+def write_lowered(folder: Path) -> None:
+    """Save the models compiled so far for a copy of photonflux without the compiler."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for cache, name in _PORTABLE.items():
+        shutil.copy(cache, folder / name)
+
+
+def _load(cache: Path, class_name: str) -> Any:
+    """The component class in a file of emitted source."""
+    from . import nojax
+
+    if cache in _LOADED:
+        return _LOADED[cache]
     src = cache.read_text()
     for old, new in _EMITTED_REWRITES:
         src = src.replace(old, new)
-    ns: dict[str, Any] = {"_pf_clip": _pf_clip, "_pf_matrix": _pf_matrix}
+    # (without JAX the engine derives the Jacobian: the written-out one is unused)
+    ns: dict[str, Any] = {"_pf_clip": _pf_clip,
+                          "_pf_matrix": (lambda rows: None) if nojax.active() else _pf_matrix}
     exec(compile(src, str(cache), "exec"), ns)  # noqa: S102 — our own cached source
     cls = ns[class_name]
     # circulax >= 0.2.4 passes a delay history as a 4th argument that bosdi's
@@ -945,6 +982,7 @@ def _lower_cached(
 # every lowering input, so a repeat cx.va() returns the same class instead of
 # re-exec'ing the emitted source (~50 ms per model, and a new class each time).
 _LOADED: dict[Path, Any] = {}
+_PORTABLE: dict[Path, str] = {}         # their file names for write_lowered
 
 
 # ---------------------------------------------------------------------------

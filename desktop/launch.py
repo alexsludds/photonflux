@@ -67,16 +67,17 @@ def smoke():
         data.mkdir()
         http, url = serve(data, port=0)
         assert b"photonflux" in urlopen(url).read().lower()
-        # photonics, a SKY130 FET, and the bundled IBIS-AMI Tx/Rx libraries
-        for name in ("01_photodiode_tia", "06_sky130_nfet_ft", "50_ami_serdes_link"):
+        # photonics, a SKY130 FET, the bundled IBIS-AMI Tx/Rx libraries, and a layout
+        for route, name in (("run", "01_photodiode_tia"), ("run", "06_sky130_nfet_ft"),
+                            ("run", "50_ami_serdes_link"), ("layout", "46_mrm_pam4_tdecq")):
             body = urlopen(f"{url}/api/examples/{name}").read()
             try:
-                result = json.load(urlopen(url + "/api/run", data=body, timeout=1200))
+                result = json.load(urlopen(f"{url}/api/{route}", data=body, timeout=1200))
             except HTTPError as error:
                 raise RuntimeError(error.read().decode()) from error
             if not result.get("ok"):
                 raise RuntimeError(result.get("error", result))
-            print(name, "passed", flush=True)
+            print(name, route, "passed", flush=True)
         http.shutdown()
         http.server_close()
 

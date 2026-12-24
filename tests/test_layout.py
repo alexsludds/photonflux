@@ -29,15 +29,20 @@ def _example(prefix):
 
 @pytest.fixture(scope="module")
 def made():
-    """Layouts of examples, each drawn once: {prefix: (schematic, chip, gds, found)}"""
+    """Layouts of examples, each drawn once: {prefix: (schematic, chip, gds, found)}. What
+    is read back has to be what was drawn, whatever else a test looks at."""
     done = {}
 
     def make(prefix):
         if prefix not in done:
             sch = _example(prefix)
             chip = layout.read(sch)
-            gds, _ = layout.make(sch, layouts.positions(sch))
-            done[prefix] = sch, chip, gds, layout.extract(gds, chip)
+            gds, plan = layout.make(sch, layouts.positions(sch))
+            found = layout.extract(gds, chip)
+            for x in found.lights:
+                drawn = [plan.drawn[p.name] for p in chip.paths if {p.a, p.b} == {x.a, x.b}]
+                assert drawn == [pytest.approx(x.length, abs=0.004)], (prefix, x)
+            done[prefix] = sch, chip, gds, found
         return done[prefix]
     return make
 

@@ -110,11 +110,10 @@ def parts(chip: Chip, positions: dict) -> dict[str, Part]:
             if len(cell.ports) > 1:
                 part.x = middle[0]
         out[name] = part
-    for path in chip.paths:             # one fold for each path with a waveguide
+    for path in chip.paths:             # a path with waveguides leads past the middle one
         if path.through:
-            names = [n for n, _ in path.through]
-            name = max(names, key=lambda n: positions.get(f"{n},length", 0.0))
-            p1, p2 = at(f"{name},p1", (0, 0)), at(f"{name},p2", (1, 0))
+            name, _ = path.through[len(path.through) // 2]
+            p1, p2 = (at(f"{name},{p}", positions.get(name, (0.0, 0.0))) for p in ("p1", "p2"))
             flat = abs(p2 - p1)[0] >= abs(p2 - p1)[1]
             x, y = (p1 + p2) / 2
             out[name] = Part(name, x, y, turn=(0 if flat else 1, False), path=path)
@@ -488,8 +487,7 @@ def _bulge(way: list, p: Part) -> int:
     v = 0 if p.turn[0] else 1
     level = p.port("w")[v]
     off = [q[v] - level for q in way]
-    line = [k for k, d in enumerate(off) if abs(d) < 1e-6
-            and min(abs(way[k][1 - v] - p.port(e)[1 - v]) for e in "we") < 1e4]
+    line = [k for k, d in enumerate(off) if abs(d) < 1e-6]
     if not line or line[0] == 0 or line[-1] == len(way) - 1:
         return 0
     before, after = off[line[0] - 1], off[line[-1] + 1]
@@ -504,7 +502,6 @@ class Plan:
     lengths: dict               # {path name: Match}
     drawn: dict                 # {path name: um, with the devices' share}
     crossings: list             # (x, y)
-    corner: float
 
 
 def plan(chip: Chip, positions: dict, loose: float = 0.0) -> Plan:
@@ -593,7 +590,7 @@ def plan(chip: Chip, positions: dict, loose: float = 0.0) -> Plan:
         drawn[path.name] = length(out[path.name], corner, r) + inside.get(path.a, 0.0) \
             + inside.get(path.b, 0.0)
     crossings = [(x, y) for x, y, _, _ in floor.guides.cross()]
-    return Plan(chip, floor.parts, out, lengths, drawn, crossings, corner)
+    return Plan(chip, floor.parts, out, lengths, drawn, crossings)
 
 
 def _plain(way: list) -> list:

@@ -149,6 +149,9 @@ volts).
   OMA, IL, ER, TDECQ/TDEC, RLM via stateye). Steps share variables, the canvas
   is never edited until you Apply, and `python -m photonflux flow tb.json`
   runs a saved flow headless (exit 1 on a failed check).
+- **Layouts:** the photonic part of a schematic as a gdsfactory layout, read back with
+  its waveguide lengths, couplings, pads and wires, edited or not, and put into the
+  schematic to simulate again ([From schematic to layout and back](docs/layout.md)).
 - **Sweeps on any analysis** — turn on **Sweep** in the Simulate view: sweep one or two parameters over any plot-producing analysis and
   overlay the runs (shaded by step, or a distinct hue per run). The legacy fast
   DC-sweep and AC parameter-sweep paths are absorbed into it.
@@ -299,6 +302,7 @@ photonflux/       Python package — the circulax bridge (the only simulator)
   engine/         the circuit solver as portable C, with device code generated
                   from the JAX models
   ami_export.py   writes a circuit out as an IBIS-AMI model
+  layout/         schematic to photonic layout and back (gdsfactory, KLayout)
   cli.py          `python -m photonflux doctor` / `flow <testbench.json>` / `ami ...`
 webapp/           browser schematic editor + stdlib simulation server
   server.py       serves the static UI and POST /api/run (single origin)

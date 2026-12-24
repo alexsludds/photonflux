@@ -114,7 +114,7 @@ def build(work):
     next(installs.glob("cpython-3.12.13-*")).rename(runtime)
     python = runtime / "bin/python3"
     run("uv", "pip", "install", "--python", python, "--break-system-packages",
-        "--link-mode", "copy", ".[eye,bo]")
+        "--link-mode", "copy", ".[eye,bo,layout]")
     # bosdi 0.1.11's wheel searches the producer's Pixi environment for libc++.
     shim = next((runtime / "lib/python3.12/site-packages").glob("osdi_shim_nb*.so"))
     run("install_name_tool", "-change", "@rpath/libc++.1.dylib", "/usr/lib/libc++.1.dylib", shim)

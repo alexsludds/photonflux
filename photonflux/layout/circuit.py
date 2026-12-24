@@ -12,6 +12,9 @@ from . import tech
 from .cells import FAMILY, NO_METAL, UNUSED, WAVEGUIDES
 
 
+LONGEST = 5e4                   # um of waveguide between two devices
+
+
 class LayoutError(ValueError):
     """The circuit cannot be laid out, and why."""
 
@@ -216,3 +219,7 @@ def _trace(chip: Chip, guides: dict, optical: dict, join: dict) -> None:
             chip.notes.append(f"{name} is open: it is not drawn")
             continue
         chip.paths.append(Path(end(a), end(b), through, length(through)))
+    for p in chip.paths:
+        if p.length > LONGEST:
+            raise LayoutError(f"{' and '.join(n for n, _ in p.through)}: {p.length * 1e-6:.3g} m of "
+                              "waveguide do not fit on a chip. A fiber stays off it")

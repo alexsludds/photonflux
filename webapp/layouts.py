@@ -7,6 +7,7 @@ import binascii
 import functools
 import math
 import re
+import sys
 from pathlib import Path
 
 SYMBOLS = Path(__file__).parent / "static" / "symbols.js"
@@ -87,7 +88,9 @@ def run(payload: dict) -> dict:
     try:
         import gdsfactory  # noqa: F401
     except ImportError:
-        return {"ok": False, "error": "layouts need gdsfactory: pip install -e '.[layout]'"}
+        return {"ok": False, "error": "layouts need the desktop app: gdsfactory does not run in a browser"
+                if sys.platform == "emscripten" else
+                "layouts need gdsfactory: pip install -e '.[layout]'"}
     from photonflux.layout import LayoutError
 
     try:

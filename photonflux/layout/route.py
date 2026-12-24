@@ -32,6 +32,14 @@ def _lines(exact, others, least=1.0) -> np.ndarray:
     return np.sort(kept)
 
 
+def _meets_itself(way: list, clear: float) -> bool:
+    """Whether a way comes back to one of its earlier stretches."""
+    boxes = [(min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+             for a, b in zip(way, way[1:])]
+    return any(p[0] < q[2] + clear and p[2] > q[0] - clear and p[1] < q[3] + clear
+               and p[3] > q[1] - clear for k, p in enumerate(boxes) for q in boxes[k + 2:])
+
+
 # ---------------------------------------------------------------------------
 # waveguides
 # ---------------------------------------------------------------------------
@@ -44,9 +52,18 @@ class Guides:
     def __init__(self, radius: float, clear: float = 3.0, half_crossing: float = 4.0) -> None:
         self.radius, self.clear, self.half_crossing = radius, clear, half_crossing
         self.boxes: list[tuple] = []
-        self.ports: list[tuple] = []     # (x, y, side) of all, for the grid
+        self.ports: list[tuple] = []     # (x, y, side) of all
         self.paths: dict = {}            # {(name, stretch): corner points}
         self._own = None
+        self._solid: list[tuple] = []    # the boxes, and the ways out of others' ports
+
+    def cost(self) -> tuple[float, float]:
+        """(what all paths cost, the longest detour of one), in um."""
+        size = [(sum(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(p, p[1:])),
+                 abs(p[-1][0] - p[0][0]) + abs(p[-1][1] - p[0][1])) for p in self.paths.values()]
+        bends = sum(len(p) - 2 for p in self.paths.values())
+        return (sum(s for s, _ in size) + self.BEND * bends + self.CROSSING * len(self.cross()),
+                max((s - least for s, least in size), default=0.0))
 
     def cross(self) -> list[tuple]:
         """Where paths cross: (x, y, name of the horizontal one, of the vertical one)."""
@@ -63,7 +80,15 @@ class Guides:
     def find(self, a: tuple, b: tuple, own: tuple | None = None) -> list[tuple]:
         """Corner points from port ``a`` = (x, y, side it faces) to port ``b``. ``own``
         is a segment not to keep clear of: the waveguide's own, on the other side."""
-        self._own = own
+        self._own, reach, c = own, self.radius + self.half_crossing, self.clear - FINE
+        self._solid = list(self.boxes)
+        for p in self.ports:
+            if p not in (a, b):
+                x, y = p[0] + STEPS[p[2]][0] * reach, p[1] + STEPS[p[2]][1] * reach
+                w = 0.0 if p[2] % 2 == 0 else c
+                h = c - w
+                self._solid.append((min(p[0], x) - w, min(p[1], y) - h,
+                                    max(p[0], x) + w, max(p[1], y) + h, True))
         (xa, ya, da), (xb, yb, db) = a, b
         facing = (da + 2) % 4 == db
         along, across = (0, 1) if da % 2 == 0 else (1, 0)
@@ -84,7 +109,7 @@ class Guides:
                 return [(xa, ya), tuple(first), tuple(last), (xb, yb)]
         for tracks in (2, 5):
             found = self._search(a, b, tracks)
-            if found is not None:
+            if found is not None and not _meets_itself(found, self.clear):
                 return found
         raise NoWay(f"no room for a waveguide from ({xa:.0f}, {ya:.0f}) to ({xb:.0f}, {yb:.0f})")
 
@@ -100,7 +125,7 @@ class Guides:
         x0, x1 = sorted((a[0], b[0]))
         y0, y1 = sorted((a[1], b[1]))
         hit = any(u0 < x1 - FINE and u1 > x0 + FINE and v0 - c < y1 and v1 + c > y0
-                  for u0, v0, u1, v1 in self.boxes)
+                  for u0, v0, u1, v1, *_ in self._solid)
         return not hit and not any(
             min(p[0], q[0]) < x1 and max(p[0], q[0]) > x0
             and min(p[1], q[1]) < y1 + c and max(p[1], q[1]) > y0 - c
@@ -110,9 +135,10 @@ class Guides:
         flat = abs(a[1] - b[1]) < FINE
         u, v = (0, 1) if flat else (1, 0)
         lo, hi = sorted((a[u], b[u]))
-        for box in self.boxes:
+        for box in self._solid:
+            clear = 0.0 if len(box) > 4 else self.clear
             if box[u] < hi - FINE and box[u + 2] > lo + FINE \
-                    and box[v] - self.clear < a[v] < box[v + 2] + self.clear:
+                    and box[v] - clear < a[v] < box[v + 2] + clear:
                 return True
         keep = self.half_crossing + self.radius
         for p, q in self._segments():
@@ -154,8 +180,9 @@ class Guides:
         last = np.full(blocked.shape, -np.inf)
         count = np.zeros(blocked.shape, int)
         c = self.clear - FINE
-        for box in self.boxes:
-            blocked |= ((over > box[v] - c) & (over < box[v + 2] + c))[:, None] \
+        for box in self._solid:
+            d = 0.0 if len(box) > 4 else c          # (a port's way out has its room already)
+            blocked |= ((over > box[v] - d) & (over < box[v + 2] + d))[:, None] \
                 & ((lo < box[u + 2] - FINE) & (hi > box[u] + FINE))
         keep = self.half_crossing + self.radius
         for p, q in self._segments():

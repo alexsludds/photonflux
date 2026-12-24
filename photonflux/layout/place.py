@@ -28,7 +28,7 @@ APART = 8.0                     # um between other devices
 DEEPEST = 160.0                 # um, of a fold
 LONGEST = 1e5                   # um, that folds may add
 HIGHEST = 40.0                  # um, that a waveguide is moved to make its way longer
-ATTEMPTS = 16
+ATTEMPTS, TRIES = 16, 8
 
 
 @dataclass
@@ -305,15 +305,23 @@ class Floor:
                 stretches.append(((path.name, k), p.port(a), q.port(b)))
         # near ones first; then each again, knowing the others
         stretches.sort(key=lambda s: abs(s[1][0] - s[2][0]) + abs(s[1][1] - s[2][1]))
-        for again in range(2):
-            for key, a, b in stretches:
-                guides.paths.pop(key, None)
-                name, k = key
-                other = guides.paths.get((name, 1 - k))
-                own = other and (tuple(other[-2:]) if k else tuple(other[:2]))
-                guides.paths[key] = guides.find(a, b, own)
         self.guides = guides
-        return guides.paths
+        for attempt in range(TRIES):
+            guides.paths.clear()
+            try:
+                for key, a, b in stretches * 2:
+                    guides.paths.pop(key, None)
+                    name, k = key
+                    other = guides.paths.get((name, 1 - k))
+                    own = other and (tuple(other[-2:]) if k else tuple(other[:2]))
+                    guides.paths[key] = guides.find(a, b, own)
+                return guides.paths
+            except NoWay:
+                if attempt == TRIES - 1:
+                    raise
+                # the one that found no way goes first
+                last = next(s for s in stretches if s[0] == key)
+                stretches = [last, *(s for s in stretches if s is not last)]
 
 
 def length(points: list, corner: float, radius: float) -> float:
@@ -499,21 +507,37 @@ class Plan:
     corner: float
 
 
-def plan(chip: Chip, positions: dict) -> Plan:
+def plan(chip: Chip, positions: dict, loose: float = 0.0) -> Plan:
+    """Place and join everything. ``loose`` is more room between parts [um]."""
     floor = Floor(chip, parts(chip, positions))
+    floor.loose = loose
     inside = {f"{n}.{port}": v for n, p in floor.parts.items() if p.cell is not None
               for port, v in p.cell.measured.inside.items()}
     r, corner = floor.radius, floor.corner
     guide = {path.name: p for path in chip.paths if path.b is not None and path.through
              for n, _ in path.through if (p := floor.parts.get(n)) is not None}
+    # where there is little room waveguides go a long way round: try with more
+    tried = []
+    for more in (0.0, 15.0, 30.0, 45.0):
+        floor.loose = loose + more
+        floor.place()
+        try:
+            floor.route()
+        except NoWay:
+            continue
+        cost, detour = floor.guides.cost()
+        tried.append((cost, floor.loose))
+        if detour < 10 * r:
+            break
+    floor.loose = min(tried)[1] if tried else loose + 45.0
     for attempt in range(ATTEMPTS):
         floor.place()
         try:
             ways = floor.route()
         except NoWay as exc:
-            if floor.loose >= 60.0:
+            if floor.loose >= 100.0:
                 raise LayoutError(f"{exc}. Draw the devices farther apart") from None
-            floor.loose += 10.0
+            floor.loose += 15.0
             continue
         fixed, least, give, side = {}, {}, {}, {}
         for path in chip.paths:

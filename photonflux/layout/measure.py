@@ -15,6 +15,7 @@ from . import tech
 
 NM = 1e-3
 NEAR = 1.0                      # um: two waveguides farther apart do not couple
+COARSE = 0.5                    # um, the steps in which close places are looked for
 STRETCH = 1.5                   # um of outline over which a bend is measured
 
 
@@ -66,6 +67,20 @@ def _dense(p: np.ndarray, step: float) -> tuple[np.ndarray, np.ndarray, np.ndarr
     return a[line] + at[:, None] * d, (size / n)[line], np.stack([-d[:, 1], d[:, 0]], 1)
 
 
+def _apart(p: np.ndarray, outline: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """How far each point is from an outline, and the way to the nearest point of it."""
+    a, d = outline[:-1], np.diff(outline, axis=0)
+    far, to = np.zeros(len(p)), np.zeros((len(p), 2))
+    for i in range(0, len(p), 512):
+        r = p[i:i + 512, None] - a[None]
+        s = np.clip((r * d).sum(2) / (d ** 2).sum(1), 0.0, 1.0)
+        apart = s[..., None] * d - r                     # to each edge's nearest point
+        size = (apart ** 2).sum(2)
+        k = np.arange(len(size)), size.argmin(1)
+        far[i:i + 512], to[i:i + 512] = np.sqrt(size[k]), apart[k]
+    return far, to
+
+
 @dataclass
 class Exchange:
     """Where two waveguides pass each other: the ``angle`` [rad] through which light
@@ -84,20 +99,20 @@ class Exchange:
 def exchange(one, other, band: tech.Band) -> Exchange:
     """Adds up the coupling along the edge of ``one`` that faces ``other``."""
     outline = points(other)
-    p, ds, out = _dense(points(one), 0.02)
+    p, ds, out = _dense(points(one), COARSE)
     near = ((p >= outline.min(0) - NEAR) & (p <= outline.max(0) + NEAR)).all(1)
     p, ds, out = p[near], ds[near], out[near]
-    a, d = outline[:-1], np.diff(outline, axis=0)
-    share = np.zeros(len(p))
-    for i in range(0, len(p), 512):
-        r = p[i:i + 512, None] - a[None]
-        s = np.clip((r * d).sum(2) / (d ** 2).sum(1), 0.0, 1.0)
-        apart = s[..., None] * d - r                     # to each edge's nearest point
-        size = np.sqrt((apart ** 2).sum(2))
-        k = size.argmin(1)
-        gap = np.take_along_axis(size, k[:, None], 1)[:, 0]
-        faces = (apart[np.arange(len(k)), k] * out[i:i + 512]).sum(1) > 0
-        share[i:i + 512] = np.where(faces & (gap < NEAR), band.kappa(gap) * ds[i:i + 512], 0.0)
+    # finely where they are close
+    close = _apart(p, outline)[0] < NEAR + COARSE
+    p, ds, out = p[close], ds[close], out[close]
+    n = math.ceil(COARSE / 0.02)
+    t = np.stack([out[:, 1], -out[:, 0]], 1) / np.maximum(np.hypot(*out.T), 1e-12)[:, None]
+    steps = (np.arange(n) + 0.5) / n - 0.5
+    p = (p[:, None] + steps[None, :, None] * (ds[:, None, None] * t[:, None])).reshape(-1, 2)
+    ds, out = np.repeat(ds / n, n), np.repeat(out, n, axis=0)
+    gap, to = _apart(p, outline)
+    faces = (to * out).sum(1) > 0
+    share = np.where(faces & (gap < NEAR), band.kappa(gap) * ds, 0.0)
     total = float(share.sum())
     if not total:
         return Exchange(0.0, np.zeros(2), np.array([1.0, 0.0]))
@@ -177,17 +192,13 @@ def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
                 out.params[key] = crossing.power
                 for n in names:
                     out.inside[n] = _from_port(at[n], ports[n], crossing, band.width)
-    elif kind == "junction":
+    elif kind in ("junction", "modulator"):
         doped = shapes(tech.N_CONTACT).bbox()
-        whole = strip(next(iter(at.values())), 2 * band.width)[0]
-        length = max(doped.width(), doped.height()) * NM
-        out.params["length_um"] = length
-        for name in at:
-            out.inside[name] = max(whole - length, 0.0) / 2.0
-    elif kind == "line":
-        whole = strip(next(iter(at.values())), 2 * band.width)[0]
-        for name in at:
-            out.inside[name] = whole / 2.0
-    else:                               # its waveguides end in it
+        length = out.params["length_um"] = max(doped.width(), doped.height()) * NM
+        # (a modulator's model has all of the way through it)
+        around = 0.0 if kind == "modulator" else \
+            strip(next(iter(at.values())), 2 * band.width)[0] - length
+        out.inside.update(dict.fromkeys(ports, max(around, 0.0) / 2.0))
+    else:                               # its waveguide ends in it
         out.inside.update(dict.fromkeys(ports, 0.0))
     return out

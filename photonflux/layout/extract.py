@@ -74,6 +74,8 @@ def read(gds: bytes):
     except RuntimeError as exc:
         raise LayoutError(f"not a layout file: {str(exc).splitlines()[0]}") from None
     tops = layout.top_cells()
+    if len(tops) > 1:                   # deleting a device in KLayout leaves its cell behind
+        tops = [c for c in tops if c.name == "chip"] or tops
     if len(tops) != 1:
         raise LayoutError(f"the layout has {len(tops)} top cells ("
                           f"{', '.join(c.name for c in tops[:5])}); it needs one")

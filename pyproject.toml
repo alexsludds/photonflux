@@ -35,11 +35,14 @@ bo = ["botorch>=0.14"]
 # other platforms.
 native = ["ziglang"]
 
+# Photonic layouts (photonflux/layout): KLayout's Python module comes with it.
+layout = ["gdsfactory>=9.51,<10"]
+
 [project.scripts]
 photonflux = "photonflux.cli:main"
 
 [tool.setuptools]
-packages = ["photonflux", "photonflux.engine"]
+packages = ["photonflux", "photonflux.engine", "photonflux.layout"]
 
 [tool.setuptools.package-data]
 photonflux = ["pdk_sources.json"]

@@ -17,6 +17,7 @@ from .route import NoWay, Wires
 PAD, PITCH = 100.0, 150.0       # um
 WIRE, SPACE = 10.0, 6.0         # um
 CROSSING = 4.0                  # um from the middle of a crossing to its ports
+ROOMS = (0.0, 25.0, 60.0)       # um more between devices, when wires find no way
 _LOCK = threading.Lock()        # gdsfactory keeps one layout for the whole process
 
 
@@ -32,10 +33,15 @@ def make(schematic: dict, positions: dict | None = None) -> tuple[bytes, Plan]:
         import gdsfactory as gf
 
         chip = read(schematic)
-        gf.clear_cache()
         try:
-            planned = plan(chip, positions)
-            return _draw(planned), planned
+            for loose in ROOMS:
+                gf.clear_cache()
+                planned = plan(chip, positions, loose)
+                try:
+                    return _draw(planned), planned
+                except NoWay as exc:
+                    if loose == ROOMS[-1]:
+                        raise LayoutError(f"{exc}. Draw the devices farther apart") from None
         except ValueError as exc:
             if isinstance(exc, LayoutError):
                 raise
@@ -183,14 +189,11 @@ def _metal(top, planned: Plan) -> None:
             top.add_label(f"pad:{w.name}", position=(x, y + PAD / 2), layer=tech.PORTS)
             ends[w.name].append(("pad", rect))
             wires.metal.append((w.name, 0, rect))
-    try:
-        # short ones first
-        for w in sorted(chip.wires, key=lambda w: _reach([r for _, r in ends[w.name]])):
-            first, *rest = [(w.name, 0 if kind == "pad" else None, r) for kind, r in ends[w.name]]
-            if rest:
-                wires.connect(w.name, first, rest)
-    except NoWay as exc:
-        raise LayoutError(f"{exc}. Draw the devices farther apart") from None
+    # short ones first
+    for w in sorted(chip.wires, key=lambda w: _reach([r for _, r in ends[w.name]])):
+        first, *rest = [(w.name, 0 if kind == "pad" else None, r) for kind, r in ends[w.name]]
+        if rest:
+            wires.connect(w.name, first, rest)
     via = gf.components.via_stack(size=(WIRE, WIRE), layers=("M2", "M3"), vias=("via2", None))
     h = WIRE / 2
     for runs in wires.runs.values():

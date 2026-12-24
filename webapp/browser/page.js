@@ -20,9 +20,18 @@
     ready = false;
     progress = {};
     const mine = worker = new Worker(site + "worker.js", { type: "module" });
+    const failed = (why) => {
+      if (mine !== worker) return;
+      const error = `The simulator did not start: ${why || "it could not be loaded"}. Try again, or check the connection.`;
+      for (const answer of waiting.values()) answer(reply({ ok: false, error }, 500));
+      waiting.clear();
+      mine.terminate();
+      worker = null;                               // the next request tries again
+    };
     mine.onmessage = ({ data }) => {
       if (mine !== worker) return;
       if (data.ready) ready = true;
+      else if (data.failed) failed(data.failed);
       else if (data.progress) {
         const { path, state } = JSON.parse(data.progress);
         progress[path] = state;
@@ -32,13 +41,7 @@
         progress = {};
       }
     };
-    mine.onerror = (e) => {
-      if (mine !== worker) return;
-      const error = `The simulator did not start in this browser: ${e.message || "it could not be loaded"}`;
-      for (const answer of waiting.values()) answer(reply({ ok: false, error }, 500));
-      waiting.clear();
-      worker = null;                               // the next request tries again
-    };
+    mine.onerror = (e) => failed(e.message);
     uploads().then((files) => files.forEach((body) => send("POST", "/api/upload", body)), () => {});
   }
 

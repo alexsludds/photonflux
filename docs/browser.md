@@ -18,8 +18,9 @@ python -m http.server -d site             # http://localhost:8000
   so when it is run.
 - **Bayesian optimization**: BoTorch does not run in a browser. Such a step searches by
   gradient instead and says so in the log.
-- **Verilog-A uploads**, compiled IBIS-AMI exports and the notebook link need the
-  desktop app or the server.
+- **Nonlinear fibers** with more than 10 segments: the model gets too large.
+- **Verilog-A uploads**, IBIS-AMI exports and the notebook link need the desktop app or
+  the server.
 
 A PAM4 eye takes up to 0.5 GB of memory, and the 104-parameter flow of example 66 1.2 GB.
 
@@ -49,7 +50,8 @@ by hand on `main`. Anyone with the address can then open it.
 
 Answers agree with the app's to the solvers' tolerance (`tests/test_nojax.py`,
 `tests/test_wasm.py`, `tests/test_stateye_pure.py`). Where the app adapts its time step,
-the browser version halves a fixed one until the waveforms stop changing.
+the browser version halves a fixed one until the waveforms stop changing. A run where that
+would take over four million steps is refused.
 
 Python in a worker cannot be interrupted, so *Stop* ends the worker and starts another.
 Uploaded files are kept in the browser's own storage and sent to each new one.

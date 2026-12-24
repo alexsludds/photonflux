@@ -12,6 +12,12 @@ on:
     paths: ['photonflux/**', 'webapp/**', 'models/**', 'pyproject.toml',
             'tests/site.test.mjs', 'docker/openvaf-ir.Dockerfile',
             '.github/workflows/browser.yml']
+  # (pull requests can use what a run on main has cached: the Verilog-A compiler)
+  push:
+    branches: [main]
+    paths: ['photonflux/**', 'webapp/**', 'models/**', 'pyproject.toml',
+            'tests/site.test.mjs', 'docker/openvaf-ir.Dockerfile',
+            '.github/workflows/browser.yml']
 
 concurrency:
   group: browser-${{ github.ref }}
@@ -22,7 +28,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # the compiler, built on Debian 12, needs the libxml2 of this release
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +59,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+          retention-days: 14
 
   publish:
     needs: build

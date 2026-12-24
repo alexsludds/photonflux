@@ -729,7 +729,7 @@ def _note_structure(structure: str, log: list[str]) -> None:
 def _need_no_transistors(sch) -> None:
     """Without JAX there is no BSIM4 or other foundry transistor model: say so
     before anything is extracted for one."""
-    entries = [CATALOG.get(i.get("type"), {}) for i in (sch.get("instances") or {}).values()]
+    entries = [CATALOG.get(i.get("type"), {}) for g in _instance_groups(sch) for i in g.values()]
     kinds = sorted({e["label"] for e in entries if e.get("sky130") or e.get("pdk")})
     if kinds:
         raise NetlistError(
@@ -1132,23 +1132,28 @@ def bdf2_step(analysis: dict, meta: dict) -> float:
     return min(_waveform_step(meta) or 1e9, t_stop / max(points * 4, 2000))
 
 
-def _halved_until_steady(solve, dt: float, ports: list[str]):
-    """``(dt, solve(dt))`` with the step halved until that changes no waveform by
-    more than 0.1 % of its range (rms): for a run without an adaptive solver."""
+STEADY, MOST_STEPS = 1e-3, 4_000_000     # of a run without an adaptive solver
+
+
+def _halved_until_steady(solve, t_stop: float, dt: float, ports: list[str]):
+    """``(dt, solve(dt))`` with the step halved until doing that twice changes no
+    waveform by more than 0.1 % of its range (rms): for a run without an adaptive
+    solver. (Once may only say that both steps are far too long.)"""
     import numpy as np
 
-    sol = solve(dt)
-    for _ in range(6):
-        if not sol.ok:
-            break
+    sol, calm = solve(dt), 0
+    while sol.ok and calm < 2:
+        if t_stop / dt > MOST_STEPS / 2:
+            raise NetlistError(
+                f"the waveforms still change with time steps of {dt:.2g} s. The browser "
+                "version solves this circuit with a fixed step: shorten the run, or use the "
+                "desktop app")
         finer, change = solve(dt / 2), 0.0
         for name in ports if finer.ok else ():
             a, b = sol.port(name), finer.port(name)
             change = max(change, float(np.sqrt(np.mean(np.abs(a - b) ** 2)))
                          / (float(np.abs(b - b.mean()).max()) + 1e-9))
-        dt, sol = dt / 2, finer
-        if change < 1e-3:
-            break
+        dt, sol, calm = dt / 2, finer, calm + 1 if change < STEADY else 0
     return dt, sol
 
 
@@ -1273,7 +1278,7 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
                 return fixedstep.transient(circuit, dt=dt, **run)
 
             return ((dt, solve(dt)) if solver == "bdf2" else
-                    _halved_until_steady(solve, dt, ports))
+                    _halved_until_steady(solve, t_stop, dt, ports))
         full = analysis.get("newton") == "full"
         if solver == "bdf2" and not full:
             sol = _fast_bdf2(circuit, dt=dt, **run)

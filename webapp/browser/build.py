@@ -45,6 +45,9 @@ DOWNLOADS = {
     "numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl": (
         f"https://cdn.jsdelivr.net/pyodide/v{PYODIDE}/full/",
         "sha256-a292c1f5d7d8a2208cd5e94fc467604c131cabcd2fc14fed6eefde121e7fabdf"),
+    f"pyodide-{PYODIDE}-LICENSE.txt": (
+        f"https://raw.githubusercontent.com/pyodide/pyodide/{PYODIDE}/LICENSE",
+        "sha256-1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5"),
     "scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl": (
         f"https://cdn.jsdelivr.net/pyodide/v{PYODIDE}/full/",
         "sha256-17ee329a957863516d1bb6a6aaa0c60576fac027e9cd3d43de27f58b5b599b50"),
@@ -52,10 +55,52 @@ DOWNLOADS = {
 PYODIDE_FILES = ("pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip",
                  "pyodide-lock.json")
 SCRIPTS = ("page.js", "worker.js", "runtime.js", "engine.js")
+MARK = ".photonflux-site"       # in a folder this wrote, finished or not
+LICENSES = """This site is Photonflux (https://github.com/alexsludds/photonflux) and contains:
+
+Pyodide {pyodide}, Mozilla Public License 2.0 (Pyodide.txt). Its source is at
+  https://github.com/pyodide/pyodide/tree/{pyodide}
+Python and its standard library, PSF License (Python.txt)
+NumPy and SciPy, BSD licenses: in their .whl files in pyodide/, which are ZIP archives
+circulax and stateye: in app.zip, packages/
+uPlot, Copyright (c) 2022 Leon Sorokin, and KaTeX, Copyright (c) 2013-2020 Khan Academy
+and other contributors: MIT License, below
+The fonts: SIL Open Font License 1.1, next to them in vendor/fonts/
+
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this
+software and associated documentation files (the "Software"), to deal in the Software
+without restriction, including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
+to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+"""
 # as the server sends it
 CSP = "script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'"
 DESKTOP = "Desktop app only (transistors, IBIS-AMI)"
 NEEDS_DESKTOP = re.compile(r'"type":\s*"(sky130_[np]fet|pdk_|ami_)')
+
+
+def _fetch(url: str) -> bytes:
+    for last in (False, False, True):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                return r.read()
+        except OSError as exc:
+            if last:
+                sys.exit(f"cannot download {url}: {exc}")
+            print(f"  {exc}; trying again", flush=True)
+    raise AssertionError
 
 
 def download(folder: Path) -> None:
@@ -63,9 +108,8 @@ def download(folder: Path) -> None:
     for name, (url, expected) in DOWNLOADS.items():
         path = folder / name
         if not path.exists():
-            print(f"downloading {name}")
-            with urllib.request.urlopen(url + name if url.endswith("/") else url) as r:
-                data = r.read()
+            print(f"downloading {name}", flush=True)
+            data = _fetch(url + name if url.endswith("/") else url)
             kind, _, value = expected.partition("-")
             found = hashlib.new(kind, data)
             if value not in (found.hexdigest(), base64.b64encode(found.digest()).decode()):
@@ -81,10 +125,24 @@ def copy_pyodide(downloads: Path, out: Path) -> None:
     for name in DOWNLOADS:
         if name.endswith(".whl"):
             shutil.copy(downloads / name, out)
+    licenses = out.parent / "licenses"
+    licenses.mkdir()
+    (licenses / "README.txt").write_text(LICENSES.format(pyodide=PYODIDE))
+    shutil.copy(downloads / f"pyodide-{PYODIDE}-LICENSE.txt", licenses / "Pyodide.txt")
+    shutil.copy(Path(os.__file__).with_name("LICENSE.txt"), licenses / "Python.txt")
+
+
+def tracked(*folders: str) -> list[str]:
+    """The files of these folders that git knows: nothing private gets into a site."""
+    names = subprocess.check_output(["git", "ls-files", "-z", *folders], cwd=REPO, text=True)
+    return sorted(n for n in names.strip("\0").split("\0") if (REPO / n).exists())
 
 
 def copy_page(out: Path) -> None:
-    shutil.copytree(REPO / "webapp" / "static", out)
+    for name in tracked("webapp/static"):
+        to = out / Path(name).relative_to("webapp/static")
+        to.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / name, to)
     for name in SCRIPTS:
         shutil.copy(HERE / name, out)
     page = (out / "index.html").read_text()
@@ -121,7 +179,8 @@ def write_answers(out: Path) -> None:
     for key in CATALOG:
         name = urllib.parse.quote(key, safe="")
         save(f"veriloga/{name}.json", f"/api/veriloga?type={name}")
-    examples = json.loads((out / "examples.json").read_text())
+    public = {Path(n).stem for n in tracked("webapp/examples")}
+    examples = [e for e in json.loads((out / "examples.json").read_text()) if e["id"] in public]
     for e in examples:
         save(f"examples/{e['id']}.json", f"/api/examples/{e['id']}")
         if NEEDS_DESKTOP.search((out / f"examples/{e['id']}.json").read_text()):
@@ -132,14 +191,12 @@ def write_answers(out: Path) -> None:
 
 def write_app(out: Path, lowered: Path) -> None:
     """The Python that runs in the browser."""
-    tracked = subprocess.check_output(
-        ["git", "ls-files", "-z", "photonflux", "webapp", "models"], cwd=REPO, text=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         def add(path: Path, name: str) -> None:
             info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))      # the same every build
             z.writestr(info, path.read_bytes(), zipfile.ZIP_DEFLATED)
 
-        for name in sorted(tracked.strip("\0").split("\0")):
+        for name in tracked("photonflux", "webapp", "models"):
             if name.endswith((".py", ".va")) or name == "photonflux/pdk_sources.json":
                 add(REPO / name, name)
         for path in sorted(lowered.iterdir()):
@@ -162,9 +219,11 @@ def build(out: Path, downloads: Path) -> None:
     from photonflux.engine.wasm import build_core
 
     if out.exists():
-        if not (out / "core.wasm").exists() and any(out.iterdir()):
+        if not (out / MARK).exists() and any(out.iterdir()):
             sys.exit(f"{out} exists and is not a site this built")
         shutil.rmtree(out)
+    out.mkdir(parents=True)
+    (out / MARK).touch()
     download(downloads)
     copy_page(out)
     copy_pyodide(downloads, out / "pyodide")
@@ -188,6 +247,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as data:
         os.environ["PHOTONFLUX_DATA_DIR"] = data
         sys.path[:0] = [str(HERE), str(HERE.parent), str(REPO)]
+        import amilink
+        # (nor the names of IBIS-AMI models they have)
+        amilink.model_names = lambda kind: [f"pf_{kind}"]
         import server
         server._load_engine()
         build(args.out.resolve(), args.downloads.resolve())

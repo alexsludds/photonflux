@@ -11,13 +11,14 @@ const read = async (name) => {
 const started = startPython({
   loadPyodide, site, read, onProgress: (json) => postMessage({ progress: json }),
 });
-started.then(() => postMessage({ ready: true }), () => {});
+started.then(() => postMessage({ ready: true }),
+  (e) => postMessage({ failed: String(e?.message ?? e) }));
 
 onmessage = async ({ data: { id, method, path, body } }) => {
   try {
     const [status, text] = (await started).answer(method, path, body);
     postMessage({ id, status, text });
-  } catch (e) {
+  } catch (e) {                        // (page.js answers for one that did not start)
     postMessage({ id, status: 500, text: JSON.stringify({ ok: false, error: String(e) }) });
   }
 };

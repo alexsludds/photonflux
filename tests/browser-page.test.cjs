@@ -109,9 +109,16 @@ test("a simulator that cannot start says so, and the next request tries again", 
   workers[0].onerror({ message: "no WebAssembly" });
   const answer = await (await run).json();
   assert.match(answer.error, /did not start.*no WebAssembly/);
-  window.fetch("/api/run", { method: "POST", body: "{}" });
+  // the script loads but something it needs does not
+  const next = window.fetch("/api/run", { method: "POST", body: "{}" });
   await tick();
   assert.equal(workers.length, 2);
+  workers[1].onmessage({ data: { failed: "core.wasm: 503" } });
+  assert.match((await (await next).json()).error, /did not start.*core\.wasm: 503/);
+  assert.ok(workers[1].ended);
+  window.fetch("/api/run", { method: "POST", body: "{}" });
+  await tick();
+  assert.equal(workers.length, 3);
 });
 
 test("an aborted request ends with its reason", async () => {

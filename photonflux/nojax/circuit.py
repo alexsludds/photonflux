@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 import numpy as np
 
+from ..native import Unavailable
 from .arrays import Traced, _kind, _lift
 from .components import CircuitComponent
 
@@ -44,6 +45,18 @@ class Group:
         return out
 
 
+def _model(g: Group, leaves: list, cplx: bool) -> Any:
+    from ..engine.kinds import Model
+
+    try:
+        return Model([(n, x[0]) for n, x in leaves], g.var_indices.shape[1], cplx,
+                     functools.partial(g.trace, cplx=cplx))
+    except Unavailable as exc:           # (with JAX, XLA would compile it)
+        names = ", ".join(dict.fromkeys(n.partition("__")[0] for n in g.index_map))
+        raise ValueError(f"{names}: {exc}. The browser version has no room for it; use fewer "
+                         "segments or the desktop app") from None
+
+
 class Circuit:
     """A compiled netlist, with what photonflux uses of circulax's."""
 
@@ -69,7 +82,6 @@ class Circuit:
     def devices(self, params: dict[str, Any]) -> list[Any]:
         """The groups for the engine, some parameters (``"R1.R"``) changed."""
         from ..engine.circuit import Devices
-        from ..engine.kinds import Model
 
         changed: dict[str, dict] = {}
         for path, value in params.items():
@@ -88,9 +100,7 @@ class Circuit:
             leaves = list(values.items())
             out.append(Devices(
                 key, g.cls, tuple(g.static.items()), list(g.index_map), g.var_indices, leaves,
-                lambda g=g, leaves=leaves: Model(
-                    [(n, x[0]) for n, x in leaves], g.var_indices.shape[1], cplx,
-                    functools.partial(g.trace, cplx=cplx)),
+                functools.partial(_model, g, leaves, cplx),
                 SimpleNamespace(**g.static, **values)))
         if changed:
             raise KeyError(f"no instance {next(iter(changed))!r}")

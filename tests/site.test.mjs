@@ -41,6 +41,32 @@ for (const { id, group } of examples) {
   });
 }
 
+const span = (answer, name) => {
+  const v = answer.traces.find((t) => t.name === name).values;
+  return Math.max(...v) - Math.min(...v);
+};
+const near = (got, want, off) => assert.ok(Math.abs(got - want) <= off, `${got}, not ${want}`);
+
+test("figures are those of the desktop app", { skip }, () => {
+  const ring = load(find("46_").id);
+  near(run(ring).link.tdecq.tdecq_db, 2.143, 0.02);
+  const arms = load(find("15_").id);
+  near(span(run(arms), "pout"), 1.0068, 0.001);
+});
+
+test("a resonance is resolved or refused, never damped", { skip }, () => {
+  // R, L and C in series: 10 mV at 1.592 GHz make 1 V on the capacitor
+  const part = (type, settings = {}) => ({ type, settings });
+  const schematic = {
+    instances: { V: part("vsin", { V: 0.01, freq: 1.5915494e9 }), R: part("resistor", { R: 1 }),
+      L: part("inductor", { L: 1e-8 }), C: part("capacitor", { C: 1e-12 }), G: part("ground") },
+    wires: [["V,p1", "R,p1"], ["R,p2", "L,p1"], ["L,p2", "C,p1"], ["C,p2", "G,p1"], ["V,p2", "G,p1"]],
+    probes: [{ name: "c", at: "C,p1" }] };
+  const answer = (t_stop) => run({ schematic, analysis: { mode: "transient", t_stop, points: 800 } });
+  near(span(answer(3e-7), "c") / 2, 1.0, 0.02);
+  assert.match(answer(3e-5).error, /still change with time steps/);
+});
+
 test("an uploaded S-parameter file is a channel", { skip }, () => {
   // a 50 ohm line that loses 6 dB at 20 GHz
   const rows = Array.from({ length: 81 }, (_, k) => {

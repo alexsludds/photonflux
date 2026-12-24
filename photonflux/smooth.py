@@ -55,20 +55,28 @@ def reference(baud: float, levels: int, cfg: dict | None = None) -> dict:
     bw = given("rx_bw")
     out = {"bandwidth": None if bw in (0, "off") else float(bw or 0.5),
            "order": int(cfg.get("rx_order", 4)), "noise": float(cfg.get("s_noise") or 0.0),
-           "taps": 0, "pre": 0, "dfe": 0, "limits": None, "manual": None, "runs": (6, 7)}
+           "taps": 0, "pre": 0, "dfe": 0, "limits": None, "manual": None,
+           "feedback": np.zeros(0), "runs": (6, 7)}
     if levels == 2:
         n = 8 if cfg.get("oma_type") == "8180" else 4
         return {**out, "target": float(given("ber") or 1e-12), "runs": (n, n)}
-    r = resolve_reference(baud, ser=given("ser"), ffe_taps=given("taps"),
-                          ffe_pre=given("pre"), dfe_taps=given("dfe"),
+    method = given("method") or "mmse"
+    if method not in ("mmse", "manual"):
+        raise ValueError(f"an equalizer adapted by {method!r} has no derivative; "
+                         "set the method to mmse")
+    taps, back = ([float(x) for x in str(cfg.get(key) or "").replace(",", " ").split()]
+                  if method == "manual" else [] for key in ("manual", "manual_dfe"))
+    if method == "manual" and not sum(taps):
+        raise ValueError("manual equalizer: enter FFE taps with a sum other than 0")
+    r = resolve_reference(baud, ser=given("ser"), ffe_taps=len(taps) or given("taps"),
+                          ffe_pre=given("pre"), dfe_taps=len(back) if taps else given("dfe"),
                           ffe_limits="auto" if cfg.get("limits", True) else None)
     out.update(taps=r["ffe_taps"], pre=r["ffe_pre"], dfe=r["dfe_taps"],
                limits=r["limits"], target=r["ser"])
-    if cfg.get("method") == "manual":
-        taps = [float(x) for x in str(cfg.get("manual", "")).replace(",", " ").split()]
-        if taps and sum(taps):
-            out.update(manual=np.array(taps) / sum(taps), taps=len(taps), dfe=0, limits=None,
-                       pre=min(out["pre"], (len(taps) - 1) // 2))
+    if taps:
+        out.update(manual=np.array(taps) / sum(taps), feedback=np.array(back), limits=None)
+    if out["pre"] >= max(out["taps"], 1):
+        out["pre"] = (max(out["taps"], 1) - 1) // 2
     return out
 
 
@@ -246,7 +254,7 @@ def _equalizer(X, u: np.ndarray, U: np.ndarray, ref: dict, noise: float):
     """(taps, feedback) for the rows X of samples (in units of the OMA) that
     should be u: least squares, with noise, within the limits. The taps sum to
     1; the feedback is per unit of symbol, in OMAs."""
-    n, dfe, pre = ref["taps"], ref["dfe"], ref["pre"]
+    n, dfe, pre = T.value(X).shape[1], ref["dfe"], ref["pre"]
     A = T.join([X, -U, -np.ones((len(u), 1))], 1)
     M = T.dot(A.T, A) + np.diag(np.r_[np.full(n, len(u) * noise ** 2), np.zeros(dfe),
                                       1e-9 * len(u)])
@@ -313,7 +321,8 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
     # the symbols whose middle the app sees: it cuts the start off the waveform
     seen = float(T.value(clock)) / sps
     S = _pattern(data.tobytes(), levels, max(math.ceil(settle - seen), 0), end,
-                 min(int(len(v) / sps - seen), len(data) - 1), ref["runs"], sps)
+                 min(int(len(v) / sps - seen), len(data) - 1),
+                 ref["runs"][::-1] if inverted else ref["runs"], sps)
 
     far = WINDOW[levels]
     windows = np.array([-far - SPREAD, -far + SPREAD, far - SPREAD, far + SPREAD])
@@ -357,20 +366,23 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
         second = r[r < rows[-1]] + 1 - rows[0]
         return T.mean(sum(x[second] for x in e)) * 0.25
 
-    def score(y, average, phase, oma):
+    def design():
+        """(taps, feedback, the settled distance of the outer levels). They are made
+        once, at the signal's clock, and stay when TDECQ tries other phases."""
+        if not ref["taps"] and not dfe:
+            return np.ones(1), np.zeros(0), 0.0
+        apart = T.dot(S.span, T.lerp(y, rows * sps + clock))
+        if ref["manual"] is not None:
+            return ref["manual"], ref["feedback"], apart
+        scale = 1.0 / apart
+        seen = [T.lerp(y, at * sps + clock + w * sps) for w in (-far, far)]
+        noise = ref["noise"] * abs(float(T.value(scale))) if ref["noise"] else 0.02
+        return *_equalizer(T.join(seen) * scale, np.r_[u, u], np.vstack([U, U]), ref, noise), apart
+
+    def score(y, average, phase, oma, equalizer):
         """Everything at one sampling phase; plain numbers for plain inputs."""
         X = [T.lerp(y, at * sps + phase + w * sps) for w in windows]
-        apart = 0.0
-        if ref["manual"] is not None:
-            c, g = ref["manual"], np.zeros(0)
-        elif ref["taps"] or dfe:
-            apart = T.dot(S.span, T.lerp(y, rows * sps + phase))
-            scale = 1.0 / apart
-            pick = [(X[0] + X[1]) * 0.5, (X[2] + X[3]) * 0.5]
-            noise = ref["noise"] * abs(float(T.value(scale))) if ref["noise"] else 0.02
-            c, g = _equalizer(T.join(pick) * scale, np.r_[u, u], np.vstack([U, U]), ref, noise)
-        else:
-            c, g = np.ones(1), np.zeros(0)
+        c, g, apart = equalizer
         ceq = T.sqrt(T.total(c * c))
         fed = T.dot(U, g) * apart if dfe else 0.0
         e = [T.dot(x, c) - fed for x in X]
@@ -438,14 +450,17 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
             moved = better
         return sigma, moved, start
 
+    equalizer = design()
+    fixed = tuple(T.value(x) for x in equalizer)
+
     def penalty(phase):
-        e, base, step, ceq, _, _ = score(v, float(T.value(average)), phase, size)
+        e, base, step, ceq, _, _ = score(v, float(T.value(average)), phase, size, fixed)
         s, _, start = tolerated(e, base, step, ceq)
         return -10.0 * math.log10(s) + max(start, 0.0) * CLOSED_SLOPE / math.log(10.0)
 
     # TDECQ is that of the best phase, TDEC that of the signal's own clock
-    phase = _best_phase(penalty, begin, sps) if levels > 2 else float(T.value(clock))
-    moving = late + (phase - begin) if levels > 2 else clock
+    centre = seen * sps
+    phase = _best_phase(penalty, centre, sps) if levels > 2 else centre
     spacings: tuple = ()
     if levels == 4 and all(x is not None for x in ladder):
         half = (ladder[0] + ladder[3]) * 0.5
@@ -453,8 +468,9 @@ def measure(p: Any, symbols: np.ndarray, sps: int, *, levels: int = 4, ref: dict
         spacings = 3.0 * e1, 3.0 * e2, 2.0 - 3.0 * e1, 2.0 - 3.0 * e2
     rlm = min(spacings, key=lambda x: float(T.value(x)), default=math.nan)
     # (the best phase needs no derivative, but one at the end of its range moves with that)
-    stuck = levels == 2 or abs(phase - begin) > (REACH - 2e-3) * sps
-    e, base, step, ceq, c, g = score(y, average, moving if stuck else phase, oma)
+    stuck = levels == 2 or abs(phase - centre) > (REACH - 2e-3) * sps
+    e, base, step, ceq, c, g = score(y, average, clock + (phase - centre) if stuck else phase,
+                                     oma, equalizer)
     plain = [T.value(x) for x in e]
     s, moved, start = tolerated(plain, [T.value(b) for b in base], T.value(step), T.value(ceq))
     thresholds = [b + step * (m * (levels - 1)) for b, m in zip(base, moved)]

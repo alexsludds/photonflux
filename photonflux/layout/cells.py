@@ -322,7 +322,8 @@ def _modulator(kind: str, s: dict, band: tech.Band) -> Cell:
     last.mirror_x()
     end = 2 * x + 80.0 + length + 20.0
     last.move((end + split.ports["o1"].center[0], 0))
-    pins, anodes = {}, []
+    pins, anodes, bars = {}, [], _bars(arm)
+    above = 1 if bars[tech.P_CONTACT][1] > bars[tech.N_CONTACT][1] else -1
     for name, up in (("vp", 1), ("vn", -1)):
         for at, flip in ((x, False), (end - x, True)):
             b = c << bend
@@ -331,13 +332,14 @@ def _modulator(kind: str, s: dict, band: tech.Band) -> Cell:
             if flip:
                 b.mirror_x()
             b.move((at, up * dy))
-        a = c << arm
-        if up < 0:
+        # its anode towards the other arm, so that they can be joined
+        a, way = c << arm, -up * above
+        if way < 0:
             a.mirror_y()
         a.move((x + 40.0 + 10.0, up * half))
-        bars = {k: _moved(r, x + 50.0, up * half, up) for k, r in _bars(arm).items()}
-        pins[name] = bars[tech.N_CONTACT]
-        anodes.append(bars[tech.P_CONTACT])
+        pins[name], anode = (_moved(bars[k], x + 50.0, up * half, way)
+                             for k in (tech.N_CONTACT, tech.P_CONTACT))
+        anodes.append(anode)
     (x0, _, x1, _), lows = anodes[0], sorted(a[1] for a in anodes)
     _rect(c, tech.METALS["M3"], x0, lows[0], x0 + PIN, max(a[3] for a in anodes))
     return Cell(c, {"pin": (0.0, 0.0, WEST), "pout": (end, 0.0, EAST)}, pins)

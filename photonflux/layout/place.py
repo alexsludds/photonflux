@@ -402,10 +402,10 @@ def match(chip: Chip, fixed: dict, least: dict, give: dict) -> dict[str, Match]:
         fold[m + k, folding.start + k], fold[m + k, folded.start + k] = -1.0, LONGEST
     # a ring drawn too short can only be drawn longer: where it closes. Nothing else may
     # get out of step for that.
-    closing = _closing(chip, paths)
+    back_again = closing(chip)
     price = np.full(size, 1e-3)
     price[onwards] = price[back] = 1e-2
-    price[over] = price[under] = [1.0 if p.name in closing else 100.0 for p in loops]
+    price[over] = price[under] = [1.0 if p.name in back_again else 100.0 for p in loops]
     price[folded] = [0.5 if p.name in give else 1e-3 for p in loops]
     whole = np.zeros(size)
     whole[folded] = 1
@@ -425,11 +425,11 @@ def _way_of(kind: str, port: str) -> int:
     return 1 if port in before else -1
 
 
-def _closing(chip: Chip, paths: list) -> set:
+def closing(chip: Chip) -> set:
     """The paths by which light comes back to where it went in already."""
     at: dict = {}
-    for p in paths:
-        for end, other in ((p.a, p.b), (p.b, p.a)):
+    for p in chip.paths:
+        for end, other in ((p.a, p.b), (p.b, p.a)) if p.b is not None else ():
             name, _, port = end.rpartition(".")
             to, _, into = other.rpartition(".")
             at.setdefault((name, _way_of(chip.devices[name][0], port)), []).append(

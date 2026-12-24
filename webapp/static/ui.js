@@ -52,6 +52,7 @@ function themeChanged() {
   if (lastResult?.ok) renderLink();
   buildPalette();
   renderInspector();
+  $("tab-layout").querySelector("canvas")?.redraw();
 }
 lightQuery.addEventListener("change", () => { if (themeMode() === "system") themeChanged(); });
 
@@ -174,6 +175,7 @@ function openMainMenu() {
     { label: "Save as JSON", hint: "⌘S", action: saveJSON },
     { label: "Export results as CSV", disabled: !(lastResult?.ok && lastResult.traces),
       action: () => $("btn-csv").click() },
+    { label: "Lay out the chip", disabled: docEmpty(state), action: () => openLayout() },
     { label: "Export as IBIS-AMI model…", disabled: docEmpty(state), action: openAmiExport },
     { sep: true },
     { label: "Clear this schematic", danger: true, disabled: docEmpty(state), action: clearSchematic },
@@ -224,6 +226,7 @@ function commandItems() {
     act("New schematic", "", newTab),
     act("Open file", "", () => $("file-load").click()),
     act("Save as JSON", "⌘S", saveJSON),
+    act("Lay out the chip", "", () => openLayout()),
     act("Export as IBIS-AMI model", "", openAmiExport),
     act("Fit to view", "0", zoomToFit),
     act("Place a probe", "P", armProbe),

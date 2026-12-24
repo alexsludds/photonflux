@@ -15,6 +15,7 @@ from . import tech
 
 NM = 1e-3
 NEAR = 1.0                      # um: two waveguides farther apart do not couple
+STRETCH = 1.5                   # um of outline over which a bend is measured
 
 
 def points(polygon, hole: int | None = None) -> np.ndarray:
@@ -35,30 +36,21 @@ def strip(polygon, ends: float) -> tuple[float, float]:
     return length, polygon.area() * NM * NM / length if length > 0 else 0.0
 
 
-def turning(polygon) -> tuple[float, float]:
-    """(total angle in turns of 90 degrees, tightest radius of the middle) of a bent
-    waveguide. Corners sharper than 20 degrees are its ends."""
-    p = points(polygon)
-    d = np.diff(p, axis=0)
-    keep = np.hypot(*d.T) > 0
-    d = d[keep]
-    size = np.hypot(*d.T)
-    e, f = d, np.roll(d, -1, axis=0)
-    turn = np.arctan2(e[:, 0] * f[:, 1] - e[:, 1] * f[:, 0], (e * f).sum(1))
-    smooth = np.abs(turn) < math.radians(20)
-    total = np.abs(turn[smooth]).sum() / 2.0 / (math.pi / 2)      # (its two sides)
-    along = (size + np.roll(size, -1)) / 2.0
-    bent = smooth & (np.abs(turn) > math.radians(0.05)) & (along < 2.0)
-    if bent.sum() < 8:
-        return total, math.inf
-    # the outline's radius over a few points, less half a width on the outside
-    k = 5
-    window = np.ones(k)
-    t = np.convolve(np.where(smooth, turn, 0.0), window, "same")
-    s = np.convolve(along, window, "same")
-    with np.errstate(divide="ignore"):
-        radius = np.where(np.convolve(bent, window, "same") == k, s / np.abs(t), np.inf)
-    return total, float(radius.min())
+def turning(polygon, width: float) -> tuple[float, float]:
+    """(how far a bent waveguide turns in all, in turns of 90 degrees; the tightest
+    radius of its middle). Corners sharper than 20 degrees are its ends."""
+    d = np.diff(points(polygon), axis=0)
+    turn = np.arctan2(d[:, 0] * np.roll(d[:, 1], -1) - d[:, 1] * np.roll(d[:, 0], -1),
+                      (d * np.roll(d, -1, axis=0)).sum(1))
+    turn = np.where(np.abs(turn) < math.radians(20), turn, 0.0)
+    # over stretches long enough that the grid's 1 nm steps do not matter
+    along = np.cumsum(np.hypot(*d.T))
+    at = np.linspace(0.0, along[-1], max(int(along[-1] / STRETCH), 1) + 1)
+    turned = np.abs(np.diff(np.interp(at, along, np.cumsum(turn), left=0.0)))
+    bent = turned > 0.02
+    # (each side of the waveguide turns as much, the inner one half a width tighter)
+    total = float(turned[bent].sum()) / 2.0 / (math.pi / 2)
+    return total, (at[1] - at[0]) / float(turned.max()) + width / 2 if bent.any() else math.inf
 
 
 def _dense(p: np.ndarray, step: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

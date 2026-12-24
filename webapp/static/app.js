@@ -703,7 +703,8 @@ function checkoutTab(i) {
   if (lastResult) showLog(lastResult);
   if (lastResult && !lastResult.ok) setResultsTab("log");
   flowCheckout(t);
-  if (lastResult || t.flowResult || t.flowLive) showResults(); else hideResults();   // no empty dock
+  layoutCheckout();
+  if (lastResult || t.flowResult || t.flowLive || t.layout) showResults(); else hideResults();   // no empty dock
   updateExperimentBar();
   renderTabStrip();
 }
@@ -3416,6 +3417,8 @@ function setResultsTab(tab) {
   if (tab === "eye") renderEye();
   if (tab === "link") renderLink();
   if (tab === "flow") flowRenderTab();
+  if (tab === "layout") layoutRender();
+  $("rtab-layout").hidden = !layoutOf();
 }
 
 // ---------------------------------------------------------------------------

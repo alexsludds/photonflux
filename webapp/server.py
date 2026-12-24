@@ -398,7 +398,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True})
             return
         if route not in ("/api/run", "/api/upload", "/api/upload_va", "/api/ami_export",
-                         "/api/schematic", "/api/eyemeasure", "/api/tutorials"):
+                         "/api/layout", "/api/schematic", "/api/eyemeasure", "/api/tutorials"):
             self._json({"error": "not found"}, 404)
             return
         try:
@@ -483,6 +483,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(amiexport.offer(payload))
                 return
             work = amiexport.run
+        elif route == "/api/layout":
+            import layouts
+            work = layouts.run
         result = self._run(payload, work)
         self._json(result, 200 if result.get("ok") else
                    (503 if result.get("_timeout") else 422))

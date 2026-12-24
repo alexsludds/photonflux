@@ -4904,4 +4904,4 @@ async function boot() {
   window.initInstrument?.();
   window.initRobust?.();
 }
-boot();
+document.addEventListener("DOMContentLoaded", boot);     // flow.js and the scripts after it are loaded

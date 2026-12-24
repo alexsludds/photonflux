@@ -154,6 +154,9 @@ volts).
   derivatives together cost about one more run. Example 65 raises the worst lane
   of an 800G-DR8 transmitter over 104 parameters in 55 runs
   ([Optimizing by gradient](docs/gradients.md)).
+- **A version without a server:** `python webapp/browser/build.py site` writes static
+  files that simulate, edited circuits too, in the visitor's browser
+  ([The browser version](docs/browser.md)).
 - **Sweeps on any analysis** — turn on **Sweep** in the Simulate view: sweep one or two parameters over any plot-producing analysis and
   overlay the runs (shaded by step, or a distinct hue per run). The legacy fast
   DC-sweep and AC parameter-sweep paths are absorbed into it.

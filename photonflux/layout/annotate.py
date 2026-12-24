@@ -72,15 +72,20 @@ def annotate(schematic: dict, chip: Chip, found: Found, sizes: dict | None = Non
             now = light.length * part
             set_(n, was, "length_m", float(f"{now * 1e-6:.10g}"), "m")
             if now > 0.0:
+                # one index for all that the layout adds: arms that get longer by the same
+                # length keep their difference in phase, whatever their own indices are
+                for key, common in _index(like, float(was["center_wavelength_nm"])).items():
+                    value = (float(was[key]) * um + common * (now - um)) / now
+                    if abs(value - float(was[key])) > 1e-9:
+                        set_(n, was, key, float(f"{value:.12g}"))
                 # its own loss as far as it was drawn, the process's for what comes to it
                 dB = (loss * min(now, um) + chip.band.loss * max(now - um, 0.0)) * 1e-4 + extra * part
                 set_(n, was, "loss_dB_cm", float(f"{dB / (now * 1e-4):.6g}"), "dB/cm")
-    wires = {w.name: w for w in chip.wires}
     for net in found.nets:
-        wire = next((wires[p] for p in net.pads if p in wires), None)
-        if wire is None or set(wire.pins) != set(net.pins) or len(net.pads) != 1:
-            continue
-        added = edit.metal([_pin(p) for p in wire.pins], net)
+        wire = next((w for w in chip.wires if set(w.pins) == set(net.pins)), None)
+        if wire is None or net.pads != ([wire.name] if wire.pad else []):
+            continue                    # (joined in another way than the schematic: a problem)
+        added = edit.metal([_pin(p) for p in net.pins], net)
         changes += [{"instance": n, "added": out["instances"][n]["type"],
                      "after": v} for n, v in added]
     return out, changes
@@ -90,6 +95,13 @@ def _pin(end: str) -> str:
     """A port of the layout, "INSTANCE.port", as the schematic's wires have it."""
     name, _, port = end.rpartition(".")
     return f"{name},{port}"
+
+
+def _index(s: dict, center: float) -> dict:
+    """The effective and the group index of a waveguide with settings ``s`` at another
+    center wavelength [nm]."""
+    neff, group, own = (float(s[k]) for k in ("neff", "n_group", "center_wavelength_nm"))
+    return {"neff": neff + (neff - group) / own * (center - own), "n_group": group}
 
 
 def _like(schematic: dict, chip: Chip) -> dict:
@@ -162,19 +174,17 @@ class _Edit:
     def metal(self, pins: list, net) -> list:
         """The wires of a net: [(added part, its value)]. Between the pad, which is the
         schematic's net, and each device pin come a resistance and an inductance, and
-        half of the capacitance is on each side."""
+        half of the capacitance is on each side. Without a pad its first pin is the hub."""
         members = next((n for n in nets(self.schematic) if pins[0] in n), pins)
         grounded = any(self.schematic["instances"][_split(p)[0]]["type"] == "ground"
                        for p in members)
-        outside = [p for p in members if p not in pins]
-        if not outside:
-            return []
+        hub = next((p for p in members if p not in pins), pins[0]) if net.pads else pins[0]
         added = []
         for pin in pins:
             branch = next((b for b in net.branches if b.pin == pin.replace(",", ".")), None)
             if branch is None or not math.isfinite(branch.resistance):
                 continue
-            self._cut(pin, outside[0])
+            self._cut(pin, hub)
             (lw, lh), (rw, rh) = (self.sizes.get(k, SIZE) for k in ("inductor", "resistor"))
             x, y = self._room(pin, lw + 20 + rw, max(lh, rh))
             values = [float(f"{v:.4g}") for v in (branch.inductance, branch.resistance)]
@@ -182,10 +192,10 @@ class _Edit:
             ohms = self._add("RX", "resistor", {"R": values[1]}, x + lw + 20, y + (lh - rh) / 2)
             self._wire(pin, f"{coil},p1")
             self._wire(f"{coil},p2", f"{ohms},p1")
-            self._wire(f"{ohms},p2", outside[0])
+            self._wire(f"{ohms},p2", hub)
             added += [(coil, values[0]), (ohms, values[1]), *self._shunt(pin, net.at_pins)]
         if not grounded:
-            added += self._shunt(outside[0], net.at_hub)
+            added += self._shunt(hub, net.at_hub)
         return added
 
     def _shunt(self, pin: str, farads: float) -> list:

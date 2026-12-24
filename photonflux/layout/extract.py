@@ -12,12 +12,15 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import measure, tech
-from .cells import FAMILY
+from .cells import FAMILY, NEEDS
 from .circuit import Chip, LayoutError, _optical_ports
 
 NM = measure.NM
 THROUGH = {"w": "e", "e": "w", "s": "n", "n": "s"}
 ON = 0.005                      # um: a port's waveguide starts this near to it
+GDS = b"\x00\x06\x00\x02"         # how a GDS file begins
+TOP = "chip$"                   # the top cell (no instance can have this name)
+MOST = 1_000_000                # shapes in a layout, each copy of a cell counted
 
 
 @dataclass
@@ -65,9 +68,12 @@ class Found:
 
 
 def read(gds: bytes):
-    """A GDS or OASIS file's top cell, in units of 1 nm."""
+    """A GDS file's top cell, in units of 1 nm. Nothing else is read: KLayout would take
+    any format it knows, and some of those open other files or run commands."""
     import klayout.db as kdb
 
+    if not gds.startswith(GDS):
+        raise LayoutError("not a layout file: it needs to be GDS, not compressed")
     layout = kdb.Layout()
     try:
         layout.read_bytes(gds, kdb.LoadLayoutOptions())
@@ -75,14 +81,26 @@ def read(gds: bytes):
         raise LayoutError(f"not a layout file: {str(exc).splitlines()[0]}") from None
     tops = layout.top_cells()
     if len(tops) > 1:                   # deleting a device in KLayout leaves its cell behind
-        tops = [c for c in tops if c.name == "chip"] or tops
+        tops = [c for c in tops if c.name == TOP] or tops
     if len(tops) != 1:
         raise LayoutError(f"the layout has {len(tops)} top cells ("
                           f"{', '.join(c.name for c in tops[:5])}); it needs one")
+    if _size(layout, tops[0]) > MOST:
+        raise LayoutError(f"the layout has more than {MOST:,} shapes")
     if abs(layout.dbu - NM) > 1e-9:
         layout.transform(kdb.ICplxTrans(layout.dbu / NM))
         layout.dbu = NM
     return layout, tops[0]
+
+
+def _size(layout, top) -> int:
+    """The shapes and cells of a layout with every copy counted, without making them."""
+    size: dict = {}
+    for index in layout.each_cell_bottom_up():
+        cell = layout.cell(index)
+        size[index] = 1 + sum(cell.shapes(k).size() for k in layout.layer_indexes()) \
+            + sum(i.size() * size[i.cell_index] for i in cell.each_inst())
+    return size[top.cell_index()]
 
 
 class _Shapes:
@@ -170,6 +188,8 @@ def _devices(shapes: _Shapes, chip: Chip, found: Found):
             measure.device(FAMILY[kind], lambda layer: (shapes.region(layer) & area).merged(),
                            mine, chip.band)
         found.problems += [f"{name}: {n}" for n in found.devices[name].notes]
+        found.problems += [f"{name}: its {what} is missing" for what, layer in NEEDS.get(kind, {}).items()
+                           if (shapes.region(layer) & area).is_empty()]
     return ports, pins, pads, boxes
 
 
@@ -213,9 +233,13 @@ def _light(shapes: _Shapes, chip: Chip, found: Found, ports: dict, boxes: dict) 
         name, _, _ = start.rpartition(".")
         if found.kinds[name] == "crossing" or start in seen:
             continue
-        light, at = Light(start, None), start
+        light, at, passed = Light(start, None), start, set()
         weight = 0.0
         while at in at_port:
+            if at in passed:
+                found.problems.append(f"the waveguide from {start} leads back to {at}")
+                break
+            passed.add(at)
             ends, size, mean, turns, radius = pieces[at_port[at]]
             light.length += size
             light.bends += turns
@@ -303,17 +327,22 @@ def _metal(shapes: _Shapes, chip: Chip, found: Found, pins: dict, pads: dict, bo
                 return find((layer, i))
         return None
 
-    groups: dict = {}
+    groups, open_pins = {}, {}
     wanted = {p for w in chip.wires for p in w.pins}
     for kind, places in (("pin", pins), ("pad", pads)):
         for name, at in places.items():
             if kind == "pin" and name not in wanted:
+                open_pins[name] = at
                 continue
             net = net_of(at)
             if net is None:
                 found.problems.append(f"no metal at {'the pad of ' if kind == 'pad' else ''}{name}")
             else:
                 groups.setdefault(net, {"pin": [], "pad": []})[kind].append(name)
+    for name, at in open_pins.items():
+        if (members := groups.get(net_of(at))) is not None:
+            found.problems.append(f"{name} is joined to {', '.join(members['pin'] + members['pad'])}, "
+                                  "in the schematic to nothing")
     inside = kdb.Region(list(boxes.values()))
     for net, members in groups.items():
         region = {k: kdb.Region([p for i, p in enumerate(layers[k]) if find((k, i)) == net])

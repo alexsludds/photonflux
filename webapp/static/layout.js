@@ -73,7 +73,7 @@ function layoutRender() {
       <button class="btn primary" data-do="open" title="The schematic with these lengths, couplings and wires, in a new tab">Open with parasitics</button>
       <button class="btn" data-do="save">Download GDS</button>
       <button class="btn" data-do="load" title="Measure a layout you edited, in KLayout for instance">Read edited GDS…</button>
-      <input type="file" accept=".gds,.gds2,.oas,.gz" hidden></div>
+      <input type="file" accept=".gds,.gds2" hidden></div>
       ${layoutTables(lay.res.report)}</div></div>`;
   const title = tabTitle(tabs[activeTab]), input = pane.querySelector("input");
   pane.querySelector('[data-do="save"]').onclick = () =>
@@ -91,7 +91,9 @@ function layoutRender() {
     const { schematic } = lay.res, keep = JSON.parse(JSON.stringify(state));
     const doc = { title: `${title} after layout`, analysis: collectAnalysis(),
       schematic: { ...keep, instances: schematic.instances, wires: schematic.wires,
-        subcircuits: schematic.subcircuits ? keep.subcircuits : {} } };
+        // (subcircuits come back as their parts, and so do the places of the probes)
+        ...(Object.keys(keep.subcircuits || {}).length
+          ? { subcircuits: {}, probes: schematic.probes } : {}) } };
     const flow = flowDocFields().flow;
     newTab();
     loadDocument({ ...doc, ...(flow ? { flow } : {}) });

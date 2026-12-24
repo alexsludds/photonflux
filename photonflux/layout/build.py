@@ -11,6 +11,7 @@ import numpy as np
 
 from . import cells, measure, tech
 from .circuit import Chip, LayoutError, read
+from .extract import TOP
 from .place import Plan, Part, plan, turned
 from .route import NoWay, Wires
 
@@ -55,7 +56,7 @@ def make(schematic: dict, positions: dict | None = None, optical: dict | None = 
 def _draw(planned: Plan) -> bytes:
     import gdsfactory as gf
 
-    chip, top = planned.chip, gf.Component(name="chip")
+    chip, top = planned.chip, gf.Component(name=TOP)
     for p in planned.parts.values():
         if p.cell is not None:
             _set(top << p.cell.component, p)
@@ -143,6 +144,12 @@ def _on_chip(rect: tuple, p: Part) -> tuple:
     return tuple(round(float(v), 3) for v in (x0 + dx, y0 + dy, x1 + dx, y1 + dy))
 
 
+def _box(rect: tuple):
+    import klayout.db as kdb
+
+    return kdb.Region(kdb.Box(*(round(v / measure.NM) for v in rect)))
+
+
 def _metal(top, planned: Plan) -> None:
     """Bond pads above and below the devices, and the wires to them."""
     import gdsfactory as gf
@@ -156,13 +163,19 @@ def _metal(top, planned: Plan) -> None:
             continue
         for pin, rect in p.cell.pins.items():
             pins[f"{name}.{pin}"] = _on_chip(rect, p)
+        slot = kdb.Region()
+        if "e_in" in p.cell.pins:       # a traveling-wave electrode: a net on each half of it
+            a, b = p.cell.pins["e_in"], p.cell.pins["e_out"]
+            x, y = (a[0] + b[2]) / 2, (a[1] + a[3]) / 2
+            middle = x - 1.0, y - 6.5, x + 1.0, y + 6.5
+            slot += _box(middle)
+            wires.metal.append((f"{name}|", None, _on_chip(middle, p)))
         for layer in tech.METALS.values():
-            for shape in cells._region(p.cell.component, layer).each():
+            for shape in (cells._region(p.cell.component, layer) - slot).each():
                 whose = None
                 parts = kdb.Region(shape).snapped(1000, 1000).decompose_trapezoids_to_region()
-                for pin, (x0, y0, x1, y1) in p.cell.pins.items():
-                    box = kdb.Box(*(round(v / measure.NM) for v in (x0, y0, x1, y1)))
-                    if not kdb.Region(shape).interacting(kdb.Region(box)).is_empty():
+                for pin, rect in p.cell.pins.items():
+                    if not kdb.Region(shape).interacting(_box(rect)).is_empty():
                         whose = owner.get(f"{name}.{pin}", f"{name}.{pin}")
                 for b in (part.bbox() for part in parts.each()):
                     rect = tuple(v * measure.NM for v in (b.left, b.bottom, b.right, b.top))

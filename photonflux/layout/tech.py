@@ -17,7 +17,7 @@ OXIDE = 3.9 * 8.854e-18         # F/um
 ALUMINIUM = 2.8e-2              # Ohm um
 BOX = 3.0                       # um of oxide under the silicon
 # gdsfactory's generic layers
-CORE, SLAB, HEATER = (1, 0), (3, 0), (47, 0)
+CORE, SLAB, HEATER, GERMANIUM = (1, 0), (3, 0), (47, 0), (5, 0)
 METALS = {"M1": (41, 0), "M2": (45, 0), "M3": (49, 0)}
 VIAS = {("M1", "M2"): (44, 0), ("M2", "M3"): (43, 0)}
 N_CONTACT, P_CONTACT = (24, 0), (25, 0)

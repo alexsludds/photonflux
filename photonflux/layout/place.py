@@ -358,24 +358,30 @@ class Match:
     off: float = 0.0
 
 
+def interfering(chip: Chip) -> list:
+    """The paths that light can take besides others, or again: whose lengths matter."""
+    import networkx as nx
+
+    paths = [p for p in chip.paths if p.b is not None]
+    graph = nx.MultiGraph()
+    for p in paths:
+        graph.add_edge(chip.meets(p.a), chip.meets(p.b))
+    simple = nx.Graph(graph)
+    alone = {frozenset(e) for e in nx.bridges(simple)} if simple.number_of_edges() else set()
+    ends = [(chip.meets(p.a), chip.meets(p.b)) for p in paths]
+    return [p for p, e in zip(paths, ends)
+            if e[0] == e[1] or frozenset(e) not in alone or graph.number_of_edges(*e) > 1]
+
+
 def match(chip: Chip, fixed: dict, least: dict, give: dict) -> dict[str, Match]:
     """How long to make each path. ``fixed`` is the length that is there already,
     devices included. A path can grow by the range ``give``, moving its waveguide, or by
     ``least`` and more, folding it."""
-    import networkx as nx
     from scipy.optimize import Bounds, LinearConstraint, milp
 
-    paths = [p for p in chip.paths if p.b is not None]
-    graph = nx.MultiGraph()
-    for k, p in enumerate(paths):
-        graph.add_edge(chip.meets(p.a), chip.meets(p.b), key=k)
-    simple = nx.Graph(graph)
-    alone = {frozenset(e) for e in nx.bridges(simple)} if simple.number_of_edges() else set()
-    out, loops = {}, []
-    for p in paths:
-        ends = chip.meets(p.a), chip.meets(p.b)
-        if ends[0] == ends[1] or frozenset(ends) not in alone or graph.number_of_edges(*ends) > 1:
-            loops.append(p)
+    out, loops = {}, interfering(chip)
+    for p in chip.paths:
+        if p.b is None or p in loops:
             continue
         # nothing interferes with it: as long as drawn, or a little longer
         add, (low, high) = p.length - fixed[p.name], give.get(p.name, (0.0, 0.0))

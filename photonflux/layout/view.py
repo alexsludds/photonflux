@@ -6,7 +6,7 @@ import math
 from . import tech
 from .circuit import Chip
 from .extract import Found, _Shapes, read
-from .place import closing, match
+from .place import closing, interfering, match
 
 # what the picture shows, from the bottom up: (name, layers)
 LAYERS = (("slab", [tech.SLAB, (2, 0)]), ("n", [(20, 0), (22, 0), tech.N_CONTACT]),
@@ -79,6 +79,11 @@ def _phases(chip: Chip, lights: dict) -> list[str]:
         elif abs(more) > 0.01 and outside == 2:
             out.append(f"{way} is {say(more)} {'longer' if more > 0 else 'shorter'} than in the "
                        "schematic. That matters if the parts at its ends reflect light.")
+    # a modulator's model says nothing of the way through it
+    beside = {e.rpartition(".")[0] for p in interfering(chip) for e in (p.a, p.b)}
+    out += [f"{name} is on one of several ways that light can take. The length of the way through it "
+            "is not in the simulation, nor made up for in the others."
+            for name, (kind, _) in chip.devices.items() if kind in ("mzm", "mzm_tw") and name in beside]
     return out
 
 

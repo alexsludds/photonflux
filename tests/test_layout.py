@@ -529,3 +529,204 @@ def test_too_small_a_ring_is_refused():
         sch = _example("46")
         sch["instances"]["RING1"]["settings"]["radius_um"] = 3.0
         layout.make(sch)
+
+
+# -- what a review found -------------------------------------------------------------
+
+def test_only_gds_is_read(tmp_path):
+    """KLayout reads Magic files too, and those can run commands."""
+    ran = tmp_path / "ran"
+    magic = f"magic\ntech scmos\ntimestamp 1\n<< end >>\nuse child child_0 pipe:touch${{IFS}}{ran}\n"
+    for data in (magic.encode(), b"%SEMI-OASIS\r\n", b"\x1f\x8b\x08", b""):
+        answer = layouts.run({"schematic": _example("46"), "gds": base64.b64encode(data).decode()})
+        assert not answer["ok"] and "not a layout file" in answer["error"]
+    assert not ran.exists()
+
+
+def test_a_small_file_with_many_shapes_is_refused(made):
+    import klayout.db as kdb
+
+    def many(lay, top):
+        cell = lay.create_cell("dot")
+        cell.shapes(lay.layer(*CORE)).insert(_box(0, 0, 0.1, 0.1))
+        top.insert(kdb.DCellInstArray(cell.cell_index(), kdb.DTrans(), kdb.DVector(1, 0), kdb.DVector(0, 1), 30000, 30000))
+
+    _, chip, gds, _ = made("46")
+    with pytest.raises(LayoutError, match="more than 1,000,000 shapes"):
+        layout.extract(_edited(gds, many), chip)
+
+
+def _one(kind, **settings):
+    """A device by itself, with a laser at its input: (chip, gds, its symbol's name)."""
+    into = {"photodiode": "po_p", "splitter": "p1", "dir_coupler": "p1", "grating": "waveguide"}.get(kind, "pin")
+    chip, gds, _, found = _lay(_joined(f"L,p1 D,{into}", L=_part("cw_laser", 0, 0), D=_part(kind, 200, 0, **settings)))
+    assert found.problems == []
+    return chip, gds
+
+
+def _in_device(layer, change):
+    """An edit of the merged shapes of a layer within device D: ``change(region)``."""
+    import klayout.db as kdb
+
+    def edit(lay, top):
+        cell = lay.cell("D")
+        index = lay.find_layer(*layer)
+        whole = kdb.Region(cell.begin_shapes_rec(index)).merged()
+        cell.flatten(True)
+        cell.shapes(index).clear()
+        cell.shapes(index).insert(change(whole, {s.text_string: s.text_pos for s in cell.shapes(
+            lay.find_layer(*tech.PORTS)).each() if s.is_text()}))
+    return edit
+
+
+def _hole(at, dx):
+    import klayout.db as kdb
+
+    x, y = at.x + round(dx * 1e3), at.y
+    return kdb.Region(kdb.Box(x - 500, y - 600, x + 500, y + 600))
+
+
+def _bridge(region, at):
+    import klayout.db as kdb
+
+    y = at["D.pin"].y
+    return region + kdb.Region(kdb.Box(-200, y - 200, 200, y + 700))
+
+
+@pytest.mark.parametrize("kind, settings, layer, change, message", [
+    ("ring_mod", {}, CORE, _bridge, "touches a waveguide|pieces of waveguide"),
+    ("ring_mod", {}, tech.N_CONTACT, lambda r, at: r - r, "its n contact is missing"),
+    ("ring_comb", {"radius_um": 12.0}, tech.HEATER, lambda r, at: r - r, "its heater is missing"),
+    ("ring_comb", {"radius_um": 12.0}, CORE, lambda r, at: r - _hole(at["D.drop"], 3), "pieces of waveguide"),
+    ("splitter", {}, CORE, lambda r, at: r - _hole(at["D.p3"], -3), "pieces of waveguide"),
+    ("photodiode", {}, tech.GERMANIUM, lambda r, at: r - r, "its germanium is missing"),
+    ("photodiode", {}, CORE, lambda r, at: r - _hole(at["D.po_p"], 3), "does not reach|pieces of waveguide"),
+    ("grating", {}, CORE, lambda r, at: r.interacting(_hole(at["D.waveguide"], 0)), "does not reach the grating")])
+def test_a_device_that_does_not_work_is_noticed(kind, settings, layer, change, message):
+    import re
+
+    chip, gds = _one(kind, **settings)
+    found = layout.extract(_edited(gds, _in_device(layer, change)), chip)
+    assert any(re.search(f"D: .*({message})", p) for p in found.problems), found.problems
+
+
+def _phase(after, arm):
+    s = [after["instances"][n]["settings"] for n in arm]
+    return sum(2 * math.pi * i["neff"] * i["length_m"] / 1.31e-6 for i in s)
+
+
+def test_arms_of_different_index_keep_their_phase():
+    guide = {"n_group": 4.0, "length_m": 1e-4}
+    sch = _joined("L,p1 A,p1 A,p2 U,p1 U,p2 B,p1 A,p3 V,p1 V,p2 B,p2 B,p3 T1,p1 B,p4 T2,p1",
+                  L=_part("cw_laser", 0, 100), A=_part("splitter", 200, 100), B=_part("dir_coupler", 700, 100),
+                  U=_part("waveguide", 450, 0, neff=2.41, **guide), V=_part("waveguide", 450, 200, neff=2.40, **guide),
+                  T1=_part("opt_term", 900, 60), T2=_part("opt_term", 900, 160))
+    chip, _, _, found = _lay(sch)
+    after, _ = layout.annotate(sch, chip, found)
+    was, now = (_phase(s, ["U"]) - _phase(s, ["V"]) for s in (sch, after))
+    assert now == pytest.approx(was, abs=0.06)
+
+
+def test_the_way_through_a_phase_shifter_counts():
+    """Its model has no length, its junction is 0.5 mm: the other arm is longer by it."""
+    sch = _joined("L,p1 A,p1 A,p2 P,pin P,pout B,p1 A,p3 V,p1 V,p2 B,p2 B,p3 T1,p1 B,p4 T2,p1",
+                  L=_part("cw_laser", 0, 100), A=_part("splitter", 200, 100), B=_part("dir_coupler", 900, 100),
+                  P=_part("phase_shifter", 500, 0), V=_part("waveguide", 500, 200, length_m=1e-6),
+                  T1=_part("opt_term", 1100, 60), T2=_part("opt_term", 1100, 160))
+    chip, _, _, found = _lay(sch)
+    arm = _length(found, "A.p2", "P.pin") + _length(found, "P.pout", "B.p1")
+    assert arm > 500.0 and _length(found, "A.p3", "B.p2") - arm == pytest.approx(1.0, abs=0.01)
+
+
+def test_a_crossing_that_leads_back_ends():
+    """Its east port joined to its west one, where another waveguide ends as well."""
+    from photonflux.layout.extract import Found, _light, _Shapes
+    import klayout.db as kdb
+
+    lay = kdb.Layout()
+    top = lay.create_cell("t")
+    core = top.shapes(lay.layer(*CORE))
+    for box in ((4, -.2, 20, .2), (19.6, -.2, 20, 20), (-20, 19.6, 20, 20), (-20, -.2, -19.6, 20), (-20, -.2, -4, .2),
+                (-4.4, -20, -4, .2)):
+        core.insert(_box(*box))
+    found = Found(kinds={"X": "crossing", "A": "opt_term"}, devices={"A": cells.measure.Device()})
+    ports = {"X.w": (-4.0, 0.0), "X.e": (4.0, 0.0), "X.s": (0.0, -4.0), "X.n": (0.0, 4.0), "A.p1": (-4.2, -20.0)}
+    chip = type("Chip", (), {"band": tech.C_BAND})
+    _light(_Shapes(lay, top), chip, found, ports, {"X": kdb.Polygon(kdb.Box(-4000, -4000, 4000, 4000))})
+    assert found.problems
+
+
+def test_crossings_keep_apart_across_grid_lines():
+    from photonflux.layout.route import EAST, NORTH, SOUTH, Guides
+
+    guides = Guides(10.0)
+    guides.paths = {"a": [(-300.0, 99.2), (300.0, 99.2)], "b": [(-300.0, 106.2), (300.0, 106.2)]}
+    try:
+        guides.paths["c"] = guides.find((0.0, 0.0, NORTH), (60.0, 200.0, SOUTH))
+    except ValueError:
+        pass
+    at = [c[:2] for c in guides.cross()]
+    assert all(max(abs(x - u), abs(y - v)) >= 10.0 for k, (x, y) in enumerate(at) for u, v in at[:k])
+
+
+def test_a_way_does_not_cross_its_own_beginning():
+    from photonflux.layout.route import EAST, Guides
+
+    guides, own = Guides(10.0), ((0.0, 0.0), (0.0, -200.0))
+    guides.paths = {"own": list(own)}
+    way = guides.find((20.0, 0.0, EAST), (-100.0, -100.0, EAST), own)
+    assert not any(a[1] == b[1] and min(a[0], b[0]) < 0 < max(a[0], b[0]) and -200 < a[1] < 0
+                   for a, b in zip(way, way[1:]))
+
+
+def test_both_ends_of_an_electrode_are_nets_of_their_own():
+    shifters = {f"P{k}": {**_part("pn_phase_shifter_tw", 200, 200 * k, length_m=3e-4), "flip": k == 1} for k in (0, 1)}
+    sch = _joined("L0,p1 P0,p1 P0,p2 T0,p1 L1,p1 P1,p1 P1,p2 T1,p1 V,p1 P0,e_out V,p1 P1,e_out V,p2 G,p1 P1,e_in G,p1",
+                  V=_part("vdc", 600, 100) if "vdc" in layouts._symbols() else _part("voltage_source", 600, 100),
+                  G=_part("ground", 600, 300), L0=_part("cw_laser", 0, 0), L1=_part("cw_laser", 0, 200),
+                  T0=_part("opt_term", 400, 0), T1=_part("opt_term", 400, 200), **shifters)
+    assert _lay(sch)[3].problems == []
+
+
+def test_metal_on_an_open_pin_is_noticed():
+    sch = _joined("L,p1 R,pin R,pout D,po_p S,p1 R,vp S,p2 G,p1 R,vn G,p1", L=_part("cw_laser", 0, 0),
+                  R=_part("ring_mod", 200, 0), D=_part("photodiode", 400, 0), S=_part("resistor", 200, -200),
+                  G=_part("ground", 100, -200))
+    chip, gds, _, found = _lay(sch)
+    assert found.problems == []
+
+    def join(lay, top):
+        at = {}
+        for it in top.begin_shapes_rec(lay.find_layer(*tech.PORTS)).each():
+            at[it.shape().text_string] = it.dtrans() * it.shape().dtext.trans.disp.to_p()
+        a, b = at["pad:R.vp"], at["D.an"]
+        shapes = top.shapes(lay.find_layer(*M3))
+        shapes.insert(_box(min(a.x, b.x), a.y + 20, max(a.x, b.x), a.y + 24))
+        shapes.insert(_box(b.x - 2, min(a.y + 20, b.y), b.x + 2, max(a.y + 24, b.y)))
+
+    assert any(p.startswith("D.an is joined to") for p in layout.extract(_edited(gds, join), chip).problems)
+
+
+def test_a_wire_between_two_devices_is_in_the_schematic():
+    sch = _joined("L,p1 R,pin R,pout D,po_p D,an R,vp", L=_part("cw_laser", 0, 0),
+                  R=_part("ring_mod", 200, 0), D=_part("photodiode", 400, 0))
+    chip, _, _, found = _lay(sch)
+    after, _ = layout.annotate(sch, chip, found)
+    kinds = [i["type"] for n, i in after["instances"].items() if n not in sch["instances"]]
+    assert kinds.count("resistor") == kinds.count("inductor") == 1 and kinds.count("capacitor") == 2
+
+
+def test_two_bands_on_one_chip_are_noted():
+    sch = _joined("A,p1 C,p1 B,p1 C,p2 C,p3 S,p1 C,p4 T,p1", A=_part("cw_laser", 0, 0, wavelength_nm=1310.0),
+                  B=_part("cw_laser", 0, 100, wavelength_nm=1550.0), C=_part("dir_coupler", 200, 50),
+                  S=_part("opt_term", 400, 0), T=_part("opt_term", 400, 100))
+    assert any("B is at 1550 nm" in n for n in layout.read(layouts.complete(sch)).notes)
+
+
+def test_names_and_lengths_that_are_odd():
+    sch = _joined("L,p1 W,p1 W,p2 chip,pin chip,pout T,p1", L=_part("cw_laser", 0, 0), W=_part("waveguide", 100, 0),
+                  chip=_part("ring_nl", 200, 0), T=_part("opt_term", 400, 0))
+    assert _lay(sch)[3].problems == []
+    for length in (-1e-4, math.nan):
+        sch["instances"]["W"]["settings"]["length_m"] = length
+        assert "cannot be drawn" in layouts.run({"schematic": sch})["error"]

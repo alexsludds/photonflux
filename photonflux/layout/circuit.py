@@ -6,6 +6,7 @@ current through bond pads.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from . import tech
@@ -114,11 +115,22 @@ def read(schematic: dict, optical: dict | None = None) -> Chip:
     if not known and not guides:
         raise LayoutError("no part of this circuit has a layout: it needs photonic devices "
                           "(couplers, rings, modulators, photodiodes, waveguides)")
+    for n, i in guides.items():
+        for key, least in (("length_m", 0.0), ("loss_dB_cm", -math.inf)):
+            if not least <= float(i["settings"][key]) < math.inf:
+                raise LayoutError(f"{n}: {key} = {i['settings'][key]} cannot be drawn")
     band = tech.band(_wavelength(instances))
     chip = Chip(band, {n: (i["type"], dict(i.get("settings") or {})) for n, i in known.items()},
                 {n: dict(i.get("settings") or {}) for n, i in guides.items()},
                 sorted(n for n, i in instances.items() if i["type"] != "ground"
                        and n not in known and n not in guides))
+    for n, i in instances.items():
+        nm = (i.get("settings") or {}).get("wavelength_nm")
+        if i["type"] == "cw_laser" and nm and not _same_band(float(nm), band):
+            chip.notes.append(f"{n} is at {float(nm):g} nm, but the chip is drawn for the {band.name} "
+                              "band: its couplings are not those of this light.")
+        if n in known and i["type"] == "ring_mod" and (i.get("settings") or {}).get("kappa2_drop"):
+            chip.notes.append(f"{n}: kappa2_drop has no waveguide in the layout.")
     group = _together(instances, every, {**(optical or {}), "grating": ("grating",)},
                       [*chip.outside, *(n for n, i in known.items() if i["type"] == "grating")])
     chip.beyond = {n: group[n] for n, i in known.items() if i["type"] == "grating"}
@@ -157,6 +169,13 @@ def read(schematic: dict, optical: dict | None = None) -> Chip:
                 chip.notes.append(f"{names[0]} is not connected")
     _trace(chip, optical, join, group)
     return chip
+
+
+def _same_band(nm: float, band: tech.Band) -> bool:
+    try:
+        return tech.band(nm) is band
+    except ValueError:
+        return False
 
 
 def _together(instances: dict, every: list, optical: dict, parts: list) -> dict:

@@ -169,6 +169,8 @@ def _whole(ports: dict) -> tuple:
 def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
     """Measure a device of family ``kind`` (see cells.FAMILY). ``shapes(layer)`` is
     the merged region of a layer within it, ``ports`` {name: (x, y)} all of its optical ones."""
+    import klayout.db as kdb
+
     out = Device()
     core = list(shapes(tech.CORE).each())
     at = {name: _touching(core, xy) for name, xy in ports.items()}
@@ -180,12 +182,26 @@ def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
     if cut:
         out.notes += cut
         return out
+    whole = [p for p in core if p.area() * NM * NM > 0.01]          # (without slivers of rounding)
+    pieces = {"coupler": 2, "ring": 3 if "drop" in at else 2}.get(kind, 1)
+    if "waveguide" in at:               # a grating: the waveguide widens up to its first tooth
+        reach = kdb.Region(at["waveguide"]).sized(500)
+        if kdb.Region([p for p in whole if p is not at["waveguide"]]).interacting(reach).is_empty():
+            out.notes.append("its waveguide does not reach the grating")
+    elif len(whole) != pieces:
+        out.notes.append(f"it has {len(whole)} pieces of waveguide, not {pieces}")
+        return out
+    if "po_p" in at and (kdb.Region(at["po_p"]) & shapes(tech.GERMANIUM)).is_empty():
+        out.notes.append("its waveguide does not reach the germanium")
     if kind == "coupler":
         arms = list({id(p): p for p in at.values()}.values())
         if len(arms) != 2:
             out.notes.append("a coupler has two waveguides side by side")
             return out
         crossing = exchange(*arms, band)
+        if not crossing.angle:
+            out.notes.append("its waveguides are too far apart to couple")
+            return out
         for name, p in at.items():
             out.inside[name] = _from_port(p, ports[name], crossing, band.width)
         out.params["coupling"] = crossing.power
@@ -195,6 +211,9 @@ def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
             out.notes.append("a ring is one closed waveguide")
             return out
         ring = rings[0]
+        if any(p is ring for p in at.values()):
+            out.notes.append("its ring touches a waveguide beside it")
+            return out
         round_trip = (_length(points(ring)) + _length(points(ring, 0))) / 2.0
         out.params["radius_um"] = round_trip / (2 * math.pi)
         for names, key in ((("pin", "pout", "thru"), "kappa2_in" if "drop" in at else "kappa2"),
@@ -202,6 +221,9 @@ def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
             names = [n for n in names if n in at]
             if names:
                 crossing = exchange(at[names[0]], ring, band)
+                if not crossing.angle:
+                    out.notes.append(f"its ring is too far from {names[0]} to couple")
+                    continue
                 out.params[key] = crossing.power
                 for n in names:
                     out.inside[n] = _from_port(at[n], ports[n], crossing, band.width)
@@ -211,9 +233,9 @@ def device(kind: str, shapes, ports: dict, band: tech.Band) -> Device:
             return out
         doped = shapes(tech.N_CONTACT).bbox()
         length = out.params["length_um"] = max(doped.width(), doped.height()) * NM
-        # (a modulator's model has all of the way through it)
+        # a modulator's model has all of the way through it, a phase shifter's no length
         around = 0.0 if kind == "modulator" else \
-            strip(next(iter(at.values())), 2 * band.width)[0] - length
+            strip(next(iter(at.values())), 2 * band.width)[0] - (0.0 if "pin" in at else length)
         out.inside.update(dict.fromkeys(ports, max(around, 0.0) / 2.0))
     else:                               # its waveguide ends in it
         out.inside.update(dict.fromkeys(ports, 0.0))

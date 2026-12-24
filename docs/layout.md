@@ -59,6 +59,11 @@ file is measured as it is. Keep the labels on layers 1/10 and 206/0 and the boxe
 they name the devices and their ports, and move with them. `IO$LAS.p1` is the grating
 coupler that was added for port `p1` of `LAS`.
 
+Lengths that the layout adds have the index of the schematic's first waveguide in every arm,
+so arms of different indices keep their difference in phase.
+
+A file to read back has to be uncompressed GDS.
+
 ## Limits
 
 - The devices are generic shapes, not a foundry's: the layout is a floor plan with
@@ -66,6 +71,10 @@ coupler that was added for port `p1` of `LAS`.
   check beyond the distances the generator keeps.
 - Not included: coupling between wires, the return path of the current, crosstalk between
   waveguides that only run side by side, and the loss of the added grating couplers.
+- A net with several pins has a resistance and an inductance of its own to each pin. Metal
+  that they share counts in each.
+- The way through a Mach-Zehnder modulator is not in its model. The tab says so where it lies
+  in one of several arms.
 - Bends count 0.01 dB for 90°, crossings 0.1 dB.
 - A cavity between mirrors off the chip gets longer: its waveguide has to reach the grating
   couplers. The tab says by how much.

@@ -295,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         d = lsub.add_parser(name, help=about)
         d.add_argument("testbench", help="testbench JSON saved by the web app")
         if name == "read":
-            d.add_argument("gds", help="GDS or OASIS file, edited or not")
+            d.add_argument("gds", help="GDS file, edited or not")
         else:
             d.add_argument("-o", "--out", metavar="GDS", help="file to write (default: ./NAME.gds)")
         d.add_argument("--after", metavar="JSON",

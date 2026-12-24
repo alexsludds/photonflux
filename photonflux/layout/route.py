@@ -80,7 +80,8 @@ class Guides:
 
     def find(self, a: tuple, b: tuple, own: tuple | None = None) -> list[tuple]:
         """Corner points from port ``a`` = (x, y, side it faces) to port ``b``. ``own``
-        is a segment not to keep clear of: the waveguide's own, on the other side."""
+        is the waveguide's own segment that ends just behind ``a`` or ``b``: a way may leave
+        along its line, but not cross it."""
         self._own, reach, c = own, self.reach, self.clear - FINE
         h = self.apart - self.clear
         self._solid = [*self.boxes, *((x - h, y - h, x + h, y + h) for x, y, *_ in self.cross())]
@@ -116,10 +117,7 @@ class Guides:
         raise NoWay(f"no room for a waveguide from ({xa:.0f}, {ya:.0f}) to ({xb:.0f}, {yb:.0f})")
 
     def _segments(self):
-        for p in self.paths.values():
-            for s in zip(p, p[1:]):
-                if s != self._own:
-                    yield s
+        return (s for p in self.paths.values() for s in zip(p, p[1:]))
 
     def _free(self, a, b) -> bool:
         """Whether nothing is between two ports."""
@@ -179,6 +177,9 @@ class Guides:
                     # beside it, far enough to cross both at once, or across near its ends
                     near[v] += [p[v] - self.apart, p[v] + self.apart]
                     near[1 - v] += [min(p[1 - v], q[1 - v]) + keep, max(p[1 - v], q[1 - v]) - keep]
+        for v in (0, 1) if self._own else ():                     # and around its own other half
+            ends = [end[v] for end in self._own]
+            near[v] += [min(ends) - self.apart, max(ends) + self.apart]
         return [_lines(exact[u], [v for v in near[u] if min(exact[u]) - margin <= v
                                   <= max(exact[u]) + margin]) for u in (0, 1)]
 
@@ -198,16 +199,17 @@ class Guides:
             blocked |= ((over > box[v] - d) & (over < box[v + 2] + d))[:, None] \
                 & ((lo < box[u + 2] - FINE) & (hi > box[u] + FINE))
         keep = self.half_crossing + self.radius
-        for p, q in sorted(self._segments(), key=lambda s: s[0][u]):
-            p, q = np.array(p), np.array(q)
+        for segment in sorted(self._segments(), key=lambda s: s[0][u]):
+            own, (p, q) = segment == self._own, map(np.array, segment)
             if abs(p[v] - q[v]) < FINE:
-                row = np.abs(over - p[v]) < 2 * c
-                blocked |= row[:, None] & ((lo < max(p[u], q[u]) + c) & (hi > min(p[u], q[u]) - c))
+                row, least, most = np.abs(over - p[v]), min(p[u], q[u]), max(p[u], q[u])
+                blocked |= (row < 2 * c)[:, None] & (lo < most + c) & (hi > least - c) \
+                    & (~((row < FINE)[:, None] & own) | (lo < most - FINE) & (hi > least + FINE))
                 continue
             a, b = sorted((p[v], q[v]))
             on = (lo < max(p[u], q[u]) + c) & (hi > min(p[u], q[u]) - c)
             touch = (over > a - c) & (over < b + c)
-            if abs(p[u] - q[u]) > FINE:                          # a slanting one
+            if own or abs(p[u] - q[u]) > FINE:                   # (or a slanting one)
                 blocked |= touch[:, None] & on
                 continue
             fine = (over > a + keep) & (over < b - keep)
@@ -218,6 +220,9 @@ class Guides:
             first[hits] = np.minimum(first[hits], p[u])
             last[hits] = p[u]
             count += hits
+        # two crossings that are too close, in steps after each other
+        before = np.maximum.accumulate(last, 1)[:, :-1]
+        blocked[:, 1:] |= (count[:, 1:] > 0) & (first[:, 1:] - before < self.apart - FINE)
         return blocked, first, last, count
 
     def _runs(self, lines, flat: bool) -> np.ndarray:

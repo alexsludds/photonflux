@@ -40,6 +40,14 @@ NO_METAL = {("ring_mod", "gnd"), ("ring_mod_inj", "gnd"), ("ring_mod_thermal", "
             ("ring_nl", "gnd"), ("ring_selfheat", "gnd"), ("ring_selfheat", "lam"),
             ("ring_kerr", "gnd"), ("ring_comb", "gnd"), ("mzm_tw", "gnd"),
             ("phase_shifter", "gnd")}
+# what a device does not work without: {type: {name: layer}}
+_JUNCTION = {"n contact": tech.N_CONTACT, "p contact": tech.P_CONTACT}
+NEEDS = {
+    **dict.fromkeys(("ring_mod", "ring_mod_inj", "ring_mod_thermal", "pn_phase_shifter",
+                     "pn_phase_shifter_tw", "phase_shifter", "mzm", "mzm_tw"), _JUNCTION),
+    **dict.fromkeys(("photodiode", "apd"), {**_JUNCTION, "germanium": tech.GERMANIUM}),
+    "ring_comb": {"heater": tech.HEATER},
+}
 # optical ports with nothing to connect: the return of a photodiode's field
 UNUSED = {("photodiode", "po_n"), ("apd", "po_n")}
 
@@ -340,7 +348,8 @@ def _modulator(kind: str, s: dict, band: tech.Band) -> Cell:
                              for k in (tech.N_CONTACT, tech.P_CONTACT))
         anodes.append(anode)
     (x0, _, x1, _), lows = anodes[0], sorted(a[1] for a in anodes)
-    _rect(c, tech.METALS["M3"], x0, lows[0], x0 + PIN, max(a[3] for a in anodes))
+    pins["bias"] = (x0, lows[0], x0 + PIN, max(a[3] for a in anodes))
+    _rect(c, tech.METALS["M3"], *pins["bias"])
     return Cell(c, {"pin": (0.0, 0.0, WEST), "pout": (end, 0.0, EAST)}, pins)
 
 

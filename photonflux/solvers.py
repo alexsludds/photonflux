@@ -57,6 +57,10 @@ def enable_compile_cache(path: str | None = None) -> str | None:
     already configured for JAX is left alone. Oldest entries are pruned
     beyond 1 GB. Returns the directory in use (None when disabled)."""
     global _cache_set
+    from . import nojax
+
+    if nojax.active():
+        return os.environ.get("PHOTONFLUX_JAX_CACHE") or None
     import jax
 
     if _cache_set:
@@ -157,6 +161,8 @@ def dc(circuit: Any, y_guess: Any = None, *,
     Same semantics as :meth:`circulax.Circuit.dc`: array-valued ``params``
     vmap over their shared leading axis and return ``(batch, n)``.
     """
+    if hasattr(circuit, "engine"):           # one compiled by photonflux.nojax
+        return circuit.dc(y_guess, params=params)
     import jax.numpy as jnp
 
     enable_compile_cache()

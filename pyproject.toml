@@ -42,7 +42,7 @@ layout = ["gdsfactory>=9.51,<10"]
 photonflux = "photonflux.cli:main"
 
 [tool.setuptools]
-packages = ["photonflux", "photonflux.engine", "photonflux.layout"]
+packages = ["photonflux", "photonflux.engine", "photonflux.nojax", "photonflux.layout"]
 
 [tool.setuptools.package-data]
 photonflux = ["pdk_sources.json"]

@@ -149,6 +149,14 @@ volts).
   OMA, IL, ER, TDECQ/TDEC, RLM via stateye). Steps share variables, the canvas
   is never edited until you Apply, and `python -m photonflux flow tb.json`
   runs a saved flow headless (exit 1 on a failed check).
+- **Optimization of hundreds of parameters:** the gradient method goes back
+  through the circuit's transient and the eye's figures of merit, so all
+  derivatives together cost about one more run. Example 66 raises the worst lane
+  of an 800G-DR8 transmitter over 104 parameters in 57 runs
+  ([Optimizing by gradient](docs/gradients.md)).
+- **A version without a server:** `python webapp/browser/build.py site` writes static
+  files that simulate, edited circuits too, in the visitor's browser
+  ([The browser version](docs/browser.md)).
 - **Layouts:** the photonic part of a schematic as a gdsfactory layout, read back with
   its waveguide lengths, couplings, pads and wires, edited or not, and put into the
   schematic to simulate again ([From schematic to layout and back](docs/layout.md)).
@@ -302,12 +310,14 @@ photonflux/       Python package — the circulax bridge (the only simulator)
   engine/         the circuit solver as portable C, with device code generated
                   from the JAX models
   ami_export.py   writes a circuit out as an IBIS-AMI model
+  adjoint.py, tape.py, smooth.py   derivatives of a transient, of numpy code
+                  and of the eye's figures of merit
   layout/         schematic to photonic layout and back (gdsfactory, KLayout)
   cli.py          `python -m photonflux doctor` / `flow <testbench.json>` / `ami ...`
 webapp/           browser schematic editor + stdlib simulation server
   server.py       serves the static UI and POST /api/run (single origin)
   static/         index.html + app.js + symbols.js + style.css (uPlot plotting)
-  examples/       44 example circuits (JSON)
+  examples/       example circuits (JSON)
   catalog.py, simulate.py, warmup.py, ...
 models/           Verilog-A model library (single source of truth)
   __jax__/        content-hash cache of lowered JAX + OSDI artifacts (regenerated)

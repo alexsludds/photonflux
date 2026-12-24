@@ -36,6 +36,12 @@ function flowFmt(v) {
   return String(+v.toPrecision(4));
 }
 
+// a parameter's value: 0.5 and 1310.022, but 31.4G and 15f
+function flowParamFmt(v) {
+  const a = Math.abs(v);
+  return a !== 0 && (a < 1e-3 || a >= 1e5) ? fmtNum(+v.toPrecision(4)) : flowFmt(v);
+}
+
 // plain decimals in the human range (0.5, not "500m"); SI prefixes otherwise
 function flowNum(v) {
   const a = Math.abs(v);
@@ -65,23 +71,35 @@ function flowParseAssign(text, what, errs, numeric = false) {
 const flowFmtAssign = (obj) => Object.entries(obj || {})
   .map(([k, v]) => `${k} = ${typeof v === "number" ? flowNum(v) : v}`).join("\n");
 
+// a bound of a parameter's range: a number, or a percentage of its value ("-20%");
+// the text as it is if it is neither
+const flowPercent = (s) => /^[-+]?(\d+\.?\d*|\.\d+)%$/.test(s);
+function flowBound(text) {
+  const s = text.replace(/\s/g, ""), v = parseSI(s);
+  return isNaN(v) ? s : v;
+}
+function flowRange(a, b) {
+  const min = flowBound(a), max = flowBound(b), pct = [min, max].map(flowPercent);
+  if ([min, max].some((v, k) => typeof v === "string" && !pct[k])) return null;
+  return pct[0] !== pct[1] || parseFloat(max) > parseFloat(min) ? { min, max } : null;
+}
 function flowParseParams(text, errs) {
   const out = [];
   for (const line of flowLines(text)) {
-    const m = line.match(/^([A-Za-z_]\w*)(?:\.(ami:[A-Za-z_][\w.]*|[A-Za-z_]\w*))?\s*=\s*((?:(?!:).)+?)\s*:\s*(.+)$/);
-    const lo = m ? parseSI(m[3]) : NaN, hi = m ? parseSI(m[4]) : NaN;
-    if (!m || isNaN(lo) || isNaN(hi) || !(hi > lo)) {
+    // a variable, or INST.param (* and ? in INST: of each that matches)
+    const m = line.match(/^([A-Za-z_*?][\w*?]*)(?:\.(ami:[A-Za-z_][\w.]*|[A-Za-z_]\w*))?\s*=\s*((?:(?!:).)+?)\s*:\s*(.+)$/);
+    const range = m && (m[2] || !/[*?]/.test(m[1])) ? flowRange(m[3], m[4]) : null;
+    if (!range) {
       errs.push(`vary: cannot read "${line}" (want name = min : max)`);
       continue;
     }
-    out.push(m[2] ? { inst: m[1], param: m[2], min: lo, max: hi }
-                  : { var: m[1], min: lo, max: hi });
+    out.push(m[2] ? { inst: m[1], param: m[2], ...range } : { var: m[1], ...range });
   }
   return out;
 }
 const flowFmtParams = (ps) => (ps || []).map((p) =>
-  `${p.var || `${p.inst}.${p.param}`} = ${flowNum(p.min)} : ${flowNum(p.max)}`)
-  .join("\n");
+  `${p.var || `${p.inst}.${p.param}`} = ${[p.min, p.max].map((v) =>
+    (typeof v === "string" ? v : flowNum(v))).join(" : ")}`).join("\n");
 
 function flowNewId(doc) {
   const used = new Set(doc.steps.map((s) => s.id));
@@ -507,7 +525,8 @@ function flowStepSummary(st, doc) {
   const refs = [].concat(st.inner || []).map((id) => circled(doc.steps.findIndex((s) => s.id === id)))
     .join("");
   if (kind === "optimize")
-    return `Optimize · ${st.method === "bayes" ? "Bayesian" : "Nelder-Mead"} · re-runs ${refs || "—"}`;
+    return `Optimize · ${{ bayes: "Bayesian", gradient: "gradient" }[st.method]
+      || "Nelder-Mead"} · re-runs ${refs || "—"}`;
   if (kind === "evaluate")
     return `Evaluate · ${st.record === "inner" ? "as set up" : "full PRBS"} · ${refs || "—"}`;
   const a = st.analysis || {};
@@ -735,6 +754,31 @@ function flowLiveBest(s) {
   return { entry: best, values };
 }
 
+// the parameters' values within their ranges, a table row each; many of them
+// by kind, one bar for the same parameter of all instances
+function flowParamRows(params, values) {
+  const fmt = flowParamFmt, groups = new Map();
+  for (const p of params) {
+    const kind = params.length > 20 ? p.name.replace(/^\w+\./, "*.") : p.name;
+    if (!groups.has(kind)) groups.set(kind, []);
+    groups.get(kind).push(p);
+  }
+  return [...groups].map(([kind, ps]) => {
+    const vs = ps.map((p) => values[p.name]);
+    const lo = Math.min(...vs), hi = Math.max(...vs), one = ps.length === 1;
+    const marks = ps.map((p, i) => {
+      const u = (vs[i] - p.min) / (p.max - p.min || 1);
+      return `<i style="left:${(100 * Math.min(1, Math.max(0, u))).toFixed(1)}%"
+        title="${escapeHtml(p.name)} = ${fmt(vs[i])}, from ${fmt(p.min)} to ${fmt(p.max)}"></i>`;
+    }).join("");
+    return `<tr><td class="mono">${escapeHtml(one ? ps[0].name : kind)}${one ? ""
+      : ` <span class="dim">&times; ${ps.length}</span>`}</td>
+      <td>${fmt(lo)}${lo === hi ? "" : ` … ${fmt(hi)}`}</td>
+      <td><div class="fl-rng"${one ? ` title="${fmt(ps[0].min)} … ${fmt(ps[0].max)}"`
+        : ""}>${marks}</div></td></tr>`;
+  }).join("");
+}
+
 // the live steps, with the last result standing in for steps a partial
 // re-run (Run from / Run only) skips, as flowStoreResult merges them after
 function flowLiveSteps(t) {
@@ -813,12 +857,7 @@ function flowRenderLive(t) {
       <div class="fl-cap">${escapeHtml(p.cap)}</div>` : `<div class="empty">waiting for the first evaluation…</div>`}</div>`;
     const b = flowLiveBest(s);
     if (!b.entry) return;
-    const rows = (s.params || []).map((q) => {
-      const v = b.values[q.name], u = (v - q.min) / (q.max - q.min || 1);
-      return `<tr><td class="mono">${escapeHtml(q.name)}</td><td>${flowFmt(v)}</td>
-        <td><div class="fl-rng" title="${flowFmt(q.min)} … ${flowFmt(q.max)}"><i style="left:${
-          (100 * Math.min(1, Math.max(0, u))).toFixed(1)}%"></i></div></td></tr>`;
-    }).join("");
+    const rows = flowParamRows(s.params || [], b.values);
     best += `<div class="fl-h">Best so far, ${circled(i)} eval ${s.history.indexOf(b.entry) + 1}:
       ${escapeHtml(s.objective.length > 28 ? "objective" : s.objective)} = ${flowFmt(b.entry.obj)}</div>
       <table class="fl-table"><tr><th>parameter</th><th>value</th><th>within its range</th></tr>${rows}</table>`;
@@ -1021,12 +1060,15 @@ function flowRenderTab() {
         relOMA = OMA / P<sub>in</sub>, IL = P<sub>in</sub> / top level.</div>`;
   }
   // variables
-  const vrows = [...Object.entries(fr.vars), ...Object.entries(fr.overrides || {})]
-    .map(([k, v]) => {
-      const o = fr.origin?.[k];
-      const from = o && o in idx ? circled(idx[o]) : (o === "vars" ? "var" : "");
-      return `<tr><td class="mono">${escapeHtml(flowMetricLabel(doc, o, k))}</td><td>${flowFmt(v)}</td><td class="dim">${from}</td></tr>`;
-    }).join("");
+  const vrow = ([k, v]) => {
+    const o = fr.origin?.[k];
+    const from = o && o in idx ? circled(idx[o]) : (o === "vars" ? "var" : "");
+    return `<tr><td class="mono">${escapeHtml(flowMetricLabel(doc, o, k))}</td><td>${flowFmt(v)}</td><td class="dim">${from}</td></tr>`;
+  };
+  const set = Object.entries(fr.overrides || {}), many = set.length > 20;
+  const vrows = [...Object.entries(fr.vars), ...(many ? [] : set)].map(vrow).join("");
+  const more = many ? `<details class="fl-more"><summary>${set.length} instance parameters</summary>
+      <table class="fl-table">${set.map(vrow).join("")}</table></details>` : "";
   const checks = fr.steps.flatMap((s, i) => (s.checks || []).map((c) =>
     `<div class="fl-check">${c.ok ? `<span class="ok">&#10003;</span>`
       : c.info ? `<span class="warn" title="optimizer constraint (not a spec)">!</span>`
@@ -1042,7 +1084,7 @@ function flowRenderTab() {
       <div class="fl-h">${escapeHtml(doc.name || "Flow")}, ${verdict}</div>
       ${score}
       <div class="fl-h">Variables</div>
-      <table class="fl-table"><tr><th>name</th><th>value</th><th>from</th></tr>${vrows}</table>
+      <table class="fl-table"><tr><th>name</th><th>value</th><th>from</th></tr>${vrows}</table>${more}
       ${checks ? `<div class="fl-h">Checks</div>${checks}` : ""}
       <div class="fl-apply">
         ${fr.design?.length ? `<div class="note">The flow never edits the canvas. Write the final

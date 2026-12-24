@@ -215,6 +215,28 @@ MAX_FLOW_POINTS = 262_144     # transient save points a flow evaluation may ask 
 _C_LIGHT = 299792458.0        # optical-frequency <-> wavelength conversions
 
 
+def pattern_waveform(settings: dict, wave_span: float, *, ami: bool = False,
+                     log: list | None = None) -> tuple:
+    """(times, values, levels) of a pattern source. With ``levels``, (v0, v1 - v0),
+    the values are the shape between 0 and 1: the levels go in at run time (see
+    wavesrc.level_map)."""
+    import wavesrc
+
+    levels = wavesrc.level_map(settings)
+    shape = dict(settings, v0=0.0, v1=1.0) if levels else settings
+    if levels and levels[1] == 0.0:
+        return (*wavesrc.flat_shape(), levels)
+    if str(settings.get("mode")) == "qam":
+        t, v = wavesrc.qam_drive_waveform(shape, wave_span)
+    else:
+        t, v = wavesrc.prbs_waveform(shape, wave_span)
+    if ami:
+        import amilink
+
+        t, v = amilink.tx_waveform(shape, t, v, [] if log is None else log)
+    return t, v, levels
+
+
 def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
                          noise_cfg: dict | None = None) -> tuple[dict, dict]:
     """Returns (circulax net dict, meta).
@@ -372,22 +394,9 @@ def schematic_to_netlist(sch: dict, wave_span: float = DEFAULT_WAVE_SPAN,
                         if ctype == "qam_source":
                             settings["mode"] = "qam"
                         patterns[name] = dict(settings)
-                        # bake the unit-level shape; v0 / v1 go in at run
-                        # time (see wavesrc.level_map)
-                        levels = wavesrc.level_map(settings)
-                        shape = (dict(settings, v0=0.0, v1=1.0) if levels
-                                 else settings)
-                        if str(settings.get("mode")) == "qam":
-                            wt, wv = wavesrc.qam_drive_waveform(shape,
-                                                               wave_span)
-                        else:
-                            wt, wv = wavesrc.prbs_waveform(shape, wave_span)
-                        if levels and levels[1] == 0.0:
-                            wt, wv = wavesrc.flat_shape()
-                        elif entry.get("ami") == "tx":
-                            import amilink
-
-                            wt, wv = amilink.tx_waveform(shape, wt, wv, lti_log)
+                        wt, wv, levels = pattern_waveform(
+                            settings, wave_span, ami=entry.get("ami") == "tx",
+                            log=lti_log)
                     else:
                         wt, wv = wavesrc.pwl_waveform(settings)
                 except ValueError as e:
@@ -717,7 +726,22 @@ def _note_structure(structure: str, log: list[str]) -> None:
         _LIVE_STRUCTURES.add(structure)
 
 
+def _need_no_transistors(sch) -> None:
+    """Without JAX there is no BSIM4 or other foundry transistor model: say so
+    before anything is extracted for one."""
+    entries = [CATALOG.get(i.get("type"), {}) for g in _instance_groups(sch) for i in g.values()]
+    kinds = sorted({e["label"] for e in entries if e.get("sky130") or e.get("pdk")})
+    if kinds:
+        raise NetlistError(
+            f"foundry models do not run in the browser version yet ({', '.join(kinds)}): "
+            "use photonflux on your computer for this circuit")
+
+
 def _build_circuit(sch, wave_span, noise_cfg, log, osdi_reduction):
+    from photonflux import nojax
+
+    if nojax.active():
+        _need_no_transistors(sch)
     t0 = time.perf_counter()
     net, meta = schematic_to_netlist(sch, wave_span, noise_cfg)
     for pname, (kind, val) in meta["extracted"].items():
@@ -867,7 +891,6 @@ def _dc_solve(circuit, meta, log, params=None):
     if not meta.get("hard_dc"):
         return solvers.dc(circuit, _locked_ring_guess(circuit, meta, params),
                           params=params)
-    import diffrax
     import numpy as np
 
     # Fixed-step BDF2 from the cold (all-zero) state with the DC sources
@@ -890,6 +913,8 @@ def _dc_solve(circuit, meta, log, params=None):
     sol = _fast_bdf2(circuit, t1=t_settle, dt=dt, y0=y0, ts=[t_settle],
                      params=stage or None)
     if sol is None:
+        import diffrax
+
         sol = solvers.transient(
             circuit,
             t0=0.0, t1=t_settle, dt0=dt, y0=y0,
@@ -1107,14 +1132,87 @@ def bdf2_step(analysis: dict, meta: dict) -> float:
     return min(_waveform_step(meta) or 1e9, t_stop / max(points * 4, 2000))
 
 
-def _run_transient(circuit, meta, analysis, log) -> dict:
+STEADY, MOST_STEPS = 1e-3, 4_000_000     # of a run without an adaptive solver
+
+
+def _halved_until_steady(solve, t_stop: float, dt: float, ports: list[str]):
+    """``(dt, solve(dt))`` with the step halved until doing that twice changes no
+    waveform by more than 0.1 % of its range (rms): for a run without an adaptive
+    solver. (Once may only say that both steps are far too long.)"""
+    import numpy as np
+
+    sol, calm = solve(dt), 0
+    while sol.ok and calm < 2:
+        if t_stop / dt > MOST_STEPS / 2:
+            raise NetlistError(
+                f"the waveforms still change with time steps of {dt:.2g} s. The browser "
+                "version solves this circuit with a fixed step: shorten the run, or use the "
+                "desktop app")
+        finer, change = solve(dt / 2), 0.0
+        for name in ports if finer.ok else ():
+            a, b = sol.port(name), finer.port(name)
+            change = max(change, float(np.sqrt(np.mean(np.abs(a - b) ** 2)))
+                         / (float(np.abs(b - b.mean()).max()) + 1e-9))
+        dt, sol, calm = dt / 2, finer, calm + 1 if change < STEADY else 0
+    return dt, sol
+
+
+def _circulax_transient(circuit, solver, t_stop, dt, y0, ts, params, *, full, rtol, atol,
+                        dtmax):
+    """A transient by circulax's own compiled loop: BDF2 at the step ``dt``, or
+    adaptive. The result has :mod:`photonflux.fixedstep`'s interface.
+
+    Live progress for the web UI: a jax.debug.callback on a second, coarse save
+    schedule fires on the host as the solve steps through simulated time. It is
+    only wired when the web server has opted in (PROGRESS.enabled): a host
+    round-trip per point is pure overhead for batch callers that loop over
+    simulate.run (warmup, the optimiser, tests). (diffrax's own progress_meter=
+    is a no-op here: circulax's circuit_diffeqsolve drops it.)
+    """
+    from types import SimpleNamespace
+
     import diffrax
     import jax.numpy as jnp
     import numpy as np
 
-    t_stop = float(analysis.get("t_stop", 4e-9))
-    if not (0 < t_stop <= 1.0):
-        raise NetlistError(f"t_stop out of range: {t_stop}")
+    from progress import PROGRESS
+
+    if PROGRESS.enabled:
+        saveat = diffrax.SaveAt(subs=[
+            diffrax.SubSaveAt(ts=jnp.asarray(ts)),
+            diffrax.SubSaveAt(
+                ts=jnp.linspace(0.0, t_stop, min(len(ts), _PROGRESS_POINTS)),
+                fn=_progress_save_fn)])
+    else:
+        saveat = diffrax.SaveAt(ts=jnp.asarray(ts))
+    run = {"t0": 0.0, "t1": t_stop, "y0": y0, "saveat": saveat, "params": params,
+           "throw": False}
+    if solver == "bdf2":
+        if full:
+            # a fresh Jacobian + LU every iteration
+            from circulax.solvers.transient import BDF2VectorizedTransientSolver
+
+            stepper = BDF2VectorizedTransientSolver(
+                linear_solver=circuit.solver, newton_max_steps=40)
+        else:
+            stepper = solvers.bdf2_reuse_solver(circuit.solver, newton_max_steps=40)
+        sol = solvers.transient(
+            circuit, dt0=dt, transient_solver=stepper, max_steps=int(t_stop / dt) + 10,
+            stepsize_controller=diffrax.ConstantStepSize(), **run)
+    else:
+        sol = solvers.transient(
+            circuit, dt0=min(1e-12, t_stop / 1e3), max_steps=400_000,
+            stepsize_controller=diffrax.PIDController(
+                rtol=rtol, atol=atol, **({"dtmax": dtmax} if dtmax else {})), **run)
+    t, ys = ((sol.ts[0], sol.ys[0]) if isinstance(sol.ys, (tuple, list))
+             else (sol.ts, sol.ys))
+    return SimpleNamespace(ts=np.asarray(t), result=sol.result,
+                           ok=bool(sol.result == diffrax.RESULTS.successful),
+                           port=lambda name: circuit.port(ys, name))
+
+
+def saved_points(analysis: dict, meta: dict, log: list | None = None) -> int:
+    """How many points a transient of this analysis saves, evenly spaced."""
     # 20k saved points keeps a browser run's JSON small; a flow's evaluation
     # run (a full PRBS-13Q period at >= 16 samples/UI) raises the cap
     cap = min(int(analysis.get("max_points", 20000)), MAX_FLOW_POINTS)
@@ -1123,10 +1221,22 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
         # an IBIS-AMI Rx recovers its clock from the record: ~32 samples/UI
         ui_p = min(float(p.get("ui", 100e-12))
                    for p in meta["patterns"].values())
-        want = min(int(32 * t_stop / ui_p) + 1, MAX_FLOW_POINTS)
+        want = min(int(32 * float(analysis.get("t_stop", 4e-9)) / ui_p) + 1,
+                   MAX_FLOW_POINTS)
         if want > points:
-            log.append(f"IBIS-AMI Rx: saving {want} points (32 per UI)")
+            if log is not None:
+                log.append(f"IBIS-AMI Rx: saving {want} points (32 per UI)")
             points = want
+    return points
+
+
+def _run_transient(circuit, meta, analysis, log) -> dict:
+    import numpy as np
+
+    t_stop = float(analysis.get("t_stop", 4e-9))
+    if not (0 < t_stop <= 1.0):
+        raise NetlistError(f"t_stop out of range: {t_stop}")
+    points = saved_points(analysis, meta, log)
     # BDF2 by default for OSDI devices (required), stiff devices (lasers,
     # injection rings), and pattern-driven circuits (SERDES runs want
     # uniform steps; the PID controller reject-storms on some optical link
@@ -1148,83 +1258,35 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
         dt_n = min(v[2] for v in meta["noisy"].values())
         dtmax = min(dtmax or 1e9, dt_n)
 
-    ts = jnp.linspace(0.0, t_stop, points)
-    # (the fixed-step solver, photonflux.fixedstep, reports progress itself,
-    # between blocks of steps; the rest is for circulax's compiled loop)
-    # Live progress for the web UI: the solver saves at each of these `points`
-    # timestamps inside the compiled loop, so a jax.debug.callback hung off the
-    # SaveAt fn fires on the host as the solve steps through simulated time,
-    # reporting t/t_stop in [0, 1]. The fn otherwise returns y unchanged, so the
-    # saved series is identical to the default SaveAt(ts=ts). (diffrax's own
-    # progress_meter= is a no-op here — circulax's circuit_diffeqsolve drops it.)
-    #
-    # Only wire the callback when the web server has opted in (PROGRESS.enabled):
-    # a per-save-point host round-trip is pure overhead for batch callers that
-    # loop over simulate.run (warmup, the optimiser, tests), so they keep the
-    # plain SaveAt and run exactly as before.
+    ts = np.linspace(0.0, t_stop, points)
+    ports = list(meta["probe_domains"])
+    from photonflux import nojax
     from progress import PROGRESS
 
     if PROGRESS.enabled:
-        # a second, coarse save schedule carries the callback; the first is
-        # the plain series (unwrapped in solve_one)
-        saveat = diffrax.SaveAt(subs=[
-            diffrax.SubSaveAt(ts=ts),
-            diffrax.SubSaveAt(
-                ts=jnp.linspace(0.0, t_stop, min(points, _PROGRESS_POINTS)),
-                fn=_progress_save_fn)])
         PROGRESS.set_span(t_stop)
         PROGRESS.set_seeds(seeds)
-    else:
-        saveat = diffrax.SaveAt(ts=ts)
-
-    def plain(sol):
-        """The plain save schedule, with fixedstep's interface."""
-        from types import SimpleNamespace
-
-        t, ys = ((sol.ts[0], sol.ys[0]) if isinstance(sol.ys, (tuple, list))
-                 else (sol.ts, sol.ys))
-        return SimpleNamespace(ts=t, result=sol.result,
-                               ok=bool(sol.result == diffrax.RESULTS.successful),
-                               port=lambda name: circuit.port(ys, name))
+    on_time = PROGRESS.report_time if PROGRESS.enabled else None
+    dt = dtmax_user or min(dtmax or 1e9, t_stop / max(points * 4, 2000))
 
     def solve_one(seed_params):
         y0 = _dc_solve(circuit, meta, None, params=seed_params)
-        if solver == "bdf2":
-            dt = dtmax_user or min(dtmax or 1e9,
-                                   t_stop / max(points * 4, 2000))
-            full = analysis.get("newton") == "full"
-            sol = None if full else _fast_bdf2(
-                circuit, t1=t_stop, dt=dt, y0=y0, ts=np.asarray(ts),
-                ports=list(meta["probe_domains"]), params=seed_params,
-                on_time=PROGRESS.report_time if PROGRESS.enabled else None)
+        run = {"t1": t_stop, "y0": y0, "ts": ts, "ports": ports, "params": seed_params,
+               "on_time": on_time}
+        if nojax.active():
+            def solve(dt):
+                return fixedstep.transient(circuit, dt=dt, **run)
+
+            return ((dt, solve(dt)) if solver == "bdf2" else
+                    _halved_until_steady(solve, t_stop, dt, ports))
+        full = analysis.get("newton") == "full"
+        if solver == "bdf2" and not full:
+            sol = _fast_bdf2(circuit, dt=dt, **run)
             if sol is not None:
                 return dt, sol
-            if full:
-                # circulax's own BDF2: a fresh Jacobian + LU every iteration
-                from circulax.solvers.transient import (
-                    BDF2VectorizedTransientSolver,
-                )
-
-                stepper = BDF2VectorizedTransientSolver(
-                    linear_solver=circuit.solver, newton_max_steps=40)
-            else:
-                stepper = solvers.bdf2_reuse_solver(circuit.solver,
-                                                    newton_max_steps=40)
-            return dt, plain(solvers.transient(
-                circuit,
-                t0=0.0, t1=t_stop, dt0=dt, y0=y0, saveat=saveat,
-                params=seed_params, transient_solver=stepper,
-                max_steps=int(t_stop / dt) + 10, throw=False,
-                stepsize_controller=diffrax.ConstantStepSize(),
-            ))
-        controller = diffrax.PIDController(
-            rtol=rtol, atol=atol, **({"dtmax": dtmax} if dtmax else {}))
-        return None, plain(solvers.transient(
-            circuit,
-            t0=0.0, t1=t_stop, dt0=min(1e-12, t_stop / 1e3), y0=y0,
-            saveat=saveat, params=seed_params, max_steps=400_000,
-            throw=False, stepsize_controller=controller,
-        ))
+        return (dt if solver == "bdf2" else None), _circulax_transient(
+            circuit, solver, t_stop, dt, y0, ts, seed_params, full=full,
+            rtol=rtol, atol=atol, dtmax=dtmax)
 
     t0c = time.perf_counter()
     finished = []
@@ -1249,8 +1311,7 @@ def _run_transient(circuit, meta, analysis, log) -> dict:
                 "fixed-step BDF2 solver, a smaller max step, or check for "
                 "floating nodes.")
         sols.append(sol)
-    tag = (f"BDF2, dt = {dt_used:.3g}s" if solver == "bdf2"
-           else "adaptive PID")
+    tag = f"BDF2, dt = {dt_used:.3g}s" if dt_used else "adaptive PID"
     seed_tag = f" x {seeds} noise seeds" if seeds > 1 else ""
     log.append(f"transient ({tag}){seed_tag} in "
                f"{time.perf_counter() - t0c:.2f}s")
@@ -1428,6 +1489,25 @@ def _jit_assembly(name: str):
     return eqx.filter_jit(getattr(assembly, name))
 
 
+def _assembled(circuit, y_dc, quadratures) -> tuple:
+    """(G, C, ground unknowns, size) as circulax assembles them."""
+    import numpy as np
+
+    from circulax.solvers.linear import _build_index_arrays
+
+    if quadratures:
+        g, c = map(np.concatenate, _jit_assembly("assemble_gc_complex_2n")(
+            y_dc, circuit.groups))
+    else:
+        g, c = _jit_assembly("assemble_gc_real")(y_dc, circuit.groups)
+    rows, cols, gnd, n = _build_index_arrays(
+        circuit.groups, circuit.sys_size, is_complex=quadratures)
+    G, C = np.zeros((2, n, n))
+    np.add.at(G, (rows, cols), np.asarray(g))
+    np.add.at(C, (rows, cols), np.asarray(c))
+    return G, C, gnd, n
+
+
 def _linearize(circuit, meta, *, quadratures=False) -> dict:
     """(G, C) of the circuit at its DC operating point -> dict(G, C, gnd, n,
     n_dead, y_dc).
@@ -1449,22 +1529,15 @@ def _linearize(circuit, meta, *, quadratures=False) -> dict:
     """
     import numpy as np
 
-    from circulax.solvers.linear import _build_index_arrays
-
     if any(getattr(g, "is_fdomain", False) for g in circuit.groups.values()):
         raise NetlistError("AC analysis does not support frequency-domain "
                            "(dispersive optical) components")
     y_dc = solvers.dc(circuit, _locked_ring_guess(circuit, meta, None))
-    if quadratures:
-        g, c = map(np.concatenate, _jit_assembly("assemble_gc_complex_2n")(
-            y_dc, circuit.groups))
+    if hasattr(circuit, "engine"):           # one compiled by photonflux.nojax
+        G, C = circuit.linearized(y_dc)
+        n, gnd = len(G), np.array([0, circuit.sys_size] if quadratures else [0])
     else:
-        g, c = _jit_assembly("assemble_gc_real")(y_dc, circuit.groups)
-    rows, cols, gnd, n = _build_index_arrays(
-        circuit.groups, circuit.sys_size, is_complex=quadratures)
-    G, C = np.zeros((2, n, n))
-    np.add.at(G, (rows, cols), np.asarray(g))
-    np.add.at(C, (rows, cols), np.asarray(c))
+        G, C, gnd, n = _assembled(circuit, y_dc, quadratures)
     dead = ~(G.any(axis=1) | C.any(axis=1) | G.any(axis=0) | C.any(axis=0))
     G[dead, dead] = 1.0
     G[np.arange(n), np.arange(n)] += float(
@@ -1825,8 +1898,9 @@ def _ac_sparam(circuit, sysm, pairs, freqs, z0):
         s11, s21 = S[:, i, i], S[:, o, i]
         s12, s22 = S[:, i, o], S[:, o, o]
         h21 = -2.0 * s21 / ((1.0 - s11) * (1.0 + s22) + s12 * s21)
+        # (behind an output without impedance h21 is infinite, short of rounding)
         out.append((suffix, p_out,
-                    20.0 * np.log10(np.maximum(np.abs(h21), floor)),
+                    20.0 * np.log10(np.clip(np.abs(h21), floor, 1.0 / floor)),
                     20.0 * np.log10(np.maximum(np.abs(s21), floor))))
     return out
 
@@ -2147,7 +2221,7 @@ def _expand_sweep_grid(axes: list) -> list:
 def _patch_point(sch: dict, inst: str, param: str, val: float) -> None:
     """Write a swept value into per-instance ``settings`` by its UI param name
     (``_get_circuit`` applies catalog map/scale downstream — same as
-    optimize._patch / _run_ac_sweep). ``inst == "*"`` broadcasts to every
+    _run_ac_sweep). ``inst == "*"`` broadcasts to every
     non-baked instance that has the parameter (the _run_dcsweep skip-set)."""
     insts = sch.get("instances") or {}
     if inst == "*":

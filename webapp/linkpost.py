@@ -77,7 +77,7 @@ def _tdecq_report(t, values, pattern: dict, ui: float, cfg: dict,
     ref = tdec.tdecq_reference(1.0 / ui)
     kw = dict(s_noise_mW=s_noise,
               ser=ref["ser"] if ser in (None, "", "auto") else float(ser),
-              strict=False)
+              strict=False, nx=256, ny=1024)      # the Eye tab's histogram
     try:
         raw = tdec.measure_pam4(p, dt, 1.0 / ui, ffe_taps=0, symbols=sym, **kw)
         # the raw eye is also the equalizer's OMA reference: analyse it once

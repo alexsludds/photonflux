@@ -353,7 +353,7 @@ def _emit(mod: _Module) -> str:
     lp_names = [n for n, _ in mod.localparams]
     lp_assigns = [f"{n} = {e};" for n, e in mod.localparams]
     out = [
-        f"// Auto-flattened from {mod.path} by photonflux.va_hier — do not "
+        f"// Auto-flattened from {Path(mod.path).name} by photonflux.va_hier — do not "
         "edit; regenerated on every load.",
         "",
         *mod.header,

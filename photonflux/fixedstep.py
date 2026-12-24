@@ -101,6 +101,8 @@ def _loop_options() -> dict:
 def supported(circuit: Any) -> bool:
     """Whether :func:`transient` can integrate this circuit (dense solver, no
     frequency-domain or history-delay components)."""
+    if hasattr(circuit, "engine"):           # one compiled by photonflux.nojax
+        return True
     from circulax.solvers.linear import DenseSolver
 
     return isinstance(circuit.solver, DenseSolver) and not any(
@@ -823,6 +825,9 @@ def transient(circuit: Any, *, t1: float, dt: float, y0: Any, ts: Any,
     is called with the simulated time after every block of steps; an exception
     it raises stops the run. See :func:`supported`.
     """
+    if hasattr(circuit, "engine"):
+        return circuit.transient(t1=t1, dt=dt, y0=y0, ts=ts, ports=ports, params=params,
+                                 on_time=on_time)
     import equinox as eqx
     import jax
     import jax.numpy as jnp

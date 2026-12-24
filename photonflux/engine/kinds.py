@@ -15,7 +15,7 @@ from __future__ import annotations
 import functools
 import hashlib
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -95,17 +95,48 @@ class _Tracer(_Writer):
 
 
 class Model:
-    """The equations of one device of a circulax group."""
+    """The equations of one device.
 
-    def __init__(self, group: Any, cplx: bool) -> None:
+    ``leaves`` are its parameters (name, value), ``nodes`` its unknowns (complex
+    ones with ``cplx``), and ``trace(w, u, t, leaves)`` gives the nodes of f and
+    of q, in the writer ``w``, from those of the unknowns (all real parts, then
+    all imaginary), of the time and of each parameter's (real, imaginary) part.
+    """
+
+    def __init__(self, leaves: list[tuple[str, np.ndarray]], nodes: int, cplx: bool,
+                 trace: Callable) -> None:
+        self.cplx, self.nodes = cplx, nodes
+        self.width = width = 2 * nodes if cplx else nodes
+        w = _Tracer()
+        s = self.s = w.s
+        self.u = [s.add(f"u[{i}]", fixed=False) for i in range(width)]
+        self.params, args, at = [], [], 0
+        self.p: list[int] = []
+        for name, leaf in leaves:
+            p = Param(name, tuple(leaf.shape), _is_complex(leaf.dtype), at)
+            own = np.array([s.add(f"p[{at + i}]", fixed=True) for i in range(p.size)],
+                           np.int64)
+            self.p += own.tolist()
+            parts = own.reshape(2 if p.cplx else 1, *leaf.shape)
+            args.append((parts[0], parts[1] if p.cplx else None))
+            self.params.append(p)
+            at += p.size
+        f, q = trace(w, np.array(self.u, np.int64), np.array(w.t, np.int64), args)
+        self.f, self.q = [int(a) for a in f], [int(a) for a in q]
+        self.waves = w.waves
+        self._quiet: dict[frozenset, frozenset] = {}
+        self._kinds: dict[tuple, Kind] = {}
+
+    @classmethod
+    def of(cls, group: Any, cplx: bool) -> "Model":
+        """That of a circulax group."""
         import jax
         import jax.numpy as jnp
 
         one = jax.tree.map(lambda x: x[0], group.params)
         named, tree = jax.tree_util.tree_flatten_with_path(one)
+        leaves = [(_leaf_name(path), jnp.asarray(leaf)) for path, leaf in named]
         nodes = group.var_indices.shape[1]
-        self.cplx, self.nodes = cplx, nodes
-        self.width = width = 2 * nodes if cplx else nodes
 
         def device(u, t, *leaves):
             params = jax.tree_util.tree_unflatten(tree, leaves)
@@ -116,30 +147,13 @@ class Model:
             return (jnp.concatenate([f.real, f.imag]),
                     jnp.concatenate([q.real, q.imag]))
 
-        closed = jax.make_jaxpr(device)(jnp.zeros(width), 0.0,
-                                        *(leaf for _, leaf in named))
-        w = _Tracer()
-        s = self.s = w.s
-        self.u = [s.add(f"u[{i}]", fixed=False) for i in range(width)]
-        self.params, args, at = [], [], 0
-        self.p: list[int] = []
-        for path, leaf in named:
-            leaf = jnp.asarray(leaf)
-            p = Param(_leaf_name(path), tuple(leaf.shape), _is_complex(leaf.dtype), at)
-            own = np.array([s.add(f"p[{at + i}]", fixed=True) for i in range(p.size)],
-                           np.int64)
-            self.p += own.tolist()
-            parts = own.reshape(2 if p.cplx else 1, *leaf.shape)
-            args.append((parts[0], parts[1] if p.cplx else None))
-            self.params.append(p)
-            at += p.size
-        (f, _), (q, _) = w.run(closed.jaxpr, [(np.array(self.u, np.int64), None),
-                                              (np.array(w.t, np.int64), None),
-                                              *args], closed.consts)
-        self.f, self.q = [int(a) for a in f], [int(a) for a in q]
-        self.waves = w.waves
-        self._quiet: dict[frozenset, frozenset] = {}
-        self._kinds: dict[tuple, Kind] = {}
+        def trace(w, u, t, args):
+            closed = jax.make_jaxpr(device)(jnp.zeros(u.shape), 0.0,
+                                            *(leaf for _, leaf in leaves))
+            (f, _), (q, _) = w.run(closed.jaxpr, [(u, None), (t, None), *args], closed.consts)
+            return f, q
+
+        return cls(leaves, nodes, cplx, trace)
 
     def quiet(self, zero: frozenset) -> frozenset:
         """The equations that are identically zero with the unknowns ``zero``."""
@@ -223,11 +237,20 @@ class Kind:
         }
         self._u = {a: i for i, a in enumerate(u)}
         self._keep()
-        body = self._write()
-        self.id = "k" + hashlib.sha256(body.encode()).hexdigest()[:16]
-        self.source = body.replace("@", self.id)
 
     # -- C ----------------------------------------------------------------
+    @functools.cached_property
+    def _body(self) -> str:
+        return self._write()
+
+    @functools.cached_property
+    def id(self) -> str:
+        return "k" + hashlib.sha256(self._body.encode()).hexdigest()[:16]
+
+    @functools.cached_property
+    def source(self) -> str:
+        return self._body.replace("@", self.id)
+
     def _keep(self) -> None:
         """Parameter-only values that a varying one uses: computed once."""
         s = self.graph

@@ -442,7 +442,8 @@ brings the tab's own analysis back. Steps share **flow variables**:
   stateye figures of merit `rlm`, `er_db`, `tdecq`, `tdec`, `oma_dbm`,
   `rel_oma_db(out, in)`, `il_db(out, in)` (scored exactly like the Eye tab's
   Measure button, with its settings).
-* **Optimize step**: searches variables and/or `INST.param` ranges,
+* **Optimize step**: searches variables and/or `INST.param` ranges
+  (`RING*.kappa1 = -20% : 20%`: one for each matching instance, around its start),
   re-running the chosen *inner* steps per evaluation (so a resonance found by
   step 1 is re-found for every candidate). The objective is an output name or
   expression; constraints (`rlm >= 0.96`) are penalties (100x the relative
@@ -454,6 +455,10 @@ brings the tab's own analysis back. Steps share **flow variables**:
     `max(...)` objective and each constraint slack gets its own GP, and the
     acquisition samples the min/max of those -- the worst-margin objective is
     kinked, its terms are smooth. Needs `pip install -e '.[bo]'`.
+  * `gradient` (example 66: 104 parameters): follows the derivatives by every
+    parameter, which cost about one more run however many there are, up to
+    1,000. It runs on the C engine and improves the design it starts from; the
+    app's own solver checks the result. See [Optimizing by gradient](../docs/gradients.md).
   * `nelder-mead` (steps saved without a `method`): a bounded simplex; repeated
     points (a reflection clipped onto a bound) are not re-simulated. Needs far
     more evaluations than `bayes` once there are more than ~3 knobs.
@@ -599,14 +604,15 @@ scored near relOMA -3.6 dB / TDECQ 1.4 dB.
   noise, and approximate SKY130 channel thermal noise from the DC Jacobian.
   Select an electrical probe for the breakdown and integrated `vn_rms`.
   This excludes flicker noise, RIN, ASE and APD excess noise.
-* **Optimize**: Nelder-Mead over up to 8 instance parameters
-  (`INST.param=min:max, ...`), objective `expr:<name>` (a scalar from the
-  Expressions box), `eye:<probe>`, `ber:<probe>` (minimized) or `fom`; runs the
-  inner transient per evaluation (compile-time parameters recompile through
-  the caches), reports the optimum + finite-difference sensitivities, and
-  can apply the result back to the schematic. Derivative-free by design:
-  eye/BER objectives are noisy and rebuild-parameters have no gradient
-  through a recompile.
+* **Optimize**: searches instance parameters (`INST.param=min:max, ...`) for
+  the best `expr:<name>` (a scalar from the Expressions box), `eye:<probe>`,
+  `tdec:<probe>` / `tdecq:<probe>` or `omatdec:<probe>` / `omatdecq:<probe>` (OMA
+  minus it), `ber:<probe>` or `fom`, running a transient per evaluation. It
+  reports the optimum and the sensitivities there, and can apply the result to
+  the schematic. **Nelder-Mead** (up to 8 parameters) takes every objective and
+  parameter, also those that rebuild the circuit. **Gradient** (up to 1,000)
+  needs a circuit without PDK transistors and one corner, and does not do
+  `ber:` and `fom` ([Optimizing by gradient](../docs/gradients.md)).
 * **Process corners**: **Conditions → SKY130 corner** sets the SKY130 corner
   (`tt`/`ss`/`ff`/`sf`/`fs`) for every FET. `all` runs any plot-producing
   analysis once per corner and overlays the runs (it composes with the
@@ -987,8 +993,10 @@ Signals, waveforms & link post-processing
   amiexport.py       a schematic as an IBIS-AMI model (/api/ami_export)
   layouts.py         a schematic's photonic layout and back (/api/layout)
   exprs.py           derived-trace expression engine (whitelisted AST)
-  optimize.py        Nelder-Mead parameter optimizer + FD sensitivities
+  optimize.py        the Optimize mode: Nelder-Mead + FD sensitivities, or gradient
   bayesopt.py        BoTorch Bayesian optimizer (flow Optimize, method bayes)
+  gradopt.py         gradient search (method gradient): many parameters, minimax
+  gradflow.py        a flow's steps on the C engine, with derivatives
   flow.py            testbench flows: step chains sharing variables, the flow
                      Optimize / Evaluate steps, stateye figures of merit
 
@@ -1004,6 +1012,8 @@ Tools (standalone, not part of the server)
   tools/wdm_spectrum.py   run example 18 and plot its optical spectra
 
 Frontend & data
+  browser/           the version without a server (docs/browser.md): build.py, page.js,
+                     worker.js, runtime.js, engine.js, host.py
   static/            index.html, theme.js, ui.js (theme, dialogs, search, Library),
                      app.js (editor + results), flow.js (flow editor +
                      results), symbols.js (glyphs), style.css, learn.js (Learn

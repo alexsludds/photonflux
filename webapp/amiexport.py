@@ -12,6 +12,7 @@ import copy
 import io
 import math
 import re
+import sys
 import tempfile
 import time
 import zipfile
@@ -419,6 +420,8 @@ def _readme(done, spec: dict, report: dict, knobs: list, title: str) -> str:
 
 def offer(payload: dict) -> dict:
     """What the export dialog can offer for a schematic."""
+    if sys.platform == "emscripten":
+        return {"ok": False, "error": "IBIS-AMI models are compiled, which needs the desktop app"}
     sch = payload.get("schematic")
     if not isinstance(sch, dict):
         return {"ok": False, "error": "no schematic"}

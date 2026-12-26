@@ -95,6 +95,8 @@ def build(work, dest):
     dest.mkdir(parents=True, exist_ok=True)
     shutil.copy(built, dest / ("openvaf-ir" + suffix))
     shutil.copy(src / "LICENSE", dest / "OpenVAF-LICENSE.txt")
+    if WINDOWS:
+        shutil.copy(work / "libxml2/Copyright", dest / "libxml2-LICENSE.txt")
     (dest / "OpenVAF-source.txt").write_text(
         f"{REPO}/tree/{REV}\nBuilt with static LLVM {major} by desktop/compiler.py.\n")
 

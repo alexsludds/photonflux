@@ -34,17 +34,35 @@ def windows_llvm(work):
     return work / name
 
 
+def windows_libxml2(work):
+    """The static libxml2 that archive's LLVM was built against but does not
+    include (llvm/utils/release/build_llvm_release.bat). Returns its folder."""
+    src, out = work / "libxml2", work / "libxml2-build"
+    fetch("https://github.com/GNOME/libxml2",
+          "b48e77cf4f6fa0792c5f4b639707a2b0675e461b", src)              # v2.9.12
+    off = ["ICONV", "LZMA", "ZLIB", "PYTHON", "PROGRAMS", "TESTS", "HTTP", "FTP"]
+    check_call(["cmake", "-GNinja", "-S", src, "-B", out, "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_C_COMPILER=cl", "-DBUILD_SHARED_LIBS=OFF",
+                *(f"-DLIBXML2_WITH_{name}=OFF" for name in off)])
+    check_call(["cmake", "--build", out])
+    return next(out.rglob("libxml2s.lib")).parent
+
+
+def fetch(repo, rev, dest):
+    check_call(["git", "init", "-q", dest])
+    check_call(["git", "fetch", "-q", "--depth=1", repo, rev], cwd=dest)
+    check_call(["git", "checkout", "-q", "FETCH_HEAD"], cwd=dest)
+
+
 def build(work, dest):
     src = work / "source"
-    check_call(["git", "init", "-q", src])
-    check_call(["git", "fetch", "-q", "--depth=1", REPO, REV], cwd=src)
-    check_call(["git", "checkout", "-q", "FETCH_HEAD"], cwd=src)
+    fetch(REPO, REV, src)
 
     manifest = src / "openvaf/mir_llvm/Cargo.toml"
     manifest.write_text(manifest.read_text().replace("prefer-dynamic", "force-static"))
-    extra = []
     if WINDOWS:
         prefix = windows_llvm(work)
+        extra = ["--", f"-Lnative={windows_libxml2(work)}"]
         major = 18
     else:
         major = 20

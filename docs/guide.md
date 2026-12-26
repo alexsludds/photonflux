@@ -168,7 +168,8 @@ volts).
   labs cover traveling-wave modulators, floating taps, clock recovery, multipath interference,
   coherent carrier recovery, dispersion in long fiber, Vernier lasers, and line
   codes with scrambling. Two labs cover forward error correction, from majority voting to
-  selecting a code for a link. Another follows data from one
+  selecting a code for a link. Six labs design with SKY130 transistors, from single-stage
+  amplifiers and gm/ID sizing to receiver front ends, drivers and distributed amplifiers. Another follows data from one
   GPU's memory to another's, through DMA, packets, PCS, FEC, PMA and PMD. [Compare runs, inspect
   the schematic and study yield](../webapp/README.md#experiments).
 - **Example circuits**, grouped: photonic links, lasers/modulators (SOA

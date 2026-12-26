@@ -10,6 +10,9 @@ https://github.com/user-attachments/assets/0dac7b0e-1fee-4d63-bde9-962e2db27d65
 
 ### [▶ Try it in your browser](https://alexsludds.github.io/photonflux/) &nbsp;·&nbsp; [Download for Mac or Windows](https://github.com/alexsludds/photonflux/releases/latest)
 
+<sub>The browser version has no SKY130 or other foundry transistors, IBIS-AMI models, Bayesian optimization or Verilog-A uploads.<br>
+The desktop app has them all. [Full list](docs/browser.md#what-it-does-not-do)</sub>
+
 </div>
 
 ## What it does
@@ -31,7 +34,7 @@ https://github.com/user-attachments/assets/0dac7b0e-1fee-4d63-bde9-962e2db27d65
 
 | | Best for | Start here |
 |---|---|---|
-| **In your browser** | Trying it out, the labs | [Open Photonflux](https://alexsludds.github.io/photonflux/). Nothing to install, and circuits stay on your computer. [What it leaves out](docs/browser.md#what-it-does-not-do) |
+| **In your browser** | Trying it out, the labs. No foundry transistors or IBIS-AMI | [Open Photonflux](https://alexsludds.github.io/photonflux/). Nothing to install, and circuits stay on your computer. [Everything it leaves out](docs/browser.md#what-it-does-not-do) |
 | **Desktop app** | Everything, including SKY130 | [Download](https://github.com/alexsludds/photonflux/releases/latest) for Mac (Apple Silicon, macOS 15 or newer) or Windows (x64). The apps are not signed, so [the first launch takes an extra click](desktop/README.md) |
 | **Python library** | Scripts, sweeps, `jax.grad`, Linux | [Set it up](docs/guide.md#quick-start), then see the [examples](examples/README.md) |
 | **Jupyter** | Working on a live schematic from a notebook | [Live bench notebook](examples/notebook_live_bench.ipynb), and [more](examples/notebooks/README.md) |

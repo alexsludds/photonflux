@@ -46,3 +46,4 @@ examples/ibis_ami/vendor/
 # Desktop release archives and Python wheel build output
 /Photonflux-*.zip
 /build/
+desktop/compiler-bin/

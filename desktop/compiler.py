@@ -65,19 +65,20 @@ def build(work, dest):
     check_call(["cargo", "rustc", "--release", "--locked", "-p", "openvaf-driver",
                 "--bin", "openvaf-r", "--features", f"llvm{major}", *extra], cwd=src, env=env)
 
-    dest.mkdir(parents=True, exist_ok=True)
     suffix = ".exe" if WINDOWS else ""
-    binary = dest / ("openvaf-ir" + suffix)
-    shutil.copy(src / "target/release" / ("openvaf-r" + suffix), binary)
-    shutil.copy(src / "LICENSE", dest / "OpenVAF-LICENSE.txt")
-    (dest / "OpenVAF-source.txt").write_text(
-        f"{REPO}/tree/{REV}\nBuilt with static LLVM {major} by desktop/compiler.py.\n")
+    built = src / "target/release" / ("openvaf-r" + suffix)
     probe = work / "probe.va"
     probe.write_text('`include "disciplines.vams"\nmodule probe(a,b); inout a,b; '
                      'electrical a,b; analog I(a,b) <+ V(a,b); endmodule\n')
-    ir = json.loads(check_output([binary, "--dump-json", probe]))
+    ir = json.loads(check_output([built, "--dump-json", probe]))
     if ir[0]["schema_version"] != 1:
         raise RuntimeError("Unsupported OpenVAF IR schema")
+
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copy(built, dest / ("openvaf-ir" + suffix))
+    shutil.copy(src / "LICENSE", dest / "OpenVAF-LICENSE.txt")
+    (dest / "OpenVAF-source.txt").write_text(
+        f"{REPO}/tree/{REV}\nBuilt with static LLVM {major} by desktop/compiler.py.\n")
 
 
 if __name__ == "__main__":

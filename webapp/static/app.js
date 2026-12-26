@@ -697,11 +697,7 @@ function checkoutTab(i) {
   renderInspector();
   if (t.view) { view = t.view; render(); }
   else { view = { x: 60, y: 40, k: 1 }; t.view = view; render(); zoomToFit(); }
-  lastResult = t.lastResult || null;
-  clearResults();               // wipe the previous tab's panes unconditionally
-  if (lastResult?.ok) { rerenderResults(); renderLink(); }
-  if (lastResult) showLog(lastResult);
-  if (lastResult && !lastResult.ok) setResultsTab("log");
+  paintResult(t.lastResult);
   flowCheckout(t);
   layoutCheckout();
   if (lastResult || t.flowResult || t.flowLive || t.layout) showResults(); else hideResults();   // no empty dock
@@ -2908,7 +2904,7 @@ function startProgressPoll(onSnap, token) {
 }
 
 // Holds the in-flight run's AbortController so the Stop button can abort the
-// fetch. Null when no run is active.
+// fetch, and the tab it runs for. Null when no run is active.
 let runAbort = null;
 
 // Stop the current run: ask the backend to abort the solve cooperatively
@@ -2970,7 +2966,7 @@ async function runSim(runKind) {
   btn.hidden = true;
   stopBtn.hidden = false;
   status.className = "";
-  runAbort = new AbortController();
+  const run = runAbort = Object.assign(new AbortController(), { tab: runTab });
   const t0 = performance.now();
   // AC sweeps over a SKY130 w_um/l_um recompile per value and may extract a
   // BSIM4 card the first time (tens of seconds each) — set expectations so a
@@ -3034,11 +3030,15 @@ async function runSim(runKind) {
   if (aborted || res.cancelled) {
     status.textContent = `Stopped after ${dt} s`;
     status.className = "";
+    if (run.dropped) document.dispatchEvent(new Event("pf:dropped"));
     return;
   }
   if (runTab && tabs[activeTab] !== runTab) {
     if (res.ok && res.kind === "flow") flowStoreResult(runTab, res, a);
-    else if (res.ok) runTab.lastResult = res;   // keep a prior good result on failure
+    else {
+      runTab.lastResult = res;
+      if (!res.ok && a.mode !== "flow") runTab.experiment = null;
+    }
     status.textContent = res.ok
       ? `${tabTitle(runTab)} ran in ${dt} s` : `${tabTitle(runTab)} failed after ${dt} s`;
     toast(status.textContent, { err: !res.ok });
@@ -3057,13 +3057,18 @@ async function runSim(runKind) {
   lastResult = res;
   // tutorials grade their challenges against each finished run (learn.js)
   document.dispatchEvent(new CustomEvent("pf:result", { detail: res }));
-  showLog(res);
   if (!res.ok) {
+    // not the plots of an earlier run, which look like this one's (History has them)
+    paintResult(res);
+    if (a.mode !== "flow") runTab.experiment = null;   // (a flow's last results stay in its tab)
+    updateExperimentBar();
     status.textContent = `Failed after ${dt} s`;
     status.className = "err";
     showResults("log");
     return;
   }
+  clearResults();
+  showLog(res);
   status.textContent = `Ran in ${dt} s`;
   status.className = "ok";
   // stay on a results tab that still applies, so tweak-and-rerun keeps its view
@@ -3123,6 +3128,32 @@ function probeHidden(probeName) {
 }
 const visibleTraces = (traces) =>
   (traces || []).filter((tr) => tr.loop || !probeHidden(tr.probe || tr.name));
+
+// every results pane from this result, and nothing of the one before
+function paintResult(res) {
+  lastResult = res || null;
+  clearResults();
+  if (lastResult?.ok) { rerenderResults(); renderLink(); }
+  if (lastResult) showLog(lastResult);
+  if (lastResult && !lastResult.ok) {
+    $("tab-plots").innerHTML = `<div class="empty">The last run failed, so there is nothing to plot.
+      The Log tab says why.</div>`;
+    setResultsTab("log");
+  }
+}
+
+// the tab holds another circuit now: its results go too, and a run on its way
+function dropResults() {
+  const t = tabs[activeTab], running = runAbort?.tab === t;
+  if (!t || !(running || lastResult || t.flowResult || t.layout)) return;
+  if (running) { runAbort.dropped = true; stopSim(); }
+  t.lastResult = t.experiment = t.flowResult = t.flowView = t.layout = null;
+  paintResult(null);
+  flowSyncResultsBar(); flowRenderSteps(); flowRenderTab();
+  layoutCheckout();
+  hideResults();
+  updateExperimentBar();
+}
 
 // wipe every results pane (switching to a tab with no cached run)
 function clearResults() {
@@ -4551,13 +4582,25 @@ $("file-load").addEventListener("change", async () => {
 });
 
 function clearSchematic() {
+  const t = tabs[activeTab], flowOn = t.flowOn;
+  const { title, experiment, flowResult, flowView, layout } = t, result = lastResult;
+  const analysis = flowOn ? t.flowSingle : collectAnalysis();
   selection = null;
   commit(() => { state = { instances: {}, wires: [], probes: [], notes: [],
     globals: { baud: DEFAULT_BAUD } }; resolveSheet(); });
-  const t = tabs[activeTab], title = t.title, experiment = t.experiment;
-  t.title = ""; t.experiment = null; renderTabStrip(); updateExperimentBar();
-  renderInspector();
-  toastUndo("Cleared the schematic", () => { t.title = title; t.experiment = experiment; updateExperimentBar(); renderTabStrip(); renderInspector(); autosave(); });
+  t.title = "";
+  flowSetMode(false);           // its steps are about the parts that went
+  dropResults();
+  renderTabStrip(); renderInspector();
+  toastUndo("Cleared the schematic", () => {
+    Object.assign(t, { title, experiment, flowResult, flowView, layout });
+    paintResult(result);
+    applyAnalysis(analysis);    // (it names probes, which are back)
+    flowSetMode(flowOn);
+    flowSyncResultsBar(); flowRenderSteps(); flowRenderTab(); layoutCheckout();
+    if (result || flowResult || layout) showResults();
+    updateExperimentBar(); renderTabStrip(); renderInspector(); autosave();
+  });
 }
 
 $("btn-undo").addEventListener("click", undo);
@@ -4600,6 +4643,7 @@ function loadDocument(doc) {
   });
   selection = null;
   applyAnalysis(doc.analysis);
+  dropResults();
   flowLoadDoc(doc);
   $("eye-ui").value = fmtNum(globalUI());   // eye folds at the loaded baud rate
   renderInspector();

@@ -679,8 +679,13 @@ document.addEventListener("pf:result", (e) => {
   // runSim picks its results tab right after this event: re-pick the slide's
   const tab = lesson.stickyTab;
   if (tab && e.detail.ok && onLessonTab()) setTimeout(() => setResultsTab(tab), 0);
-  if (lesson.pendingRun) { lesson.pendingRun = false; setTimeout(requestRun, 0); }
+  runPending();
 });
+// a run ended without a result, because its circuit was replaced
+document.addEventListener("pf:dropped", runPending);
+function runPending() {
+  if (lesson?.pendingRun) { lesson.pendingRun = false; setTimeout(requestRun, 0); }
+}
 
 // ---------------------------------------------------------------------------
 // theory plot: the textbook curve, its parameters read live from the circuit

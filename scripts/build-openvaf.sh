@@ -9,8 +9,8 @@
 #          scripts/build-openvaf.sh --force    # rebuild even if present
 #
 # Prerequisites: a Rust toolchain plus LLVM 18-21 (macOS: `brew install rust
-# llvm@20`; Linux: the LLVM dev packages). Point LLVM_PREFIX at one to choose. See the
-# README "Rebuilding openvaf-ir" section; the container does the Linux build.
+# llvm@20`; Linux: the LLVM dev packages). Point LLVM_PREFIX at one to choose. See
+# docs/guide.md "Rebuilding openvaf-ir" section; the container does the Linux build.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

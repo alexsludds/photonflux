@@ -6,7 +6,7 @@ simulated on the visitor's computer, including edited ones, flows and the gradie
 optimizer.
 
 ```bash
-pip install -e '.[eye,native]'            # and bin/openvaf-ir, see the README
+pip install -e '.[eye,native]'            # and bin/openvaf-ir, see guide.md
 python webapp/browser/build.py site       # 37 MB; downloads Pyodide once (24 MB)
 python -m http.server -d site             # http://localhost:8000
 ```
@@ -26,10 +26,9 @@ A PAM4 eye takes up to 0.5 GB of memory, and the 104-parameter flow of example 6
 
 ## Publishing it
 
-The *Browser version* workflow builds the site for each pull request that touches the
-app, runs every example in it, and keeps it as an artifact. To put it on GitHub Pages,
-choose *GitHub Actions* as the source under Settings → Pages once, then run the workflow
-by hand on `main`. Anyone with the address can then open it.
+It is live at <https://alexsludds.github.io/photonflux/>. The *Browser version* workflow
+builds the site for each pull request that touches the app, runs every example in it, and
+keeps it as an artifact. To publish the current `main`, run the workflow by hand on `main`.
 
 ## How it works
 

@@ -1,8 +1,7 @@
 # Builds the browser version (webapp/browser), runs every example in it and
 # keeps the site as an artifact.
 #
-# To publish it on GitHub Pages, where anyone can open it: choose "GitHub
-# Actions" as the source under Settings > Pages (once), then run this workflow
+# To publish it at https://alexsludds.github.io/photonflux/, run this workflow
 # by hand on main.
 name: Browser version
 

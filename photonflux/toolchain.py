@@ -34,7 +34,7 @@ def openvaf_ir_path() -> Path:
     """The cdaunt-fork openvaf binary: Verilog-A to OSDI, and bosdi's front end.
 
     Override with ``PHOTONFLUX_OPENVAF_IR``. Built from
-    github.com/cdaunt/OpenVAF (pinned in scripts/build-openvaf.sh); see the README.
+    github.com/cdaunt/OpenVAF (pinned in scripts/build-openvaf.sh); see docs/guide.md.
     """
     env = os.environ.get("PHOTONFLUX_OPENVAF_IR")
     if env:

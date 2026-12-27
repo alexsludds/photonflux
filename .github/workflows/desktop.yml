@@ -1,4 +1,4 @@
-# Builds the Mac app (desktop/build.py) and publishes releases.
+# Builds the Mac and Windows apps (desktop/build.py) and publishes releases.
 #
 # Pull requests that touch the app build and smoke-test it. Each merge to main
 # reads the version in pyproject.toml; if no release of that version exists
@@ -53,9 +53,15 @@ jobs:
     needs: version
     # on main, only when there is a new version to publish
     if: github.event_name != 'push' || needs.version.outputs.release == 'true'
-    # macos-15: the bundled Homebrew libngspice requires the runner's macOS
-    runs-on: macos-15
-    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15: the bundled Homebrew libngspice requires the runner's macOS
+        include:
+          - { os: macos-15, name: macos }
+          - { os: windows-2022, name: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     env:
       PYTHONUTF8: "1"
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -65,13 +71,30 @@ jobs:
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v6
-      - run: brew install libngspice
+      - if: runner.os == 'macOS'
+        run: brew install libngspice
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
       - run: python -m pip install zstandard
+      # The Verilog-A compiler only changes with its script, and takes the longest.
+      - uses: actions/cache/restore@v4
+        id: compiler
+        with:
+          path: desktop/compiler-bin
+          key: desktop-compiler-${{ matrix.os }}-${{ hashFiles('desktop/compiler.py') }}
+      - name: Build the Verilog-A compiler
+        if: steps.compiler.outputs.cache-hit != 'true'
+        run: python desktop/compiler.py desktop/compiler-bin
+      - uses: actions/cache/save@v4
+        if: steps.compiler.outputs.cache-hit != 'true'
+        with:
+          path: desktop/compiler-bin
+          key: ${{ steps.compiler.outputs.cache-primary-key }}
       - name: Build and test the relocated desktop bundle
         run: python desktop/build.py
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-macos
+          name: desktop-${{ matrix.name }}
           path: Photonflux-*.zip
           if-no-files-found: error
           compression-level: 0
@@ -85,7 +108,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: desktop-macos
+          pattern: desktop-*
+          merge-multiple: true
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,5 +117,5 @@ jobs:
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Photonflux $TAG" --generate-notes \
-            --notes "For Apple Silicon Macs on macOS 15 or newer: extract the ZIP and open Photonflux.app. Keep its window open while using the editor. The app is not signed: on first launch, dismiss the warning, then click Open Anyway in System Settings > Privacy & Security." \
-            Photonflux-macos-arm64.zip
+            --notes "Extract the ZIP, open Photonflux and keep its window open while using the editor. The apps are not signed, so the first launch needs one extra step. **Mac** (Apple Silicon, macOS 15 or newer): dismiss the warning, then click Open Anyway in System Settings > Privacy & Security. **Windows** (x64): extract the whole folder first, then open Photonflux.exe; if SmartScreen appears, click More info > Run anyway." \
+            Photonflux-macos-arm64.zip Photonflux-windows-x64.zip

@@ -87,6 +87,11 @@ DEALINGS IN THE SOFTWARE.
 """
 # as the server sends it
 CSP = "script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'"
+REPO_URL = "https://github.com/alexsludds/photonflux"
+NOTICE = f"""    <p id="browser-note" class="note"><b>Browser version.</b> No SKY130 or other foundry
+      transistors, IBIS-AMI models, Bayesian optimization or Verilog-A uploads.
+      <a href="{REPO_URL}/releases/latest" target="_blank" rel="noopener">Get the desktop app</a> for those, or see
+      <a href="{REPO_URL}/blob/main/docs/browser.md#what-it-does-not-do" target="_blank" rel="noopener">everything it leaves out</a>.</p>"""
 DESKTOP = "Desktop app only (transistors, IBIS-AMI)"
 NEEDS_DESKTOP = re.compile(r'"type":\s*"(sky130_[np]fet|pdk_|ami_)')
 
@@ -153,6 +158,9 @@ def copy_page(out: Path) -> None:
     page = page.replace('<script src="./theme.js">',
                         '<script src="./page.js"></script>\n<script src="./theme.js">', 1)
     assert "page.js" in page, "index.html does not load theme.js as it did"
+    page, notices = re.subn(r'(<aside id="sidepanel">.*?)(\n  </aside>)', rf"\1\n{NOTICE}\2",
+                            page, count=1, flags=re.S)
+    assert notices, "index.html has no side panel to put the notice in"
     (out / "index.html").write_text(page)
     (out / ".nojekyll").touch()
 

@@ -242,6 +242,7 @@ body.no-left #sidepanel, body.no-right #rightcol { display: none; }
 .pal-item kbd { margin-left: auto; }
 #palette-foot { flex: none; border-top: 1px solid var(--line); padding: 6px; display: flex; flex-direction: column; }
 #palette-foot .text-btn { justify-content: flex-start; }
+#browser-note { flex: none; margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); }   /* (webapp/browser/build.py) */
 
 /* ---- canvas ------------------------------------------------------------- */
 #canvas-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; }

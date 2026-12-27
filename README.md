@@ -4,7 +4,7 @@
 
 **Simulate photonic circuits and real transistors together.**
 
-https://github.com/user-attachments/assets/0dac7b0e-1fee-4d63-bde9-962e2db27d65
+https://github.com/user-attachments/assets/380d78c1-164b-4188-b8e8-c00ac0030e2b
 
 <sub>🔊 Sound on. Seagulls included.</sub>
 
@@ -49,3 +49,17 @@ nfet  = cx.sky130_fet("nfet_01v8", w=1.0, l=0.15)    # a real SKY130 transistor
 ```
 
 The [guide](docs/guide.md) covers setup, architecture, transistor kits and writing models.
+
+<div align="center">
+
+## More seagulls
+
+**The infomercial**
+
+https://github.com/user-attachments/assets/6ac234fc-70ff-4ac1-83ed-86a92338be1a
+
+**Gull Arcade**
+
+https://github.com/user-attachments/assets/220186e5-491d-4c15-88a6-e711b801a306
+
+</div>
